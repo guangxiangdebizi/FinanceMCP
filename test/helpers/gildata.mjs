@@ -5,6 +5,19 @@ const load = name => JSON.parse(readFileSync(new URL(`../fixtures/gildata/${name
 
 export const schemas = load('schemas');
 export const responses = load('responses').results;
+export const distractors = load('distractors');
+export const searchCases = load('search-cases');
+
+/** Sampled interfaces plus invented ones, in the shape of tools/list. */
+export const catalogTools = [
+  ...schemas,
+  ...distractors.map(({ name, title, summary }) => ({
+    name,
+    description: `${title}\n\n${summary}`,
+    inputSchema: { type: 'object', properties: { keyWord: { type: 'string' } } },
+    annotations: { title, readOnlyHint: true },
+  })),
+];
 
 export const context = (token = 'test-token', signal) => ({
   credential: field => (field === 'gildataToken' ? token : undefined),

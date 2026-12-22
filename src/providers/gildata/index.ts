@@ -1,12 +1,14 @@
 import { DataProvider, DataTable, ProviderContext, ProviderError, ProviderResult, ToolRequest } from '../types.js';
 import { InvalidToolInputError, normalizeOptionalDate } from '../../utils/inputValidation.js';
 import { isBlank } from '../../utils/jsonSchemaLite.js';
+import { CatalogOptions, GildataCatalog } from './catalog.js';
 import { GILDATA_CREDENTIAL, GildataClient, GildataClientOptions, UpstreamResult } from './client.js';
 import { DRILL_DOWN_COLUMNS, ParamSpec, REQUIRED_PARAMS, TOOL_MAPPINGS, ToolMapping } from './mappings.js';
 import { matchSeries, normalizeGeneric, normalizeMapped, totalOf } from './normalize.js';
 import { SymbolResolver } from './symbols.js';
 
 export interface GildataProviderOptions extends GildataClientOptions {
+  readonly catalog?: CatalogOptions;
   readonly now?: () => number;
 }
 
@@ -86,7 +88,7 @@ function assertRequired(api: string, params: Readonly<Record<string, unknown>>):
 }
 
 export function createGildataProvider(options: GildataProviderOptions = {}): DataProvider {
-  const { now = Date.now, ...clientOptions } = options;
+  const { catalog: catalogOptions, now = Date.now, ...clientOptions } = options;
   const client = new GildataClient(clientOptions);
   const symbols = new SymbolResolver(client, now);
 
@@ -169,5 +171,6 @@ export function createGildataProvider(options: GildataProviderOptions = {}): Dat
       const normalized = normalizeMapped(result, mapping);
       return { kind: 'tables', tables: [normalized.table], notes: [...(mapping.notes ?? []), ...notes, ...normalized.notes] };
     },
+    catalog: new GildataCatalog(client, { now, ...catalogOptions }),
   };
 }
