@@ -37,7 +37,7 @@
 > **Service status: the public hosted service is temporarily unavailable.** The former public domain has expired, so there is currently no official live demo or hosted `/mcp` endpoint. A replacement domain may be introduced later and will be announced in this repository. The npm package, local stdio usage, and self-hosted deployments are unaffected.
 
 > [!IMPORTANT]
-> **v4.11.2** hardens Twingly news routing with input and request-size validation, safer provider fallback, dynamic tool schemas, and additional sensitive-header redaction. The existing 19 tool names and primary integration patterns remain unchanged.
+> **v4.11.3** fixes an HTTP server stability issue: malformed credential query parameters no longer terminate the process. **Self-hosted HTTP deployments should upgrade promptly.** Local stdio usage is unaffected, and the 19 tool names and integration patterns are unchanged.
 
 > [!NOTE]
 > To share model prompt/KV-cache routing and conversation lineage across Trae, Cursor, Claude Code, and Codex, optionally run the standalone [`finance-cache-gateway`](./docs/cache-gateway.md). It uses a separate process, port, and configuration; existing MCP tools, stdio, and `/mcp` behavior remain unchanged when it is not enabled.
