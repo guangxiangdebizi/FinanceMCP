@@ -1,4 +1,4 @@
-import { TUSHARE_CONFIG } from '../config.js';
+import { TUSHARE_CONFIG } from './config.js';
 
 /**
  * 股票代码解析器 - 获取股票代码对应的公司全称

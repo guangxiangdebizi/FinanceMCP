@@ -1,18 +1,18 @@
-import { DataSourceId, getConfiguredCredentialSources } from './config.js';
-
-export type ToolSource = DataSourceId | 'web' | 'local';
+import { getConfiguredCredentialSources } from './config.js';
+import type { SourceProvider } from './providers/extension.js';
+import { listProviders } from './providers/registry.js';
 
 /**
  * With no credentials, only public/local capabilities are advertised. Once a
  * credential scope exists, the visible set is limited to that scope.
  */
-export function getActiveToolSources(): Set<ToolSource> {
-  const credentialSources = getConfiguredCredentialSources();
-  if (credentialSources.length > 0) return new Set(credentialSources);
-  return new Set<ToolSource>(['binance', 'web', 'local']);
+export function getActiveProviders(): readonly SourceProvider[] {
+  const configured = new Set(getConfiguredCredentialSources());
+  return configured.size > 0
+    ? listProviders().filter(provider => configured.has(provider.id))
+    : listProviders().filter(provider => provider.credentials.length === 0);
 }
 
-export function isToolSourceAvailable(requiredSources: readonly ToolSource[]): boolean {
-  const activeSources = getActiveToolSources();
-  return requiredSources.some(source => activeSources.has(source));
+export function isToolBacked(name: string): boolean {
+  return getActiveProviders().some(provider => provider.tools.includes(name));
 }

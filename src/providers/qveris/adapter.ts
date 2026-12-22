@@ -5,9 +5,10 @@ import {
   inspectQverisCapabilities,
   probeQverisCapability,
   QverisCapability,
-  QverisClientError,
   QverisParameter,
-} from './qverisClient.js';
+  REQUEST_REJECTED,
+} from './client.js';
+import { ProviderError } from '../types.js';
 
 type CanonicalRequest = {
   symbol?: string;
@@ -26,13 +27,6 @@ type QverisToolPlan = {
   discoveryQuery: string;
   request: CanonicalRequest;
 };
-
-export class QverisUnsupportedError extends Error {
-  constructor(message = 'Qveris 暂未覆盖该工具或参数组合') {
-    super(message);
-    this.name = 'QverisUnsupportedError';
-  }
-}
 
 const COMPANY_QUERIES: Record<string, string> = {
   forecast: 'read-only company earnings estimates and forecast API',
@@ -448,7 +442,7 @@ function formatExecution(
   plan: QverisToolPlan,
   capability: QverisCapability,
   execution: Awaited<ReturnType<typeof callQverisCapability>>,
-): { content: Array<{ type: 'text'; text: string }> } {
+): string {
   const metadata = {
     provider: safeProviderName(capability),
     capability: cleanString(capability.name) ?? capability.tool_id,
@@ -463,15 +457,15 @@ function formatExecution(
   if (text.length > 30000) {
     text = `${text.slice(0, 30000)}\n\n[FinanceMCP: Qveris 返回内容已截断]`;
   }
-  return { content: [{ type: 'text', text }] };
+  return text;
 }
 
 export async function runQverisForExistingTool(
   name: string,
   args: Record<string, unknown>,
-): Promise<{ content: Array<{ type: 'text'; text: string }> }> {
+): Promise<string> {
   const plan = getQverisToolPlan(name, args);
-  if (!plan) throw new QverisUnsupportedError();
+  if (!plan) throw new ProviderError('unsupported', 'Qveris 暂未覆盖该工具或参数组合');
 
   const sessionId = createQverisSessionId();
   const discovered = await discoverQverisCapabilities({
@@ -479,7 +473,7 @@ export async function runQverisForExistingTool(
     limit: 8,
     sessionId,
   });
-  if (discovered.results.length === 0) throw new QverisUnsupportedError('Qveris 未发现匹配的金融数据能力');
+  if (discovered.results.length === 0) throw new ProviderError('unsupported', 'Qveris 未发现匹配的金融数据能力');
 
   const inspected = await inspectQverisCapabilities({
     toolIds: discovered.results.map(result => result.tool_id),
@@ -510,13 +504,13 @@ export async function runQverisForExistingTool(
       selected = candidate;
       break;
     } catch (error) {
-      if (error instanceof QverisClientError && error.kind === 'request') continue;
+      if (error instanceof ProviderError && error.kind === REQUEST_REJECTED) continue;
       throw error;
     }
   }
 
   if (!selected) {
-    throw new QverisUnsupportedError('Qveris 当前候选接口无法匹配现有工具参数');
+    throw new ProviderError('unsupported', 'Qveris 当前候选接口无法匹配现有工具参数');
   }
 
   // Probe 可检查多个候选；Call 可能计费，因此每次 MCP 调用最多执行一次。
@@ -527,7 +521,7 @@ export async function runQverisForExistingTool(
     sessionId,
   });
   if (execution.success === false) {
-    throw new QverisClientError('request', 'Qveris Provider 未返回可用结果');
+    throw new ProviderError(REQUEST_REJECTED, 'Qveris Provider 未返回可用结果');
   }
   return formatExecution(plan, selected.capability, execution);
 }

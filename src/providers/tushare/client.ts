@@ -1,4 +1,4 @@
-import { TUSHARE_CONFIG } from '../config.js';
+import { TUSHARE_CONFIG } from './config.js';
 
 export interface TushareResult {
   data: Record<string, any>[];

@@ -1,26 +1,5 @@
-import { TWINGLY_CONFIG } from '../config.js';
-
-export type TwinglyClientErrorKind =
-  | 'not_configured'
-  | 'auth'
-  | 'rate_limit'
-  | 'timeout'
-  | 'unavailable'
-  | 'invalid_response'
-  | 'invalid_input'
-  | 'request'
-  | 'empty';
-
-export class TwinglyClientError extends Error {
-  constructor(
-    public readonly kind: TwinglyClientErrorKind,
-    message: string,
-    public readonly status?: number,
-  ) {
-    super(message);
-    this.name = 'TwinglyClientError';
-  }
-}
+import { ProviderError, type ProviderErrorKind } from '../types.js';
+import { TWINGLY_CONFIG } from './config.js';
 
 type TwinglyDocument = {
   article_id?: string | number;
@@ -66,11 +45,8 @@ type TwinglySearchResult = {
   appliedSize: number;
 };
 
-type ToolContent = { type: 'text'; text: string };
-type ToolResult = { content: ToolContent[] };
-
 const TWINGLY_MAX_TERMS = 250;
-const TWINGLY_MAX_RESULTS = 250;
+export const TWINGLY_MAX_RESULTS = 250;
 const TWINGLY_MAX_REQUEST_BYTES = 16 * 1024;
 
 const HOT_NEWS_TERMS = [
@@ -102,12 +78,11 @@ function preserveLargeIds(raw: string): string {
   );
 }
 
-function responseErrorKind(status: number): TwinglyClientErrorKind {
-  if (status === 400) return 'request';
+function responseErrorKind(status: number): ProviderErrorKind {
   if (status === 401 || status === 403) return 'auth';
   if (status === 429) return 'rate_limit';
   if (status >= 500) return 'unavailable';
-  return 'request';
+  return 'unsupported';
 }
 
 function normalizeWebUrl(value: unknown): string {
@@ -151,13 +126,13 @@ async function postSearch(
 ): Promise<TwinglySearchResult> {
   const apiKey = TWINGLY_CONFIG.API_KEY;
   if (!apiKey) {
-    throw new TwinglyClientError('not_configured', '未配置 Twingly API key');
+    throw new ProviderError('not_configured', '未配置 Twingly API key');
   }
 
   const body = JSON.stringify(query);
   const bodyBytes = Buffer.byteLength(body, 'utf8');
   if (bodyBytes > TWINGLY_MAX_REQUEST_BYTES) {
-    throw new TwinglyClientError(
+    throw new ProviderError(
       'invalid_input',
       `Twingly News Search request body exceeds the 16 KiB UTF-8 limit; received ${bodyBytes} bytes`,
     );
@@ -180,20 +155,19 @@ async function postSearch(
       });
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') {
-        throw new TwinglyClientError('timeout', 'Twingly News Search 请求超时');
+        throw new ProviderError('timeout', 'Twingly News Search 请求超时');
       }
-      throw new TwinglyClientError('unavailable', 'Twingly News Search 网络请求失败');
+      throw new ProviderError('unavailable', 'Twingly News Search 网络请求失败');
     }
 
     const raw = await response.text();
     if (Buffer.byteLength(raw, 'utf8') > TWINGLY_CONFIG.MAX_RESPONSE_BYTES) {
-      throw new TwinglyClientError('invalid_response', 'Twingly 响应超过安全大小限制');
+      throw new ProviderError('invalid_response', 'Twingly 响应超过安全大小限制');
     }
     if (!response.ok) {
-      throw new TwinglyClientError(
+      throw new ProviderError(
         responseErrorKind(response.status),
         `Twingly News Search 返回 HTTP ${response.status}`,
-        response.status,
       );
     }
 
@@ -201,10 +175,10 @@ async function postSearch(
     try {
       parsed = JSON.parse(preserveLargeIds(raw)) as TwinglySearchResponse;
     } catch {
-      throw new TwinglyClientError('invalid_response', 'Twingly 返回了无效 JSON');
+      throw new ProviderError('invalid_response', 'Twingly 返回了无效 JSON');
     }
     if (!Array.isArray(parsed.documents)) {
-      throw new TwinglyClientError('invalid_response', 'Twingly 响应缺少 documents 数组');
+      throw new ProviderError('invalid_response', 'Twingly 响应缺少 documents 数组');
     }
 
     const items = parsed.documents
@@ -253,10 +227,10 @@ function queryTerms(query: string): string[] {
   pushCurrent();
 
   if (terms.length === 0) {
-    throw new TwinglyClientError('invalid_input', 'Twingly search query is empty');
+    throw new ProviderError('invalid_input', 'Twingly search query is empty');
   }
   if (terms.length > TWINGLY_MAX_TERMS) {
-    throw new TwinglyClientError(
+    throw new ProviderError(
       'invalid_input',
       `Twingly News Search supports at most ${TWINGLY_MAX_TERMS} combined terms; received ${terms.length}`,
     );
@@ -330,21 +304,16 @@ function sizeLimitLine(result: TwinglySearchResult): string {
 export async function runTwinglyForExistingTool(
   name: string,
   args: Record<string, unknown>,
-): Promise<ToolResult> {
+): Promise<string> {
   if (name === 'finance_news') {
     const query = String(args.query ?? '').trim();
-    if (!query) throw new TwinglyClientError('invalid_input', 'finance_news 缺少 query');
+    if (!query) throw new ProviderError('invalid_input', 'finance_news 缺少 query');
     const result = await searchTwinglyFinanceNews(query, 20);
     if (result.items.length === 0) {
-      throw new TwinglyClientError('empty', 'Twingly 未找到匹配新闻');
+      throw new ProviderError('empty', 'Twingly 未找到匹配新闻');
     }
-    return {
-      content: [{
-        type: 'text',
-        text: `# ${query} 财经新闻搜索结果\n\n${result.items.map(formatItem).join('\n\n---\n\n')}`
-          + `\n\n---\nTwingly 估算匹配总数: ${result.estimatedTotal}`,
-      }],
-    };
+    return `# ${query} 财经新闻搜索结果\n\n${result.items.map(formatItem).join('\n\n---\n\n')}`
+      + `\n\n---\nTwingly 估算匹配总数: ${result.estimatedTotal}`;
   }
 
   if (name === 'hot_news_7x24') {
@@ -353,17 +322,12 @@ export async function runTwinglyForExistingTool(
       : 100;
     const result = await searchTwinglyHotNews(limit);
     if (result.items.length === 0) {
-      throw new TwinglyClientError('empty', 'Twingly 最近 24 小时无匹配新闻');
+      throw new ProviderError('empty', 'Twingly 最近 24 小时无匹配新闻');
     }
-    return {
-      content: [{
-        type: 'text',
-        text: `# 7x24 财经热点\n\n${result.items.map(formatItem).join('\n\n---\n\n')}`
-          + sizeLimitLine(result)
-          + `\n\n---\nTwingly 估算匹配总数: ${result.estimatedTotal}`,
-      }],
-    };
+    return `# 7x24 财经热点\n\n${result.items.map(formatItem).join('\n\n---\n\n')}`
+      + sizeLimitLine(result)
+      + `\n\n---\nTwingly 估算匹配总数: ${result.estimatedTotal}`;
   }
 
-  throw new TwinglyClientError('invalid_input', `Twingly 不支持工具 ${name}`);
+  throw new ProviderError('invalid_input', `Twingly 不支持工具 ${name}`);
 }

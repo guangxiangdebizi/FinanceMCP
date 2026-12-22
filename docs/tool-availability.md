@@ -26,6 +26,19 @@ For example:
 - Tushare token only: Tushare-backed tools.
 - Both keys: the union of Tushare and Qveris-covered tools.
 
-Adding a new source requires updating its credential resolution in
-`src/config.ts`, mapping covered tools in `src/dispatch.ts`, and adding list
-and direct-call tests for the new credential combination.
+## Adding a source
+
+1. Create `src/providers/<id>/index.ts` exporting a `DataProvider`
+   (`src/providers/types.ts`): label, default priority, credentials, covered
+   tools, `supports()` and `execute()`.
+2. Add it to the list at the end of `src/providers/registry.ts`.
+
+Tool visibility, credential extraction, log redaction, CORS headers, source
+priority, routing and failure wording all follow from that registration. A
+source with a `defaultPriority` of 1000 or more is a fixed fallback that callers
+cannot reorder. `src/providers/extension.ts` lists optional extras, such as
+additional header names for a credential.
+
+`test/architecture.test.mjs` enforces the layering: providers do not import each
+other or read `process.env`, and no other layer names a concrete source.
+`test/provider-registration.test.mjs` shows a complete source registered once.

@@ -1,0 +1,31 @@
+import type { SourceProvider } from '../extension.js';
+import { getQverisToolPlan, runQverisForExistingTool } from './adapter.js';
+import { REQUEST_REJECTED } from './client.js';
+import { QVERIS_CREDENTIAL, withQverisKey } from './config.js';
+
+export const qverisProvider: SourceProvider = {
+  id: 'qveris',
+  label: 'Qveris',
+  defaultPriority: 30,
+  credentials: [QVERIS_CREDENTIAL],
+  failureReasons: { quota: 'credits 不足', [REQUEST_REJECTED]: '候选接口不可用' },
+  // v4 在路由行里列出“接口未覆盖”，保持不变。
+  reportsUnsupported: true,
+  /** 与 getQverisToolPlan 的覆盖范围一致。 */
+  tools: [
+    'finance_news',
+    'stock_data',
+    'stock_data_minutes',
+    'index_data',
+    'macro_econ',
+    'company_performance',
+    'company_performance_hk',
+    'company_performance_us',
+    'csi_index_constituents',
+    'hot_news_7x24',
+  ],
+  supports: ({ tool, args }) => Boolean(getQverisToolPlan(tool, args)),
+  async execute({ tool, args }, ctx) {
+    return { kind: 'text', text: await withQverisKey(ctx, () => runQverisForExistingTool(tool, args)) };
+  },
+};

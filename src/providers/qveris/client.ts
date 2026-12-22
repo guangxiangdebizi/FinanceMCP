@@ -1,26 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { QVERIS_CONFIG } from '../config.js';
+import { ProviderError, type ProviderErrorKind } from '../types.js';
+import { QVERIS_CONFIG } from './config.js';
 
-export type QverisErrorKind =
-  | 'not_configured'
-  | 'auth'
-  | 'quota'
-  | 'rate_limit'
-  | 'timeout'
-  | 'unavailable'
-  | 'invalid_response'
-  | 'request';
-
-export class QverisClientError extends Error {
-  constructor(
-    public readonly kind: QverisErrorKind,
-    message: string,
-    public readonly status?: number,
-  ) {
-    super(message);
-    this.name = 'QverisClientError';
-  }
-}
+/**
+ * Qveris rejected this particular capability or its parameters, so another
+ * candidate may still work. The contract has no "request rejected" kind; for the
+ * router it means the same as "no usable result", hence `empty`. The Qveris
+ * provider sets the matching user-facing reason.
+ */
+export const REQUEST_REJECTED = 'empty' satisfies ProviderErrorKind;
 
 export interface QverisParameter {
   name: string;
@@ -84,7 +72,7 @@ type RequestOptions = {
 function requireApiKey(): string {
   const apiKey = QVERIS_CONFIG.API_KEY;
   if (!apiKey) {
-    throw new QverisClientError(
+    throw new ProviderError(
       'not_configured',
       'Qveris 未配置，请通过 X-Qveris-Api-Key 请求头或 QVERIS_API_KEY 环境变量提供凭证。',
     );
@@ -92,12 +80,12 @@ function requireApiKey(): string {
   return apiKey;
 }
 
-function classifyStatus(status: number): QverisErrorKind {
+function classifyStatus(status: number): ProviderErrorKind {
   if (status === 401 || status === 403) return 'auth';
   if (status === 402) return 'quota';
   if (status === 429) return 'rate_limit';
   if (status >= 500) return 'unavailable';
-  return 'request';
+  return REQUEST_REJECTED;
 }
 
 function statusMessage(status: number): string {
@@ -110,17 +98,16 @@ function statusMessage(status: number): string {
 
 function unwrapEnvelope<T>(payload: unknown): T {
   if (!payload || typeof payload !== 'object') {
-    throw new QverisClientError('invalid_response', 'Qveris 返回格式无效');
+    throw new ProviderError('invalid_response', 'Qveris 返回格式无效');
   }
 
   const envelope = payload as Record<string, unknown>;
   if ('status' in envelope) {
     if (envelope.status !== 'success') {
       const status = typeof envelope.status_code === 'number' ? envelope.status_code : undefined;
-      throw new QverisClientError(
-        status ? classifyStatus(status) : 'request',
+      throw new ProviderError(
+        status ? classifyStatus(status) : REQUEST_REJECTED,
         status ? statusMessage(status) : 'Qveris 返回失败状态',
-        status,
       );
     }
     if ('data' in envelope) return envelope.data as T;
@@ -155,31 +142,31 @@ async function requestQveris<T>(
 
     const declaredLength = Number(response.headers.get('content-length') ?? 0);
     if (declaredLength > QVERIS_CONFIG.MAX_RESPONSE_BYTES) {
-      throw new QverisClientError('invalid_response', 'Qveris 响应超过安全大小限制');
+      throw new ProviderError('invalid_response', 'Qveris 响应超过安全大小限制');
     }
 
     const raw = await response.text();
     if (Buffer.byteLength(raw, 'utf8') > QVERIS_CONFIG.MAX_RESPONSE_BYTES) {
-      throw new QverisClientError('invalid_response', 'Qveris 响应超过安全大小限制');
+      throw new ProviderError('invalid_response', 'Qveris 响应超过安全大小限制');
     }
 
     let payload: unknown;
     try {
       payload = JSON.parse(raw);
     } catch {
-      throw new QverisClientError('invalid_response', 'Qveris 返回了无效 JSON');
+      throw new ProviderError('invalid_response', 'Qveris 返回了无效 JSON');
     }
 
     if (!response.ok) {
-      throw new QverisClientError(classifyStatus(response.status), statusMessage(response.status), response.status);
+      throw new ProviderError(classifyStatus(response.status), statusMessage(response.status));
     }
     return unwrapEnvelope<T>(payload);
   } catch (error) {
-    if (error instanceof QverisClientError) throw error;
+    if (error instanceof ProviderError) throw error;
     if (error instanceof Error && error.name === 'AbortError') {
-      throw new QverisClientError('timeout', 'Qveris 请求超时');
+      throw new ProviderError('timeout', 'Qveris 请求超时');
     }
-    throw new QverisClientError('unavailable', '无法连接 Qveris 服务');
+    throw new ProviderError('unavailable', '无法连接 Qveris 服务');
   } finally {
     clearTimeout(timeoutId);
   }
@@ -203,11 +190,11 @@ export async function discoverQverisCapabilities(args: {
   }, { timeoutMs: QVERIS_CONFIG.DISCOVER_TIMEOUT });
 
   if (!response.search_id || !Array.isArray(response.results)) {
-    throw new QverisClientError('invalid_response', 'Qveris Discover 响应缺少必要字段');
+    throw new ProviderError('invalid_response', 'Qveris Discover 响应缺少必要字段');
   }
   if (response.error_message) {
     const quota = response.remaining_credits === 0 || /credit/i.test(response.error_message);
-    throw new QverisClientError(quota ? 'quota' : 'request', quota ? 'Qveris credits 不足' : 'Qveris Discover 失败');
+    throw new ProviderError(quota ? 'quota' : REQUEST_REJECTED, quota ? 'Qveris credits 不足' : 'Qveris Discover 失败');
   }
   return response;
 }
@@ -225,7 +212,7 @@ export async function inspectQverisCapabilities(args: {
   }, { timeoutMs: QVERIS_CONFIG.DISCOVER_TIMEOUT });
 
   if (!Array.isArray(response.results)) {
-    throw new QverisClientError('invalid_response', 'Qveris Inspect 响应缺少结果列表');
+    throw new ProviderError('invalid_response', 'Qveris Inspect 响应缺少结果列表');
   }
   return response;
 }

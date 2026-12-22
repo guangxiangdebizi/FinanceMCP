@@ -1,4 +1,4 @@
-import { NewsItem } from '../financeNews.js';
+import { NewsItem } from '../../tools/newsItem.js';
 
 // 检查是否包含关键词（OR逻辑）
 export function containsKeywords(text: string, keywords: string[]): boolean {
