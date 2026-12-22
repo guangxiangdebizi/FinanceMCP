@@ -1,12 +1,22 @@
-import { getConfiguredCredentialSources, getSourcePriority } from './config.js';
+import { getConfiguredCredentialSources, getSourcePriority, getToolProfile, getView } from './config.js';
+import { executeCatalogTool, isCatalogTool, listCatalogTools } from './providers/catalogTools.js';
+import { createProviderContext } from './providers/credentials.js';
 import type { ToolDefinition } from './providers/extension.js';
 import { listProviders } from './providers/registry.js';
-import { isToolBacked } from './toolAvailability.js';
+import { ProviderError } from './providers/types.js';
+import { renderResult } from './render/index.js';
+import { VIEW_PROPERTY } from './render/views.js';
+import { getActiveProviders, isToolBacked } from './toolAvailability.js';
 import { toolList } from './tools/index.js';
 import type { ToolResult } from './toolResult.js';
-import { routeToolCall } from './utils/dataSourceRouter.js';
+import { annotateResult, routeToolCall } from './utils/dataSourceRouter.js';
 
 export { toolList };
+
+function withView(tool: ToolDefinition): ToolDefinition {
+  const properties = tool.inputSchema.properties as Record<string, unknown> | undefined;
+  return { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...properties, view: VIEW_PROPERTY } } };
+}
 
 /** Lets the source that will be tried first adjust the schema, e.g. a lower row limit. */
 function contextualizeTool(tool: ToolDefinition): ToolDefinition {
@@ -15,7 +25,8 @@ function contextualizeTool(tool: ToolDefinition): ToolDefinition {
     .filter(provider => configured.has(provider.id) && provider.tools.includes(tool.name));
   const firstId = getSourcePriority().find(id => candidates.some(provider => provider.id === id));
   const first = candidates.find(provider => provider.id === firstId);
-  return first?.describeTool?.(tool) ?? tool;
+  const described = first?.describeTool?.(tool) ?? tool;
+  return first?.returnsTables ? withView(described) : described;
 }
 
 export function isToolAvailable(name: string): boolean {
@@ -23,9 +34,10 @@ export function isToolAvailable(name: string): boolean {
 }
 
 export function getAvailableToolList(): ToolDefinition[] {
-  return toolList
-    .filter(tool => isToolBacked(tool.name))
-    .map(contextualizeTool);
+  return [
+    ...toolList.filter(tool => isToolBacked(tool.name)).map(contextualizeTool),
+    ...listCatalogTools(getActiveProviders(), createProviderContext, getToolProfile()),
+  ];
 }
 
 export function assertToolAvailable(name: string): void {
@@ -37,7 +49,21 @@ export function assertToolAvailable(name: string): void {
   }
 }
 
+/** Failures come back as tool results, because the caller fixes them by searching again or changing arguments. */
+async function dispatchCatalogTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  try {
+    const { provider, result } = await executeCatalogTool(
+      { tool: name, args }, getActiveProviders(), createProviderContext, getToolProfile(),
+    );
+    return annotateResult(renderResult(result, getView(args.view)), provider);
+  } catch (error) {
+    if (!(error instanceof ProviderError)) throw error;
+    return { content: [{ type: 'text', text: error.message }], isError: true };
+  }
+}
+
 export async function dispatchTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  if (isCatalogTool(name)) return dispatchCatalogTool(name, args);
   assertToolAvailable(name);
   return routeToolCall(name, args);
 }

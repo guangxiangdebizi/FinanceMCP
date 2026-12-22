@@ -1,9 +1,11 @@
 /** Request credentials, log redaction and CORS names, all derived from the provider registry. */
 import type { Request } from 'express';
 import { parseSourcePriority, type RequestContext } from './config.js';
+import { TOOL_PROFILE_SETTING } from './providers/catalogTools.js';
 import type { CredentialAliases } from './providers/extension.js';
 import { listProviders } from './providers/registry.js';
 import type { CredentialSpec } from './providers/types.js';
+import { VIEW_SETTING } from './render/views.js';
 
 const CONFIG_HEADERS = ['x-smithery-config', 'x-config', 'x-session-config'] as const;
 const PRIORITY_HEADER = 'x-finance-source-priority';
@@ -62,7 +64,7 @@ export function corsAllowedHeaders(): string[] {
   return [
     'Content-Type', 'Accept', 'Authorization', 'Mcp-Session-Id', 'Mcp-Protocol-Version', 'Last-Event-ID',
     'X-Tenant-Id',
-    ...[...credentialHeaders(), PRIORITY_HEADER, ...CONFIG_HEADERS].map(displayHeader),
+    ...[...credentialHeaders(), PRIORITY_HEADER, TOOL_PROFILE_SETTING.header, VIEW_SETTING.header, ...CONFIG_HEADERS].map(displayHeader),
   ];
 }
 
@@ -116,6 +118,10 @@ export function requestContextFrom(req: Request): RequestContext {
   const configured = config.FINANCE_SOURCE_PRIORITY ?? config.SOURCE_PRIORITY;
   const priority = typeof priorityHeader === 'string' ? priorityHeader : configured;
   if (typeof priority === 'string' && priority) context.sourcePriority = parseSourcePriority(priority);
+  const profile = text(req.headers[TOOL_PROFILE_SETTING.header]) ?? text(config[TOOL_PROFILE_SETTING.env]);
+  if (profile) context.toolProfile = profile;
+  const view = text(req.headers[VIEW_SETTING.header]) ?? text(config[VIEW_SETTING.env]);
+  if (view) context.view = view;
   return context;
 }
 

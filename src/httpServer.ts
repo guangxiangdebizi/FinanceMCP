@@ -102,7 +102,16 @@ app.get('/mcp', (req: Request, res: Response) => {
   return res.status(400).json({ jsonrpc: '2.0', error: { code: -32600, message: 'Accept must include text/event-stream' }, id: null });
 });
 
-app.post('/mcp', async (req: Request, res: Response) => {
+// Express 4 does not handle a rejected async handler: without the catch, one bad request ends the process.
+app.post('/mcp', (req: Request, res: Response) => {
+  handleMcpPost(req, res).catch((error: unknown) => {
+    console.error(`❌ [MCP] Unhandled error: ${error instanceof Error ? error.name : 'unknown'}`);
+    if (res.headersSent) return res.end();
+    return res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal error' }, id: null });
+  });
+});
+
+async function handleMcpPost(req: Request, res: Response) {
   const body = req.body;
   if (!body) return res.status(400).json({ jsonrpc: '2.0', error: { code: -32600, message: 'Empty body' }, id: null });
 
@@ -168,7 +177,7 @@ app.post('/mcp', async (req: Request, res: Response) => {
 
   console.error(`❌ [MCP] Unknown method: ${method}`);
   return res.status(400).json({ jsonrpc: '2.0', error: { code: -32601, message: `Method not found: ${method}` }, id: body.id });
-});
+}
 
 app.delete('/mcp', (req: Request, res: Response) => {
   const sid = req.headers['mcp-session-id'] as string | undefined;

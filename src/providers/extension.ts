@@ -34,6 +34,8 @@ export interface SourceProvider extends DataProvider {
   readonly reportsUnsupported?: boolean;
   /** Adjust a tool definition while this source is the first choice for the tool. */
   describeTool?(tool: ToolDefinition): ToolDefinition;
+  /** Returns `tables`, so callers may pick a view while this source is the first choice. */
+  readonly returnsTables?: boolean;
   /** Wraps the tools shipped with FinanceMCP; see routeToolCall's third argument. */
   readonly builtin?: boolean;
 }

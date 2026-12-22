@@ -1,9 +1,10 @@
-import { getSourcePriority } from '../config.js';
+import { getSourcePriority, getView } from '../config.js';
 import { fromBuiltinResult } from '../providers/builtin.js';
 import { createProviderContext, hasCredentials } from '../providers/credentials.js';
 import type { SourceProvider } from '../providers/extension.js';
 import { listProviders } from '../providers/registry.js';
 import {
+  type DataProvider,
   ProviderError,
   type ProviderErrorKind,
   type ProviderResult,
@@ -54,7 +55,8 @@ function attemptLabel({ provider, failure }: SourceAttempt): string {
   return `${provider.label}（${failure ?? '成功'}）`;
 }
 
-function annotateResult(result: ToolResult, provider: SourceProvider, attempts: SourceAttempt[]): ToolResult {
+/** States which source answered and, when more than one was tried, the way there. */
+export function annotateResult(result: ToolResult, provider: DataProvider, attempts: readonly SourceAttempt[] = []): ToolResult {
   const route = attempts.length > 1
     ? `\n数据源路由: ${attempts.map(attemptLabel).join(' → ')}`
     : '';
@@ -99,7 +101,7 @@ export async function routeToolCall(
       const result = assertNotEmpty(provider.builtin && runBuiltin
         ? fromBuiltinResult(await runBuiltin())
         : await provider.execute(request, createProviderContext(provider)));
-      const rendered = renderResult(result);
+      const rendered = renderResult(result, getView(args.view));
       attempts.push({ provider });
       return annotateResult(rendered, provider, attempts);
     } catch (error) {

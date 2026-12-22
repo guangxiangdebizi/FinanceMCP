@@ -95,13 +95,14 @@ flowchart LR
 X-Tushare-Token: YOUR_TUSHARE_TOKEN
 X-Qveris-Api-Key: YOUR_QVERIS_API_KEY
 X-Twingly-Api-Key: YOUR_TWINGLY_API_KEY
+X-Gildata-Token: YOUR_GILDATA_TOKEN
 X-Finance-Source-Priority: twingly,qveris,tushare,binance
 ```
 
 Default priority:
 
 ```text
-tushare,twingly,qveris,binance
+tushare,twingly,qveris,binance,gildata
 ```
 
 Routing behavior:
@@ -127,6 +128,13 @@ Existing tool output...
 > [!NOTE]
 > Twingly is an optional global-news source and is never called without `X-Twingly-Api-Key` / `TWINGLY_API_KEY`. FinanceMCP returns only titles, attribution, timestamps, URLs, language/region, and deduplication metadata; it does not return or persist article bodies.
 
+> [!NOTE]
+> Gildata is optional and is never called without `X-Gildata-Token` / `GILDATA_TOKEN`. With a token, three catalog tools appear next to the regular ones: `data_api_search`, `data_api_describe`, and `data_api_call` find and call its read-only interfaces.
+
+### Adaptive tables
+
+Sources that return tables (currently Gildata) share one layout layer. One row becomes a list of fields, repeated values are shown once above the table, less important columns are dropped first, and every omission is stated. Choose `auto` (default), `compact` (narrow screens), or `full` (nothing omitted) with the `view` argument, `X-Finance-View`, or `FINANCE_VIEW`. See [docs/tool-availability.md](docs/tool-availability.md).
+
 ### Credential-scoped tool discovery
 
 `tools/list` filters the MCP catalog by credentials on the current request. A
@@ -144,6 +152,7 @@ enforces the same scope.
 | **Tushare Pro** | Token required | [Create an account](https://tushare.pro/document/1?doc_id=38) · [Get a Token](https://tushare.pro/document/1?doc_id=39) | stdio: `TUSHARE_TOKEN`; HTTP: `X-Tushare-Token` |
 | **Qveris** | API key required | [Dashboard / API Keys](https://qveris.ai/account?page=api-keys) · [Documentation](https://qveris.ai/docs) | stdio: `QVERIS_API_KEY`; HTTP: `X-Qveris-Api-Key` |
 | **Twingly News Search** | API key required | [Dashboard / API Key](https://app.twingly.com/) · [News API](https://www.twingly.com/news-api/) | stdio: `TWINGLY_API_KEY`; HTTP: `X-Twingly-Api-Key` |
+| **Gildata (恒生聚源)** | Token required | [Gildata](https://www.gildata.com/) | stdio: `GILDATA_TOKEN`; HTTP: `X-Gildata-Token` |
 | **Binance Public API** | **Not required** | [Spot REST API documentation](https://developers.binance.com/docs/binance-spot-api-docs/rest-api) | No configuration; crypto market data uses public endpoints automatically |
 | **Baidu News** | **Not required** | No developer API application required | No configuration; used by `finance_news` |
 | **Local system clock** | **Not required** | None | No configuration; used only by `current_timestamp` |
@@ -230,7 +239,7 @@ The public hosted endpoint is currently unavailable. Until a replacement domain 
 }
 ```
 
-All three credentials are optional and may be supplied independently. `Authorization: Bearer ...` and `X-Api-Key` remain compatible Tushare token forms; Qveris and Twingly use dedicated headers.
+All four credentials are optional and may be supplied independently. `Authorization: Bearer ...` and `X-Api-Key` remain compatible Tushare token forms; Qveris, Twingly, and Gildata use dedicated headers.
 
 <details>
 <summary><strong>Environment variables</strong></summary>
@@ -242,7 +251,10 @@ All three credentials are optional and may be supplied independently. `Authoriza
 | `QVERIS_BASE_URL` | `https://qveris.ai/api/v1` | Qveris REST API base URL |
 | `TWINGLY_API_KEY` | empty | Twingly News Search credential |
 | `TWINGLY_BASE_URL` | `https://data.twingly.net/news/b/search/v1/search` | Twingly News Search API URL |
-| `FINANCE_SOURCE_PRIORITY` | `tushare,twingly,qveris,binance` | Default stdio/server priority |
+| `GILDATA_TOKEN` | empty | Gildata credential |
+| `FINANCE_SOURCE_PRIORITY` | `tushare,twingly,qveris,binance,gildata` | Default stdio/server priority |
+| `FINANCE_TOOL_PROFILE` | `auto` | Catalog tools: `auto` / `core` / `full` |
+| `FINANCE_VIEW` | `auto` | Table layout: `auto` / `compact` / `full` |
 | `PORT` | `3000` | HTTP server port |
 | `MCP_HTTP_HOST` | `127.0.0.1` | HTTP bind address; containers use `0.0.0.0` |
 | `MCP_ALLOWED_HOSTS` | loopback hostnames | Comma-separated hostname allowlist (without ports); recommended for non-loopback deployments |

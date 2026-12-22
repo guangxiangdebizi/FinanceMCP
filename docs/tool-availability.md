@@ -11,6 +11,8 @@ bypass discovery by submitting a hidden tool name directly.
   route, including historical prices, indexes, macro data, company data, news,
   and CSI constituents.
 - `binance`: public crypto price tools.
+- `gildata`: daily quotes (A share, Hong Kong, US, mainland indices), company
+  profile and statements, macro series, news, and the full interface catalog.
 - `web`: public finance news.
 - `local`: local-only utilities such as `current_timestamp`.
 
@@ -25,6 +27,34 @@ For example:
 - Qveris key only: Qveris-covered existing tools.
 - Tushare token only: Tushare-backed tools.
 - Both keys: the union of Tushare and Qveris-covered tools.
+
+## Catalog tools
+
+A source with hundreds of interfaces implements `catalog` instead of adding
+tools. While its credential is present, `tools/list` gains exactly three:
+`data_api_search`, `data_api_describe` and `data_api_call`. Only interfaces
+that the source marks read-only can be called, and arguments are validated
+against the interface schema before anything is sent.
+
+`FINANCE_TOOL_PROFILE` or `X-Finance-Tool-Profile` selects `auto` (default),
+`core` (never show them) or `full`.
+
+## Views
+
+Sources that return tables are laid out by `src/render/` from the shape of the
+data: one row becomes a list of fields, a value repeated in every row is shown
+once above the table, and columns beyond the budget are dropped by priority.
+Whatever is left out is stated under the table.
+
+| View | Columns | Rows | Use |
+|---|---|---|---|
+| `auto` | 8 | 50 | default |
+| `compact` | 4 | 20 | narrow screens; large amounts in 万 or 亿 |
+| `full` | all | all, up to 200,000 characters | exports |
+
+The `view` argument beats `X-Finance-View`, which beats `FINANCE_VIEW`. The
+client's name is never used. `structuredContent` carries the same selection
+with raw values.
 
 ## Adding a source
 

@@ -1,5 +1,6 @@
 import { binanceProvider } from './binance/index.js';
 import type { SourceProvider } from './extension.js';
+import { gildataProvider } from './gildata/index.js';
 import { localProvider } from './local/index.js';
 import { qverisProvider } from './qveris/index.js';
 import { tushareProvider } from './tushare/index.js';
@@ -69,6 +70,7 @@ export function isFallback(provider: SourceProvider): boolean {
   twinglyProvider,
   qverisProvider,
   binanceProvider,
+  gildataProvider,
   webProvider,
   localProvider,
 ].forEach(registerProvider);

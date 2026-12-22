@@ -1,0 +1,737 @@
+[
+ {
+  "name": "StockDailyQuote",
+  "description": "股票日行情\n\n获取A股指定日行情，包括价量、涨跌幅、换手率等指标。",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "restorationStatus": {
+     "description": "复权方式，包括2-后复权，1-前复权，3-不复权，默认1-前复权",
+     "type": "string"
+    },
+    "stockObject": {
+     "description": "沪深北上市股票的聚源内码或聚源代码，其中聚源代码格式为\"证券代码.交易所后缀\"，SH代表上交所，SZ代表深交所，BJ代表北交所。支持一次获取多个品种数据，最大股票数为50只",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "beginDate": {
+     "description": "查询行情数据对应的开始日期，输入格式“YYYY-MM-DD”",
+     "type": "string"
+    },
+    "endDate": {
+     "description": "查询行情数据对应的结束日期，输入格式“YYYY-MM-DD”",
+     "type": "string"
+    },
+    "pageNo": {
+     "description": "定位分页查询的目标页码，默认为1",
+     "type": "integer"
+    },
+    "pageSize": {
+     "description": "单页返回的最大记录条数",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "stockObject"
+   ]
+  },
+  "annotations": {
+   "title": "股票日行情",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "HKStockDailyQuotes",
+  "description": "港股日行情\n\n获取港股在指定日期的日行情数据，包括开盘价、收盘价及成交额。",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "stockObject": {
+     "description": "港交所上市港股股票的聚源内码，支持一次获取多个品种数据",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "beginDate": {
+     "description": "查询行情数据对应的开始日期，输入格式“YYYY-MM-DD”",
+     "type": "string"
+    },
+    "endDate": {
+     "description": "查询行情数据对应的结束日期，输入格式“YYYY-MM-DD”",
+     "type": "string"
+    },
+    "pageNo": {
+     "description": "定位分页查询的目标页码，默认为1",
+     "type": "integer"
+    },
+    "pageSize": {
+     "description": "单页返回的最大记录条数",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "stockObject"
+   ]
+  },
+  "annotations": {
+   "title": "港股日行情",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "USStockDailyQuotes",
+  "description": "美股日行情\n\n获取美股在指定日期的日行情数据，包括收盘价、成交量及涨跌幅。",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "stockObject": {
+     "description": "纽交所、纳斯达克、美交所上市美股股票的聚源内码，支持一次获取多个品种数据",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "beginDate": {
+     "description": "查询行情数据对应的开始日期，输入格式“YYYY-MM-DD”",
+     "type": "string"
+    },
+    "endDate": {
+     "description": "查询行情数据对应的结束日期，输入格式“YYYY-MM-DD”",
+     "type": "string"
+    },
+    "pageNo": {
+     "description": "定位分页查询的目标页码，默认为1",
+     "type": "integer"
+    },
+    "pageSize": {
+     "description": "单页返回的最大记录条数",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "stockObject"
+   ]
+  },
+  "annotations": {
+   "title": "美股日行情",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "IndexDailyQuote",
+  "description": "指数日行情\n\n获取境内、境外指数日行情，包括价量、涨跌幅、换手率等指标。",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "beginDate": {
+     "description": "开始日期",
+     "type": "string"
+    },
+    "endDate": {
+     "description": "截止日期",
+     "type": "string"
+    },
+    "pageNo": {
+     "description": "定位分页查询的目标页码，默认为1",
+     "type": "integer"
+    },
+    "pageSize": {
+     "description": "单页返回的最大记录条数",
+     "type": "integer"
+    },
+    "indexObject": {
+     "description": "境内外股票、债券等各类市场指数的聚源内码或聚源代码，其中聚源代码格式为 \"市场代码.市场后缀\"，一般情况下，SH代表上交所，SZ代表深交所，BJ代表北交所，NQ代表新三板，HK代表港交所，CSI代表中证指数，CB代表中债指数，SI代表申万指数，GI代表境外指数等。支持一次获取多个品种数据",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "indexObject"
+   ]
+  },
+  "annotations": {
+   "title": "指数日行情",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "CompanyBasicInfo",
+  "description": "公司简介\n\n查询A股公司基本资料，包括注册信息、行业、概念、简介等。",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "stockObject": {
+     "description": "沪深北交易所上市股票代码，支持聚源内码、市场代码两种入参格式；市场代码采用「证券代码.交易所后缀」，其中，SH 代表上交所，SZ 代表深交所，BJ 代表北交所，支持一次性传入多个品种",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "pageNo": {
+     "description": "定位分页查询的目标页码，默认为1",
+     "type": "integer"
+    },
+    "pageSize": {
+     "description": "单页返回的最大记录条数",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "stockObject"
+   ]
+  },
+  "annotations": {
+   "title": "公司简介",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "FinancialStatement",
+  "description": "财务报表\n\n获取A股公司历史财务报表，支持合并/母公司、累计/单季数据。",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "finStatementSubject": {
+     "description": "财务科目名称是资产负债表、利润表、现金流量表的所有标准财务科目名称",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "stockObject": {
+     "description": "沪深北上市股票的聚源内码或聚源代码，其中聚源代码格式为\"证券代码.交易所后缀\"，SH代表上交所，SZ代表深交所，BJ代表北交所。支持一次获取多个品种数据",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "beginDate": {
+     "description": "起始日期是查询会计报告期区间的开始日期，输入格式“YYYY-MM-DD”",
+     "type": "string"
+    },
+    "unit": {
+     "description": "财务科目数值单位，包括1-元，2-万元，3-百万元，4-亿元，5-十亿元；默认4-亿元",
+     "type": "string"
+    },
+    "code": {
+     "description": "接口code，固定传 RAGAPI.FinancialStatement",
+     "type": "string"
+    },
+    "reportDate": {
+     "description": "报告期类型，包括Q3-三季报，H-半年报，Q1-一季报，Y-年报；默认不限",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "endDate": {
+     "description": "截止日期是查询会计报告期区间的结束日期，输入格式“YYYY-MM-DD”",
+     "type": "string"
+    },
+    "pageNo": {
+     "description": "定位分页查询的目标页码，默认为1",
+     "type": "integer"
+    },
+    "accountingMethod": {
+     "description": "核算方式，包括A-累计值（从年初到指定报告期末），Q-单季值（单个会计季度），H-半年度值（单个会计半年度）。资产负债表科目仅支持累计值，现金流量表、利润表科目支持单季值和半年度值；默认A-累计值",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "pageSize": {
+     "description": "单页返回的最大记录条数",
+     "type": "integer"
+    },
+    "mergedAdjustedSymbol": {
+     "description": "报告类型，包括3-母公司报表，4-母公司报表(调整)，1-合并报表，2-合并报表(调整)；默认1-合并报表",
+     "type": "string"
+    }
+   },
+   "required": [
+    "stockObject",
+    "finStatementSubject",
+    "code"
+   ]
+  },
+  "annotations": {
+   "title": "财务报表",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "HKFinancialStatement",
+  "description": "港股财务报表\n\n获取港股公司历史财务报表数据，覆盖三大报表全层级科目。",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "finStatementSubject": {
+     "description": "财务科目名称是中国会计准则计量口径下的全部财务科目名称，包括资产负债表、利润表、现金流量表中的全部会计科目。",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "stockObject": {
+     "description": "港交所上市港股股票的聚源内码，支持一次获取多个品种数据",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "unit": {
+     "description": "财务科目数值单位，包括2-万元，1-元，4-亿元，3-百万元，5-十亿元，默认4-亿元",
+     "type": "string"
+    },
+    "reportDate": {
+     "description": "报告期类型，包括Q3-三季报，H-半年报，Q1-一季报，Y-年报，OTH-其他，默认不限",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "pageNo": {
+     "description": "定位分页查询的目标页码，默认为1",
+     "type": "integer"
+    },
+    "accountingMethod": {
+     "description": "核算方式，包括Q-单季值（单个会计季度），A-累计值（从年初到指定报告期末）。资产负债表科目仅支持累计值，现金流量表、利润表科目支持单季值。默认A-累计值",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "beginYear": {
+     "description": "查询港股财务数据对应的起始财年，输入格式“YYYY”",
+     "type": "integer"
+    },
+    "pageSize": {
+     "description": "单页返回的最大记录条数",
+     "type": "integer"
+    },
+    "mergedAdjustedSymbol": {
+     "description": "报告类型，包括3-母公司报表，4-母公司报表(调整)，1-合并报表，2-合并报表(调整)，默认1-合并报表",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "endYear": {
+     "description": "查询港股财务数据对应的截止财年，输入格式“YYYY”",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "stockObject",
+    "finStatementSubject"
+   ]
+  },
+  "annotations": {
+   "title": "港股财务报表",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "MacroIndustryEDB",
+  "description": "宏观行业经济数据\n\n查询中国宏观、行业经济、国际宏观等经济指标数据。",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "beginDate": {
+     "description": "起始日期是查询宏观行业经济数据的开始日期，输入格式“YYYY-MM-DD”",
+     "type": "string"
+    },
+    "endDate": {
+     "description": "截止日期是查询宏观行业经济数据的截止日期，输入格式“YYYY-MM-DD”",
+     "type": "string"
+    },
+    "pageNo": {
+     "description": "定位分页查询的目标页码，默认值为1，最大值为50",
+     "type": "integer"
+    },
+    "pageSize": {
+     "description": "单页返回的最大记录条数，默认为50，上限为200",
+     "type": "integer"
+    },
+    "keyWord": {
+     "description": "关键词是检索宏观行业经济指标名称的关键词，通常关键词可以包括指标类别、行业、产品、规格、区域、企业、品牌、统计口径等",
+     "type": "string"
+    }
+   },
+   "required": [
+    "keyWord"
+   ]
+  },
+  "annotations": {
+   "title": "宏观行业经济数据",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "StockNewslist",
+  "description": "股票舆情\n\n查询股票相关舆情，支持按情感类型、证券代码筛选。",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "stockObject": {
+     "description": "证券内部编码",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "levelCode": {
+     "description": "预警类别",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "beginDate": {
+     "description": "开始日期，所查询的数据起始时间，输入格式“YYYY-MM-DD”，缺省时不限",
+     "type": "string"
+    },
+    "emotionImportanceCode": {
+     "description": "情感重要性，包括FCC0000002QD-二星，FCC0000002QB-零星，FCC0000002QE-三星，FCC0000002QC-一星",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "emotionDirectionCode": {
+     "description": "情感类别，包括FCC0000002QF-中性，FCC0000002Q9-正面，FCC0000002QA-负面",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "endDate": {
+     "description": "截止日期，所查询的数据结束时间，输入格式“YYYY-MM-DD”，缺省时不限",
+     "type": "string"
+    },
+    "pageNo": {
+     "description": "定位分页查询的目标页码，默认为1",
+     "type": "integer"
+    },
+    "pageSize": {
+     "description": "单页返回的最大记录条数，默认为50，上限为200",
+     "type": "integer"
+    },
+    "tagSource": {
+     "description": "舆情类型，固定传4",
+     "type": "string"
+    },
+    "keyWord": {
+     "description": "关键词是检索股票舆情的核心检索词，一般为上市公司（全称/简称）、证券代码、板块概念、监管公告等检索内容，多关键词支持空格分隔",
+     "type": "string"
+    }
+   },
+   "required": [
+    "tagSource"
+   ]
+  },
+  "annotations": {
+   "title": "股票舆情",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "NewsInfoList",
+  "description": "全网舆情\n\n检索全网舆情，支持按关键词、来源、情感类型筛选。",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "levelCode": {
+     "description": "预警类别",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "beginDate": {
+     "description": "开始日期，所查询的数据起始时间，输入格式“YYYY-MM-DD”，缺省时不限",
+     "type": "string"
+    },
+    "emotionImportanceCode": {
+     "description": "情感重要性，包括FCC0000002QD-二星，FCC0000002QB-零星，FCC0000002QE-三星，FCC0000002QC-一星",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "emotionDirectionCode": {
+     "description": "情感类别，包括FCC0000002QF-中性，FCC0000002Q9-正面，FCC0000002QA-负面",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "endDate": {
+     "description": "截止日期，所查询的数据结束时间，输入格式“YYYY-MM-DD”，缺省时不限",
+     "type": "string"
+    },
+    "pageNo": {
+     "description": "定位分页查询的目标页码，默认为1",
+     "type": "integer"
+    },
+    "pageSize": {
+     "description": "单页返回的最大记录条数，默认为50，上限为200",
+     "type": "integer"
+    },
+    "keyWord": {
+     "description": "关键词是检索新闻舆情的核心检索词，一般为企业全称 / 简称、证券代码、行业名称、突发事件、舆论话题、关联业务等检索内容，多关键词支持空格分隔",
+     "type": "string"
+    }
+   }
+  },
+  "annotations": {
+   "title": "全网舆情",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "ParamCandidateRecall",
+  "description": "**核心能力**\n\n【入参枚举值召回】调用任何数据查询工具前,先判断入参是否属于下列三类之一。**属于 → 先调本工具,再发起查询——无例外**;不属于 → 直接传。**哪怕你对该值再有把握**(即使是\"营业收入\"\"毛利率\"\"年报\"这类常识术语,即使是\"600570\"这种背得出来的代码),也不能跳过。⚠️  **跳过本",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "recall_list": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "api_name": {
+        "type": "string",
+        "description": "需要召回参数的接口名称，须与将要请求的数据查询工具名称一致，例如: CompanyArchives"
+       },
+       "keyword": {
+        "type": "string",
+        "description": "用户输入的关键词，用于模糊匹配相关的内码，例如: 恒生聚源"
+       },
+       "param_name": {
+        "type": "string",
+        "description": "需要召回候选值的参数名称，须与对应数据查询工具参数的 key 一致，例如: companyCode"
+       },
+       "top_k": {
+        "type": "integer",
+        "format": "int32",
+        "description": "期望返回的最大候选数量，默认值: 20"
+       }
+      },
+      "required": [
+       "api_name",
+       "keyword",
+       "param_name"
+      ]
+     },
+     "description": "待召回的参数列表"
+    }
+   },
+   "required": [
+    "recall_list"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "title": "接口入参枚举值召回",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "ItemDetailQuery",
+  "description": "**核心能力**\n\n**【列表项明细下钻】** 获取数据列表项(公告、研报、裁判文书、宏观指标、舆情、监管处罚、政策会议、法律法规、官员讲话等)的文本/数据明细。**触发**:列表记录含 `detailApiUrl` + `detailApiParams` 且用户需正文/明细——判据是\"记录里是否真的带这两字段\",而非",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "detailApiUrl": {
+     "type": "string",
+     "description": "明细数据API地址，即列表返回的 detailApiUrl 字段"
+    },
+    "detailApiParams": {
+     "type": "string",
+     "description": "明细数据API调用参数，即列表返回的 detailApiParams 字段（JSON 字符串）"
+    }
+   },
+   "required": [
+    "detailApiUrl",
+    "detailApiParams"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "title": "列表项正文明细下钻",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "USFinancialAnalysis",
+  "description": "美股财务分析\n\n获取美股公司财务分析指标，涵盖收益质量、盈利能力、偿债能力、成长能力等。",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "finAnalysisSubject": {
+     "description": "财务科目名称包含美国会计准则或国际会计准则口径下财务衍生指标，包括资产周转率、流动比率、净利率等",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "reportType": {
+     "description": "报告期类型，包括1-一季报，3-三季报，2-半年报，4-年报。默认不限",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "stockObject": {
+     "description": "纽交所、纳斯达克、美交所上市美股股票的聚源内码，支持一次获取多个品种数据",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "unit": {
+     "description": "财务指标数值单位，包括2-万元，1-元，4-亿元，3-百万元，5-十亿元。默认4-亿元",
+     "type": "string"
+    },
+    "pageNo": {
+     "description": "定位分页查询的目标页码，默认为1",
+     "type": "integer"
+    },
+    "accountingMethod": {
+     "description": "核算方式，包括Q-单季值（单个会计季度），A-累计值（从年初到指定报告期末）。默认A-累计值",
+     "type": "string"
+    },
+    "beginYear": {
+     "description": "查询美股财务数据对应的起始财年，输入格式“YYYY”",
+     "type": "string"
+    },
+    "pageSize": {
+     "description": "单页返回的最大记录条数",
+     "type": "integer"
+    },
+    "endYear": {
+     "description": "查询美股财务数据对应的截止财年，输入格式“YYYY”",
+     "type": "string"
+    }
+   },
+   "required": [
+    "stockObject",
+    "finAnalysisSubject"
+   ]
+  },
+  "annotations": {
+   "title": "美股财务分析",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "USFinancialStatement",
+  "description": "美股财务报表\n\n获取美股公司历史财务报表，支持单季、累计数据查询。",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "finStatementSubject": {
+     "description": "财务科目名称包含美国会计准则或国际会计准则口径下的财务科目名称，包括资产负债表、利润表、现金流量表中的全部会计科目以及其他主要科目",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "reportType": {
+     "description": "报告期类型，包括1-一季报，3-三季报，2-半年报，4-年报。默认不限",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "stockObject": {
+     "description": "纽交所、纳斯达克、美交所上市美股股票的聚源内码，支持一次获取多个品种数据",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "unit": {
+     "description": "财务科目数值单位，包括2-万元，1-元，4-亿元，3-百万元，5-十亿元。默认4-亿元",
+     "type": "string"
+    },
+    "pageNo": {
+     "description": "定位分页查询的目标页码，默认为1",
+     "type": "integer"
+    },
+    "accountingMethod": {
+     "description": "核算方式，包括Q-单季值（单个会计季度），A-累计值（从年初到指定报告期末）。默认A-累计值",
+     "type": "string"
+    },
+    "beginYear": {
+     "description": "查询美股财务数据对应的起始财年，输入格式“YYYY”",
+     "type": "integer"
+    },
+    "pageSize": {
+     "description": "单页返回的最大记录条数",
+     "type": "integer"
+    },
+    "endYear": {
+     "description": "查询美股财务数据对应的截止财年，输入格式“YYYY”",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "stockObject",
+    "finStatementSubject"
+   ]
+  },
+  "annotations": {
+   "title": "美股财务报表",
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ }
+]

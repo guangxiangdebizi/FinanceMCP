@@ -30,8 +30,8 @@ test('one registration puts a source into listing, routing, redaction, CORS and 
     const direct = await server.call('futures_data', args, { headers });
     assert.deepEqual(direct.result.content, [{
       type: 'text',
-      text: '数据来源: 测试数据源\n\n## 假数据\n\n| 代码 | 价格(CNY) |\n| --- | --- |\n| CU | 1.5 |\n\n'
-        + `共 3 行，仅显示 1 行。\n\n- 凭证长度 ${TOKEN.length}\n- 他源凭证 不可见`,
+      text: '数据来源: 测试数据源\n\n## 假数据\n\n- 代码: CU\n- 价格(元): 1.5\n\n'
+        + `（显示 1 / 共 3 行）\n\n- 凭证长度 ${TOKEN.length}\n- 他源凭证 不可见`,
     }]);
 
     // Priority: listed first by the caller, it wins over a source that is first by default.

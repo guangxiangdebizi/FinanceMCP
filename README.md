@@ -95,13 +95,14 @@ flowchart LR
 X-Tushare-Token: YOUR_TUSHARE_TOKEN
 X-Qveris-Api-Key: YOUR_QVERIS_API_KEY
 X-Twingly-Api-Key: YOUR_TWINGLY_API_KEY
+X-Gildata-Token: YOUR_GILDATA_TOKEN
 X-Finance-Source-Priority: twingly,qveris,tushare,binance
 ```
 
 默认优先级：
 
 ```text
-tushare,twingly,qveris,binance
+tushare,twingly,qveris,binance,gildata
 ```
 
 路由行为：
@@ -127,6 +128,13 @@ tushare,twingly,qveris,binance
 > [!NOTE]
 > Twingly 是可选的全球新闻源。未提供 `X-Twingly-Api-Key` / `TWINGLY_API_KEY` 时不会调用。FinanceMCP 只返回标题、来源、时间、文章与站点标识、URL、语言/地区、栏目和去重元数据，不返回或持久化文章全文。
 
+> [!NOTE]
+> 恒生聚源是可选扩展。未提供 `X-Gildata-Token` / `GILDATA_TOKEN` 时不会调用。配置后，除了常用工具，还会多出三个目录工具 `data_api_search` / `data_api_describe` / `data_api_call`，可按中文关键词查找并调用聚源的只读接口。
+
+### 按数据形状自适应展示
+
+返回表格的数据源（目前是恒生聚源）由统一的展示层排版：单行显示为字段清单，各行相同的列只在表头上方写一次，列太多时按重要性保留，凡有省略都会写明。用工具参数 `view`、请求头 `X-Finance-View` 或环境变量 `FINANCE_VIEW` 选择 `auto`（默认）、`compact`（窄屏）或 `full`（不省略）。详见 [docs/tool-availability.md](docs/tool-availability.md)。
+
 ### 按凭证动态显示 Tools
 
 `tools/list` 会根据当前 MCP 请求实际携带的凭证裁剪工具目录：只传 Twingly Key 时展示两个现有新闻 Tools，只传 Qveris Key 时只展示 Qveris adapter 覆盖的现有 Tools，只传 Tushare Token 时只展示 Tushare 覆盖的 Tools；同时传入多种凭证时展示并集。没有凭证时仅展示公共数据源与本地工具。`tools/call` 也执行相同校验，避免 AI 调用到当前请求无法使用的数据源。
@@ -140,6 +148,7 @@ tushare,twingly,qveris,binance
 | **Tushare Pro** | 需要 Token | [注册账号](https://tushare.pro/document/1?doc_id=38) · [获取 Token](https://tushare.pro/document/1?doc_id=39) | stdio：`TUSHARE_TOKEN`；HTTP：`X-Tushare-Token` |
 | **Qveris** | 需要 API Key | [Dashboard / API Keys](https://qveris.ai/account?page=api-keys) · [官方文档](https://qveris.ai/docs) | stdio：`QVERIS_API_KEY`；HTTP：`X-Qveris-Api-Key` |
 | **Twingly News Search** | 需要 API Key | [Dashboard / API Key](https://app.twingly.com/) · [News API](https://www.twingly.com/news-api/) | stdio：`TWINGLY_API_KEY`；HTTP：`X-Twingly-Api-Key` |
+| **恒生聚源** | 需要 Token | [恒生聚源](https://www.gildata.com/) | stdio：`GILDATA_TOKEN`；HTTP：`X-Gildata-Token` |
 | **Binance Public API** | **不需要** | [Spot REST API 文档](https://developers.binance.com/docs/binance-spot-api-docs/rest-api) | 无需配置；加密资产行情自动使用公开接口 |
 | **百度新闻** | **不需要** | 无需申请 API | 无需配置；`finance_news` 使用公开新闻检索 |
 | **本地系统时钟** | **不需要** | 无 | 无需配置；仅供 `current_timestamp` 使用 |
@@ -226,7 +235,7 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
 }
 ```
 
-三个凭证都是可选的，可以只传其中一个。`Authorization: Bearer ...` 与 `X-Api-Key` 继续兼容为 Tushare Token；Qveris 与 Twingly 使用各自的独立 Header。
+四个凭证都是可选的，可以只传其中一个。`Authorization: Bearer ...` 与 `X-Api-Key` 继续兼容为 Tushare Token；Qveris、Twingly 与恒生聚源使用各自的独立 Header。
 
 <details>
 <summary><strong>环境变量</strong></summary>
@@ -238,7 +247,10 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
 | `QVERIS_BASE_URL` | `https://qveris.ai/api/v1` | Qveris REST API 地址 |
 | `TWINGLY_API_KEY` | 空 | Twingly News Search 凭证 |
 | `TWINGLY_BASE_URL` | `https://data.twingly.net/news/b/search/v1/search` | Twingly News Search API 地址 |
-| `FINANCE_SOURCE_PRIORITY` | `tushare,twingly,qveris,binance` | stdio 或服务端默认优先级 |
+| `GILDATA_TOKEN` | 空 | 恒生聚源凭证 |
+| `FINANCE_SOURCE_PRIORITY` | `tushare,twingly,qveris,binance,gildata` | stdio 或服务端默认优先级 |
+| `FINANCE_TOOL_PROFILE` | `auto` | 目录工具：`auto` / `core` / `full` |
+| `FINANCE_VIEW` | `auto` | 表格展示：`auto` / `compact` / `full` |
 | `PORT` | `3000` | HTTP 服务端口 |
 | `MCP_HTTP_HOST` | `127.0.0.1` | HTTP 监听地址；容器部署使用 `0.0.0.0` |
 | `MCP_ALLOWED_HOSTS` | 回环地址白名单 | 逗号分隔的 Host 主机名白名单（不含端口）；非回环部署建议显式配置 |
