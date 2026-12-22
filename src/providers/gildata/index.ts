@@ -1,0 +1,173 @@
+import { DataProvider, DataTable, ProviderContext, ProviderError, ProviderResult, ToolRequest } from '../types.js';
+import { InvalidToolInputError, normalizeOptionalDate } from '../../utils/inputValidation.js';
+import { isBlank } from '../../utils/jsonSchemaLite.js';
+import { GILDATA_CREDENTIAL, GildataClient, GildataClientOptions, UpstreamResult } from './client.js';
+import { DRILL_DOWN_COLUMNS, ParamSpec, REQUIRED_PARAMS, TOOL_MAPPINGS, ToolMapping } from './mappings.js';
+import { matchSeries, normalizeGeneric, normalizeMapped, totalOf } from './normalize.js';
+import { SymbolResolver } from './symbols.js';
+
+export interface GildataProviderOptions extends GildataClientOptions {
+  readonly now?: () => number;
+}
+
+type Inputs = Readonly<Partial<Record<'code' | 'innerCode' | 'begin' | 'end', string>>> & { readonly subjects?: readonly string[] };
+
+const DETAIL_TOOL = 'ItemDetailQuery';
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CHINA_OFFSET_MS = 8 * 60 * 60 * 1000;
+const MAX_TEXT_LENGTH = 200;
+const LIST_PARAMS: ReadonlySet<string> = new Set(['stockObject', 'indexObject', 'finStatementSubject']);
+
+function textArg(request: ToolRequest, name: string): string | undefined {
+  const value = request.args[name];
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function findCandidates(request: ToolRequest): ToolMapping[] {
+  return TOOL_MAPPINGS.filter(mapping => mapping.tool === request.tool
+    && Object.entries(mapping.when).every(([name, allowed]) => allowed.includes(textArg(request, name)?.toLowerCase())));
+}
+
+function findMapping(request: ToolRequest): ToolMapping | undefined {
+  return findCandidates(request)
+    .find(({ input }) => !input || input.pattern.test(textArg(request, input.arg)?.toUpperCase() ?? ''));
+}
+
+function rejection(request: ToolRequest): ProviderError {
+  const input = findCandidates(request)[0]?.input;
+  if (!input) return new ProviderError('unsupported', `聚源未覆盖 ${request.tool} 的这组参数`);
+  return textArg(request, input.arg) === undefined
+    ? new ProviderError('invalid_input', `缺少必填参数 ${input.arg}，示例：${input.example}`)
+    : new ProviderError('unsupported', `聚源未覆盖这个 ${input.arg}，支持的写法示例：${input.example}`);
+}
+
+function dateArg(request: ToolRequest, name: string): string | undefined {
+  try {
+    return normalizeOptionalDate(request.args[name], name);
+  } catch (error) {
+    if (!(error instanceof InvalidToolInputError)) throw error;
+    throw new ProviderError('invalid_input', `${name} 应为有效的 YYYYMMDD 日期`);
+  }
+}
+
+function dashed(date: string): string {
+  return `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}`;
+}
+
+/** Exact period first, then the given range, then a default window ending today in China. */
+function dateRange(request: ToolRequest, mapping: ToolMapping, now: number): Inputs {
+  if (!mapping.period) return {};
+  const exact = mapping.period.exactArg && dateArg(request, mapping.period.exactArg);
+  if (exact) return { begin: dashed(exact), end: dashed(exact) };
+
+  const endArg = dateArg(request, 'end_date');
+  const beginArg = dateArg(request, 'start_date');
+  const end = endArg ? dashed(endArg) : new Date(now + CHINA_OFFSET_MS).toISOString().slice(0, 10);
+  const begin = beginArg
+    ? dashed(beginArg)
+    : new Date(Date.parse(end) - mapping.period.defaultDays * DAY_MS).toISOString().slice(0, 10);
+  if (begin > end) throw new ProviderError('invalid_input', 'start_date 不能晚于 end_date');
+  return { begin, end };
+}
+
+function buildParams(mapping: ToolMapping, request: ToolRequest, inputs: Inputs): Record<string, unknown> {
+  const resolve = (name: string, spec: ParamSpec): unknown => {
+    if ('value' in spec) return spec.value;
+    if (spec.from === 'text') return textArg(request, spec.arg)?.replace(/["“”]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT_LENGTH);
+    const value = inputs[spec.from];
+    return LIST_PARAMS.has(name) && typeof value === 'string' ? [value] : value;
+  };
+  return Object.fromEntries(Object.entries(mapping.params).map(([name, spec]) => [name, resolve(name, spec)]));
+}
+
+function assertRequired(api: string, params: Readonly<Record<string, unknown>>): void {
+  const missing = (REQUIRED_PARAMS[api] ?? []).filter(name => isBlank(params[name]));
+  if (missing.length > 0) throw new ProviderError('invalid_input', `调用聚源 ${api} 缺少必填参数 ${missing.join('、')}`);
+}
+
+export function createGildataProvider(options: GildataProviderOptions = {}): DataProvider {
+  const { now = Date.now, ...clientOptions } = options;
+  const client = new GildataClient(clientOptions);
+  const symbols = new SymbolResolver(client, now);
+
+  /** Reads pages until the total is covered or the mapping's page limit is reached. */
+  async function fetchRows(mapping: ToolMapping, params: Record<string, unknown>, ctx: ProviderContext): Promise<UpstreamResult> {
+    assertRequired(mapping.api, params);
+    let first: UpstreamResult | undefined;
+    const rows: Readonly<Record<string, unknown>>[] = [];
+    for (let pageNo = 1; pageNo <= mapping.maxPages; pageNo++) {
+      const [result] = await client.callTool(mapping.api, { ...params, pageNo, pageSize: mapping.pageSize }, ctx);
+      const page = result?.rows ?? [];
+      const repeated = rows.length > 0 && JSON.stringify(page[0]) === JSON.stringify(rows[0]);
+      if (page.length === 0 || repeated) break;
+      first ??= result;
+      rows.push(...page);
+      if (rows.length >= (totalOf(result) ?? 0)) break;
+    }
+    if (!first) {
+      throw new ProviderError('empty', `聚源${mapping.title}没有返回数据，请检查代码、日期或关键词是否有效`);
+    }
+    return { ...first, rows };
+  }
+
+  async function resolveInputs(mapping: ToolMapping, request: ToolRequest, ctx: ProviderContext): Promise<{ inputs: Inputs; notes: string[] }> {
+    const range = dateRange(request, mapping, now());
+    const code = mapping.input && textArg(request, mapping.input.arg)?.toUpperCase();
+    if (mapping.recall && code) {
+      const innerCode = await symbols.resolveSymbol(mapping.recall, { api: mapping.api, param: 'stockObject', keyword: code }, ctx);
+      return { inputs: { ...range, innerCode }, notes: [] };
+    }
+    if (!mapping.subjects) return { inputs: { ...range, code }, notes: [] };
+
+    const queries = mapping.subjects.map(keyword => ({ api: mapping.api, param: 'finStatementSubject', keyword }));
+    const { codes, unresolved } = await symbols.resolveNames(queries, ctx);
+    if (codes.length === 0) throw new ProviderError('unsupported', `聚源没有识别出${mapping.title}的科目`);
+    return {
+      inputs: { ...range, code, subjects: codes },
+      notes: unresolved.length > 0 ? [`以下科目没有唯一匹配，未查询：${unresolved.join('、')}`] : [],
+    };
+  }
+
+  /** The list interface returns indicator metadata only; values come from a second call per indicator. */
+  async function readSeries(mapping: ToolMapping, series: NonNullable<ToolMapping['series']>, list: UpstreamResult, ctx: ProviderContext): Promise<ProviderResult> {
+    const rows = list.rows ?? [];
+    const picked = series.pick.map(rule => {
+      const matches = matchSeries(rows, rule, series.allow, series.frequency);
+      if (matches.length === 1) return { rule, row: matches[0] };
+      const names = (matches.length > 1 ? matches : rows).slice(0, 5).map(row => String(row.indicName ?? '').slice(0, 80));
+      throw new ProviderError('unsupported', `聚源${matches.length > 1 ? '有多个' : '没有'}与“${rule.title}”对应的指标（已检查 ${rows.length} 条），候选：${names.join('；')}`);
+    });
+    const tables = await Promise.all(picked.map(async ({ rule, row }): Promise<DataTable> => {
+      const params = { detailApiUrl: row.detailApiUrl, detailApiParams: row.detailApiParams };
+      assertRequired(DETAIL_TOOL, params);
+      const [detail] = await client.callTool(DETAIL_TOOL, params, ctx);
+      if (!detail || (detail.rows ?? []).length === 0) throw new ProviderError('empty', `聚源没有返回“${rule.title}”的数值`);
+      return normalizeGeneric(detail, { title: rule.title, hidden: DRILL_DOWN_COLUMNS });
+    }));
+    return {
+      kind: 'tables',
+      tables,
+      notes: picked.map(({ rule, row }) => `${rule.title}：${String(row.indicName)}，单位 ${String(row.unit || '-')}，来源 ${String(row.infoSource || '未注明')}`),
+    };
+  }
+
+  return {
+    id: 'gildata',
+    label: '恒生聚源',
+    defaultPriority: 50,
+    credentials: [GILDATA_CREDENTIAL],
+    tools: [...new Set(TOOL_MAPPINGS.map(mapping => mapping.tool))],
+    supports: request => findMapping(request) !== undefined,
+    async execute(request, ctx) {
+      const mapping = findMapping(request);
+      if (!mapping) throw rejection(request);
+
+      const { inputs, notes } = await resolveInputs(mapping, request, ctx);
+      const result = await fetchRows(mapping, buildParams(mapping, request, inputs), ctx);
+      if (mapping.series) return readSeries(mapping, mapping.series, result, ctx);
+
+      const normalized = normalizeMapped(result, mapping);
+      return { kind: 'tables', tables: [normalized.table], notes: [...(mapping.notes ?? []), ...notes, ...normalized.notes] };
+    },
+  };
+}
