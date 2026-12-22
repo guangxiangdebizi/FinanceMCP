@@ -1,4 +1,4 @@
-import { DataProvider, DataTable, ProviderContext, ProviderError, ProviderResult, ToolRequest } from '../types.js';
+import { DataProvider, ProviderContext, ProviderError, ProviderResult, ToolRequest } from '../types.js';
 import { InvalidToolInputError, normalizeOptionalDate } from '../../utils/inputValidation.js';
 import { isBlank } from '../../utils/jsonSchemaLite.js';
 import { CatalogOptions, GildataCatalog } from './catalog.js';
@@ -12,7 +12,7 @@ export interface GildataProviderOptions extends GildataClientOptions {
   readonly now?: () => number;
 }
 
-type Inputs = Readonly<Partial<Record<'code' | 'innerCode' | 'begin' | 'end', string>>> & { readonly subjects?: readonly string[] };
+type Inputs = Readonly<Partial<Record<'code' | 'innerCode' | 'seriesName' | 'begin' | 'end', string>>> & { readonly subjects?: readonly string[] };
 
 const DETAIL_TOOL = 'ItemDetailQuery';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -131,26 +131,26 @@ export function createGildataProvider(options: GildataProviderOptions = {}): Dat
   }
 
   /** The list interface returns indicator metadata only; values come from a second call per indicator. */
-  async function readSeries(mapping: ToolMapping, series: NonNullable<ToolMapping['series']>, list: UpstreamResult, ctx: ProviderContext): Promise<ProviderResult> {
-    const rows = list.rows ?? [];
-    const picked = series.pick.map(rule => {
-      const matches = matchSeries(rows, rule, series.allow, series.frequency);
-      if (matches.length === 1) return { rule, row: matches[0] };
-      const names = (matches.length > 1 ? matches : rows).slice(0, 5).map(row => String(row.indicName ?? '').slice(0, 80));
-      throw new ProviderError('unsupported', `聚源${matches.length > 1 ? '有多个' : '没有'}与“${rule.title}”对应的指标（已检查 ${rows.length} 条），候选：${names.join('；')}`);
-    });
-    const tables = await Promise.all(picked.map(async ({ rule, row }): Promise<DataTable> => {
+  async function readSeries(mapping: ToolMapping, { pick, frequency }: NonNullable<ToolMapping['series']>, request: ToolRequest, ctx: ProviderContext): Promise<ProviderResult> {
+    const range = dateRange(request, mapping, now());
+    const parts = await Promise.all(pick.map(async rule => {
+      const { rows = [] } = await fetchRows(mapping, buildParams(mapping, request, { ...range, seriesName: rule.name }), ctx);
+      const matches = matchSeries(rows, rule, frequency);
+      if (matches.length !== 1) {
+        const names = (matches.length > 1 ? matches : rows).slice(0, 5).map(row => String(row.indicName ?? '').slice(0, 80));
+        throw new ProviderError('unsupported', `聚源${matches.length > 1 ? '有多个' : '没有'}与“${rule.title}”对应的指标（已检查 ${rows.length} 条），候选：${names.join('；')}`);
+      }
+      const [row] = matches;
       const params = { detailApiUrl: row.detailApiUrl, detailApiParams: row.detailApiParams };
       assertRequired(DETAIL_TOOL, params);
       const [detail] = await client.callTool(DETAIL_TOOL, params, ctx);
       if (!detail || (detail.rows ?? []).length === 0) throw new ProviderError('empty', `聚源没有返回“${rule.title}”的数值`);
-      return normalizeGeneric(detail, { title: rule.title, hidden: DRILL_DOWN_COLUMNS });
+      return {
+        table: normalizeGeneric(detail, { title: rule.title, hidden: DRILL_DOWN_COLUMNS }),
+        note: `${rule.title}：${String(row.indicName)}，单位 ${String(row.unit || '-')}，来源 ${String(row.infoSource)}`,
+      };
     }));
-    return {
-      kind: 'tables',
-      tables,
-      notes: picked.map(({ rule, row }) => `${rule.title}：${String(row.indicName)}，单位 ${String(row.unit || '-')}，来源 ${String(row.infoSource || '未注明')}`),
-    };
+    return { kind: 'tables', tables: parts.map(part => part.table), notes: parts.map(part => part.note) };
   }
 
   return {
@@ -164,10 +164,10 @@ export function createGildataProvider(options: GildataProviderOptions = {}): Dat
       const mapping = findMapping(request);
       if (!mapping) throw rejection(request);
 
+      if (mapping.series) return readSeries(mapping, mapping.series, request, ctx);
+
       const { inputs, notes } = await resolveInputs(mapping, request, ctx);
       const result = await fetchRows(mapping, buildParams(mapping, request, inputs), ctx);
-      if (mapping.series) return readSeries(mapping, mapping.series, result, ctx);
-
       const normalized = normalizeMapped(result, mapping);
       return { kind: 'tables', tables: [normalized.table], notes: [...(mapping.notes ?? []), ...notes, ...normalized.notes] };
     },

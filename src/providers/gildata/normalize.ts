@@ -159,17 +159,12 @@ export function isTabular(result: UpstreamResult): boolean {
   return Array.isArray(result.rows) || Array.isArray(result.candidates);
 }
 
-/**
- * Indicators whose every name segment is accounted for by the rule. A leftover
- * segment such as "居住类" marks a sub-item, so the row is not the headline series.
- */
-export function matchSeries(rows: readonly Row[], rule: SeriesRule, allow: readonly RegExp[], frequency: string): Row[] {
-  return rows.filter(row => {
-    if (String(row.frequency ?? '').trim() !== frequency) return false;
-    const segments = String(row.indicName ?? '').normalize('NFKC').split(':').map(part => part.trim()).filter(Boolean);
-    return rule.require.every(pattern => segments.some(segment => pattern.test(segment)))
-      && segments.every(segment => [...rule.require, ...allow].some(pattern => pattern.test(segment)));
-  });
+/** The rows that are exactly the series a rule names, from the publisher it names. */
+export function matchSeries(rows: readonly Row[], rule: SeriesRule, frequency: string): Row[] {
+  const text = (value: unknown) => String(value ?? '').normalize('NFKC').replace(/\s+/g, '');
+  return rows.filter(row => text(row.indicName) === text(rule.name)
+    && text(row.frequency) === frequency
+    && text(row.infoSource).startsWith(rule.source));
 }
 
 export function describeTool(tool: UpstreamTool): { title: string; summary: string; category: string } {

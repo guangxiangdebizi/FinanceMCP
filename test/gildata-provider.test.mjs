@@ -163,7 +163,7 @@ test('volume and turnover are converted to shares and the currency of the data',
 
 test('currency comes from the currency column even though labels say 元, and is never assumed abroad', async t => {
   const quotes = structuredClone(responses.USStockDailyQuotes);
-  assert.match(quotes.columns.closeprice, /元/);
+  assert.match(quotes.columns.close, /元/);
   const { provider } = await setup(t, call => (call.tool === 'ParamCandidateRecall'
     ? recalled(call, [candidate('900003', 'ZVZZT.O', '虚构公司')])
     : toolResult(quotes)));
@@ -238,12 +238,42 @@ test('macro data drills into the one headline series, and refuses to pick betwee
   const result = await provider.execute(request, context());
   assert.deepEqual(calls.at(-1).args, { detailApiUrl: list.rows[1].detailApiUrl, detailApiParams: list.rows[1].detailApiParams });
   assert.equal(result.tables[0].rows.length, 2);
-  assert.match(result.notes[0], /虚构统计来源/);
+  assert.match(result.notes[0], /国家统计局/);
+  assert.equal(calls[0].args.keyWord, '中国:居民消费价格指数(CPI):上年同月=100:当期值:月');
+
+  // The same series name from another publisher is not a second match.
+  list.rows.push({ ...list.rows[1], indicId: '3', infoSource: '虚构统计来源' });
+  assert.equal((await provider.execute(request, context())).tables.length, 1);
 
   list.rows.push({ ...list.rows[1], indicId: '4' });
   const several = await kindOf(provider.execute(request, context()));
   assert.equal(several.kind, 'unsupported');
   assert.match(several.message, /有多个/);
+});
+
+test('each money supply series is searched under its own name and returned as its own table', async t => {
+  const { provider, calls } = await setup(t, call => toolResult(call.tool === 'ItemDetailQuery' ? responses.ItemDetailQuery : {
+    ...responses.MacroIndustryEDB,
+    rows: [
+      { ...responses.MacroIndustryEDB.rows[1], indicName: call.args.keyWord, infoSource: '中国人民银行' },
+      { ...responses.MacroIndustryEDB.rows[1], indicName: call.args.keyWord.replace('期末值', '初值:期末值'), infoSource: '中国人民银行' },
+      { ...responses.MacroIndustryEDB.rows[1], indicName: call.args.keyWord, infoSource: '国家统计局' },
+    ],
+  }));
+  const result = await provider.execute({ tool: 'macro_econ', args: { indicator: 'cn_m' } }, context());
+  assert.deepEqual(result.tables.map(table => table.title), ['M2（期末值）', 'M1（期末值）', 'M0（期末值）']);
+  assert.equal(calls.filter(call => call.tool === 'MacroIndustryEDB').length, 3);
+});
+
+test('overseas quotes keep their own column names upstream and share the canonical keys here', async t => {
+  const { provider } = await setup(t, call => (call.tool === 'ParamCandidateRecall'
+    ? recalled(call, [candidate('900002', '08999.HK', '虚构控股'), candidate('900003', 'ZVZZT.O', '虚构公司')])
+    : toolResult(responses[call.tool])));
+  for (const [request, code] of [[HK, '08999'], [US, 'ZVZZT']]) {
+    const result = await provider.execute(request, context());
+    const keys = ['trade_date', 'open', 'high', 'low', 'close', 'pre_close', 'change', 'pct_chg', 'amplitude', 'turnover_rate', 'market_cap', 'code'];
+    assert.deepEqual(keys.map(key => cell(result, key)), ['2030-01-02', 9.9, 10.4, 9.8, 10.2, 10, 0.2, 2, 6, 1.5, 500_000_000, code]);
+  }
 });
 
 test('news needs a keyword, and its text is flattened', async t => {

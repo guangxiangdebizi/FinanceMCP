@@ -14,14 +14,14 @@ const B = 0.6;
 const EXPANSION_WEIGHT = 0.7;
 
 /** Question words that would otherwise match unrelated descriptions. */
-const FILLER = /请问|请|帮我|帮忙|我想|想要|想|看看|看一下|看|查一下|查询|查找|查|找一下|找|获取|一下|有没有|有哪些|哪些|哪个|怎么样|怎么|如何|什么|多少|是|的|了|吗|呢|吧|最近|目前|现在|给我|数据|接口/g;
+const FILLER = /请问|请|帮我|帮忙|我想|想要|想|看看|看一下|看|查一下|查询|查找|查|找一下|找|获取|一下|有没有|有哪些|哪些|哪个|怎么样|怎么|如何|什么|多少|是|的|了|吗|呢|吧|最近|目前|现在|给我|数据|接口|上市公司/g;
 
 /** Everyday wording on the left, wording used in interface titles on the right. */
 const SYNONYMS: readonly { readonly pattern: RegExp; readonly terms: string }[] = [
-  { pattern: /股价|k\s*线|日线|收盘|开盘|涨跌|走势/i, terms: '日行情' },
+  { pattern: /股价|k\s*线|日线|收盘|开盘|涨跌|走势|点位/i, terms: '日行情' },
   { pattern: /实时|盘中|盘口|现价|最新价/, terms: '实时行情' },
   { pattern: /分时|分钟/, terms: '分时行情' },
-  { pattern: /大盘|上证|深证|沪深\s*300|创业板指|中证/, terms: '指数行情' },
+  { pattern: /大盘|上证|深证|沪深\s*300|创业板指|中证/, terms: '指数日行情' },
   { pattern: /财报|三大报表|资产负债|利润表|现金流量表|营收|营业收入|净利润/, terms: '财务报表' },
   { pattern: /毛利率|净利率|净资产收益率|roe|roa|周转率|流动比率|偿债|盈利能力/i, terms: '财务分析' },
   { pattern: /新闻|资讯|报道|消息|舆论|负面|利好|利空/, terms: '舆情' },
@@ -33,6 +33,26 @@ const SYNONYMS: readonly { readonly pattern: RegExp; readonly terms: string }[] 
   { pattern: /美国|纳斯达克|纽交所/, terms: '美股' },
   { pattern: /沪深|上海|深圳|a\s*股/i, terms: 'A股' },
 ];
+
+/**
+ * Catalogs label every market except the default one: "股票日行情" is A-share, "港股日行情" is not.
+ * A title limited to a scope the question never mentions is therefore probably the wrong variant.
+ */
+const SCOPES: readonly { readonly title: RegExp; readonly query: RegExp }[] = [
+  { title: /港股|香港|港交所/, query: /港|\.hk\b/i },
+  { title: /美股|美国|纳斯达克/, query: /美|纳斯达克|纽交所/ },
+  { title: /三板/, query: /三板/ },
+  { title: /基金|ETF|私募|理财|REIT/i, query: /基金|etf|私募|理财|reit|净值/i },
+  { title: /债|存单/, query: /债|存单/ },
+  { title: /期货|期权/, query: /期货|期权|合约/ },
+  { title: /指数/, query: /指数|大盘|上证|深证|沪深\s*300|创业板指|中证/ },
+  { title: /概念|(?<!宏观)行业|板块|地域/, query: /概念|行业|板块|地域|题材/ },
+];
+const OUT_OF_SCOPE_WEIGHT = 0.65;
+
+function scopeWeight(title: string, query: string): number {
+  return SCOPES.some(scope => scope.title.test(title) && !scope.query.test(query)) ? OUT_OF_SCOPE_WEIGHT : 1;
+}
 
 /** Chinese runs become bigrams, Latin identifiers split at case changes, and "A股" stays one term. */
 export function tokenize(text: string): string[] {
@@ -85,11 +105,12 @@ export class CatalogSearchIndex {
   search(query: string, options: { category?: string; limit: number }): CatalogEntry[] {
     const exact = query.trim().toLowerCase();
     const terms = queryTerms(query);
+    const normalized = query.normalize('NFKC');
     return this.documents
       .filter(item => !options.category || item.entry.category === options.category)
       .map(item => ({
         entry: item.entry,
-        score: item.entry.name.toLowerCase() === exact ? Number.POSITIVE_INFINITY : this.score(item, terms),
+        score: item.entry.name.toLowerCase() === exact ? Number.POSITIVE_INFINITY : this.score(item, terms) * scopeWeight(item.entry.title, normalized),
       }))
       .filter(item => item.score > 0)
       .sort((left, right) => (left.score === right.score ? 0 : right.score - left.score))

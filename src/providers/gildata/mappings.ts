@@ -20,13 +20,15 @@ export interface ColumnRule {
 
 export type ParamSpec =
   | { readonly value: unknown }
-  | { readonly from: 'code' | 'innerCode' | 'subjects' | 'begin' | 'end' }
+  | { readonly from: 'code' | 'innerCode' | 'subjects' | 'seriesName' | 'begin' | 'end' }
   | { readonly from: 'text'; readonly arg: string };
 
 export interface SeriesRule {
   readonly title: string;
-  /** Patterns that must each match one ":"-separated segment of the indicator name. */
-  readonly require: readonly RegExp[];
+  /** Full upstream name. Sub-items, forecasts and growth rates differ only by a segment, so it must match exactly. */
+  readonly name: string;
+  /** Publisher, because two of them can release a series under the same name. */
+  readonly source: string;
 }
 
 export interface ToolMapping {
@@ -49,7 +51,7 @@ export interface ToolMapping {
   /** Used only when upstream returns no currency column. */
   readonly fallbackCurrency?: string;
   readonly subjects?: readonly string[];
-  readonly series?: { readonly allow: readonly RegExp[]; readonly frequency: string; readonly pick: readonly SeriesRule[] };
+  readonly series?: { readonly frequency: string; readonly pick: readonly SeriesRule[] };
   readonly notes?: readonly string[];
 }
 
@@ -104,6 +106,17 @@ const quoteColumns = (volumeScale: number, amountScale: number): readonly Column
   { from: 'gilcode', key: 'code', label: '代码', type: 'string', priority: 17 },
   { from: 'stockname', key: 'name', label: '名称', type: 'string', priority: 18 },
   { from: 'currency', key: 'currency', label: '币种', type: 'string', priority: 19 },
+];
+
+/** Hong Kong and US interfaces return the same fields under other names than the A-share one. */
+const OVERSEAS_NAMES: Readonly<Record<string, string>> = {
+  close: 'close', open: 'open', high: 'high', low: 'low', change: 'changeof', volume: 'volume',
+  turnover_rate: 'turnover', amplitude: 'swing', code: 'secucode', name: 'secuabbr',
+};
+
+const overseasColumns = (volumeScale: number, amountScale: number, names: Readonly<Record<string, string>> = {}): readonly ColumnRule[] => [
+  ...quoteColumns(volumeScale, amountScale).map(rule => ({ ...rule, from: names[rule.key] ?? OVERSEAS_NAMES[rule.key] ?? rule.from })),
+  { from: 'marketcap', key: 'market_cap', label: '总市值', unit: 'currency', scale: WAN, type: 'number', priority: 20 },
 ];
 
 const INDEX_COLUMNS: readonly ColumnRule[] = [
@@ -179,29 +192,23 @@ const statement = (dataType: string, title: string, subjects: readonly string[])
   notes: ['口径：合并报表，累计值；科目金额按“元”请求'],
 });
 
-const macro = (
-  indicator: string,
-  title: string,
-  keyWord: string,
-  frequency: string,
-  pick: readonly SeriesRule[],
-): ToolMapping => ({
+const macro = (indicator: string, title: string, frequency: string, series: readonly SeriesRule[]): ToolMapping => ({
   tool: 'macro_econ',
   api: 'MacroIndustryEDB',
   title,
   when: { indicator: [indicator] },
   period: { defaultDays: 365 },
-  params: { keyWord: { value: keyWord }, ...DATE_RANGE },
+  // Searching for the full name is the only way to rank the headline series above its sub-items.
+  params: { keyWord: { from: 'seriesName' }, ...DATE_RANGE },
   pageSize: 200,
   maxPages: 1,
   columns: [],
   rest: 'keep',
-  series: {
-    frequency,
-    pick,
-    allow: [/^中国$/, /^全国$/, /^总指数$/, /^当期值$/, /^当月值$/, /^期末值$/, /^累计值$/, /^现价$/, /^当年价$/, /^[年季月周日]$/],
-  },
+  series: { frequency, pick: series },
 });
+
+const STATISTICS_BUREAU = '国家统计局';
+const CENTRAL_BANK = '中国人民银行';
 
 export const TOOL_MAPPINGS: readonly ToolMapping[] = [
   {
@@ -225,7 +232,7 @@ export const TOOL_MAPPINGS: readonly ToolMapping[] = [
     input: { arg: 'code', pattern: HK_SHARE, example: '00700.HK' },
     recall: 'hk',
     params: { stockObject: { from: 'innerCode' }, ...DATE_RANGE },
-    columns: quoteColumns(1, 1),
+    columns: overseasColumns(1, 1, { amount: 'amount' }),
     ...DAILY,
   },
   {
@@ -236,7 +243,7 @@ export const TOOL_MAPPINGS: readonly ToolMapping[] = [
     input: { arg: 'code', pattern: US_SHARE, example: 'AAPL' },
     recall: 'us',
     params: { stockObject: { from: 'innerCode' }, ...DATE_RANGE },
-    columns: quoteColumns(WAN, WAN),
+    columns: overseasColumns(WAN, WAN),
     ...DAILY,
   },
   {
@@ -264,36 +271,36 @@ export const TOOL_MAPPINGS: readonly ToolMapping[] = [
     fallbackCurrency: 'CNY',
   },
   statement('income_basic', '利润表（核心科目）', [
-    '营业总收入', '营业收入', '营业总成本', '营业成本', '营业利润', '利润总额', '所得税费用', '净利润',
+    '营业总收入', '营业收入', '营业总成本', '营业成本', '营业利润', '利润总额', '减:所得税费用', '净利润',
     '归属于母公司所有者的净利润', '基本每股收益', '稀释每股收益',
   ]),
   statement('balance_basic', '资产负债表（核心科目）', [
     '资产总计', '流动资产合计', '非流动资产合计', '负债合计', '流动负债合计', '非流动负债合计',
-    '归属于母公司股东权益合计', '所有者权益合计',
+    '归属母公司所有者权益合计', '所有者权益合计',
   ]),
   statement('cashflow_basic', '现金流量表（核心科目）', [
     '经营活动产生的现金流量净额', '投资活动产生的现金流量净额', '筹资活动产生的现金流量净额',
     '现金及现金等价物净增加额', '期初现金及现金等价物余额', '期末现金及现金等价物余额',
   ]),
-  macro('cpi', '居民消费价格指数（CPI）', '居民消费价格指数(CPI):上年同月=100', '月', [
-    { title: 'CPI（上年同月=100）', require: [/^居民消费价格指数(\(CPI\))?$/, /^上年同月=100$/] },
+  macro('cpi', '居民消费价格指数（CPI）', '月', [
+    { title: 'CPI（上年同月=100）', name: '中国:居民消费价格指数(CPI):上年同月=100:当期值:月', source: STATISTICS_BUREAU },
   ]),
-  macro('ppi', '工业生产者出厂价格指数（PPI）', '工业生产者出厂价格指数(PPI):上年同月=100', '月', [
-    { title: 'PPI（上年同月=100）', require: [/^工业生产者出厂价格指数(\(PPI\))?$/, /^上年同月=100$/] },
+  macro('ppi', '工业生产者出厂价格指数（PPI）', '月', [
+    { title: 'PPI（上年同月=100）', name: '中国:工业生产者出厂价格指数(PPI):上年同月=100:当期值:月', source: STATISTICS_BUREAU },
   ]),
-  macro('gdp', '国内生产总值（GDP）', '国内生产总值(GDP)', '季', [
-    { title: 'GDP（累计值）', require: [/^国内生产总值(\(GDP\))?$/, /^累计值$/] },
+  macro('gdp', '国内生产总值（GDP）', '季', [
+    { title: 'GDP（现价，累计值）', name: '中国:GDP:现价:累计值:季', source: STATISTICS_BUREAU },
   ]),
-  macro('cn_m', '货币供应量', '货币供应量', '月', [
-    { title: 'M2', require: [/^(货币供应量)?\(?M2\)?$|^货币和准货币(供应量)?\(M2\)$/] },
-    { title: 'M1', require: [/^(货币供应量)?\(?M1\)?$|^(狭义)?货币(供应量)?\(M1\)$/] },
-    { title: 'M0', require: [/^(货币供应量)?\(?M0\)?$|^流通中(的)?(现金|货币)(供应量)?\(M0\)$/] },
+  macro('cn_m', '货币供应量', '月', [
+    { title: 'M2（期末值）', name: '中国:M2:期末值:月', source: CENTRAL_BANK },
+    { title: 'M1（期末值）', name: '中国:M1:期末值:月', source: CENTRAL_BANK },
+    { title: 'M0（期末值）', name: '中国:M0:期末值:月', source: CENTRAL_BANK },
   ]),
-  macro('cn_pmi', '采购经理指数（PMI）', '采购经理指数(PMI)', '月', [
-    { title: '制造业 PMI', require: [/^制造业采购经理指数(\(PMI\))?$|^制造业PMI$/] },
+  macro('cn_pmi', '采购经理指数（PMI）', '月', [
+    { title: '制造业 PMI（季调）', name: '中国:制造业采购经理指数(制造业PMI):季调:当期值:月', source: STATISTICS_BUREAU },
   ]),
-  macro('cn_sf', '社会融资规模', '社会融资规模', '月', [
-    { title: '社会融资规模增量（当月值）', require: [/^社会融资规模(增量)?$/, /^当[月期]值$/] },
+  macro('cn_sf', '社会融资规模', '月', [
+    { title: '社会融资规模增量（当月值）', name: '中国:社会融资规模增量:当期值:月', source: CENTRAL_BANK },
   ]),
   {
     tool: 'finance_news',

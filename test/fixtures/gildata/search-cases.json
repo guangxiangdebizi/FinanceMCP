@@ -29,10 +29,10 @@
  {"query":"财务科目的枚举代码怎么查","expected":"ParamCandidateRecall"},
  {"query":"查看公告正文","expected":"ItemDetailQuery"},
  {"query":"A股盘中实时价格和买卖盘口","expected":"AShareLiveQuote"},
- {"query":"十大股东是谁","expected":"TopTenShareholders"},
- {"query":"哪些股东在减持","expected":"ShareholderChange"},
- {"query":"限售股什么时候解禁","expected":"RestrictedShareUnlock"},
- {"query":"基金重仓了哪些股票","expected":"FundHolding"},
- {"query":"可转债的转股溢价率","expected":"ConvertibleBondQuote"},
- {"query":"主力资金流入情况","expected":"StockMoneyFlow"}
+ {"query":"十大股东是谁","expected":"Top10ShareHolders"},
+ {"query":"哪些股东在减持","expected":"KeyHolderTrande"},
+ {"query":"限售股什么时候解禁","expected":"RestrictedStockLifting"},
+ {"query":"基金重仓了哪些股票","expected":"ShareholdingDetailReport"},
+ {"query":"可转债的转股溢价率","expected":"CBBondValueAnalysis"},
+ {"query":"主力资金流入情况","expected":"AStockCashFlow"}
 ]

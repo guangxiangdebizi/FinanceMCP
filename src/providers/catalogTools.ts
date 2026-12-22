@@ -28,7 +28,7 @@ export const CATALOG_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', maxLength: 200, description: "要找的数据，用中文描述，如'股东增减持'、'港股利润表'" },
+        query: { type: 'string', maxLength: 200, description: "要找的数据，用中文描述，非 A 股请写明市场，如'股东增减持'、'港股利润表'" },
         category: { type: 'string', maxLength: 40, description: '可选，只看某个分类，取自搜索结果的 category' },
         limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT, description: `返回条数，默认 ${DEFAULT_LIMIT}` },
         source: SOURCE,
