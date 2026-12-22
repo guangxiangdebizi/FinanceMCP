@@ -88,9 +88,13 @@ function extractTokenFromHeaders(req: Request): string | undefined {
   
   // 4. 🔍 尝试从查询参数读取
   const query = req.query;
-  if (query.tushare_token || query.TUSHARE_TOKEN) {
+  // A repeated parameter is parsed into an array, and a bracketed one into an object.
+  const queryToken = [query.tushare_token, query.TUSHARE_TOKEN]
+    .flat()
+    .find((value): value is string => typeof value === 'string' && value.trim() !== '');
+  if (queryToken) {
     console.log(`[TOKEN] Found in query parameters`);
-    return (query.tushare_token || query.TUSHARE_TOKEN) as string;
+    return queryToken.trim();
   }
   
   console.log(`[TOKEN] Not found in request, falling back to environment variable`);
@@ -228,7 +232,16 @@ app.get('/mcp', (req: Request, res: Response) => {
   return res.status(400).json({ jsonrpc: '2.0', error: { code: -32600, message: 'Accept must include text/event-stream' }, id: null });
 });
 
-app.post('/mcp', async (req: Request, res: Response) => {
+// Express 4 does not handle a rejected async handler: without the catch, one bad request ends the process.
+app.post('/mcp', (req: Request, res: Response) => {
+  handleMcpPost(req, res).catch((error: unknown) => {
+    console.error(`❌ [MCP] Unhandled error: ${error instanceof Error ? error.name : 'unknown'}`);
+    if (res.headersSent) return res.end();
+    return res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal error' }, id: null });
+  });
+});
+
+async function handleMcpPost(req: Request, res: Response) {
   const body = req.body;
   if (!body) return res.status(400).json({ jsonrpc: '2.0', error: { code: -32600, message: 'Empty body' }, id: null });
 
@@ -318,7 +331,7 @@ app.post('/mcp', async (req: Request, res: Response) => {
 
   console.error(`❌ [MCP] Unknown method: ${method}`);
   return res.status(400).json({ jsonrpc: '2.0', error: { code: -32601, message: `Method not found: ${method}` }, id: body.id });
-});
+}
 
 app.delete('/mcp', (req: Request, res: Response) => {
   const sid = req.headers['mcp-session-id'] as string | undefined;
