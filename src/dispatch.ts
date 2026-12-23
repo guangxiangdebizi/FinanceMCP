@@ -6,7 +6,7 @@ import { listProviders } from './providers/registry.js';
 import { ProviderError } from './providers/types.js';
 import { renderResult } from './render/index.js';
 import { VIEW_PROPERTY } from './render/views.js';
-import { getActiveProviders, isToolBacked } from './toolAvailability.js';
+import { getCatalogProviders, isToolBacked } from './toolAvailability.js';
 import { toolList } from './tools/index.js';
 import type { ToolResult } from './toolResult.js';
 import { annotateResult, routeToolCall } from './utils/dataSourceRouter.js';
@@ -36,7 +36,7 @@ export function isToolAvailable(name: string): boolean {
 export function getAvailableToolList(): ToolDefinition[] {
   return [
     ...toolList.filter(tool => isToolBacked(tool.name)).map(contextualizeTool),
-    ...listCatalogTools(getActiveProviders(), createProviderContext, getToolProfile()),
+    ...listCatalogTools(getCatalogProviders(), createProviderContext, getToolProfile()),
   ];
 }
 
@@ -53,7 +53,7 @@ export function assertToolAvailable(name: string): void {
 async function dispatchCatalogTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
   try {
     const { provider, result } = await executeCatalogTool(
-      { tool: name, args }, getActiveProviders(), createProviderContext, getToolProfile(),
+      { tool: name, args }, getCatalogProviders(), createProviderContext, getToolProfile(),
     );
     return annotateResult(renderResult(result, getView(args.view)), provider);
   } catch (error) {

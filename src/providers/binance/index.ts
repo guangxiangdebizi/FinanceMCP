@@ -2,6 +2,7 @@ import { toStockDataMinutesArgs } from '../../tools/stockDataDetail/minutesReque
 import { toStockDataArgs } from '../../tools/stockDataDetail/request.js';
 import { BUILTIN_FAILURE_REASONS, runBuiltinTool, type ToolRunner } from '../builtin.js';
 import type { SourceProvider } from '../extension.js';
+import { binanceCatalog } from './catalog.js';
 import { runCryptoDaily } from './daily.js';
 import { runCryptoMinutes } from './minutes.js';
 
@@ -20,4 +21,5 @@ export const binanceProvider: SourceProvider = {
   tools: Object.keys(RUNNERS),
   supports: ({ args }) => String(args.market_type ?? '').trim().toLowerCase() === 'crypto',
   execute: request => runBuiltinTool(RUNNERS, request),
+  catalog: binanceCatalog,
 };

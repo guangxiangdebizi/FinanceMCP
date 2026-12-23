@@ -1,11 +1,19 @@
+import { alternativemeProvider } from './alternativeme/index.js';
 import { binanceProvider } from './binance/index.js';
+import { cftcProvider } from './cftc/index.js';
 import type { SourceProvider } from './extension.js';
+import { frankfurterProvider } from './frankfurter/index.js';
 import { gildataProvider } from './gildata/index.js';
 import { localProvider } from './local/index.js';
+import { nyfedProvider } from './nyfed/index.js';
+import { polymarketProvider } from './polymarket/index.js';
 import { qverisProvider } from './qveris/index.js';
+import { secedgarProvider } from './secedgar/index.js';
 import { tushareProvider } from './tushare/index.js';
 import { twinglyProvider } from './twingly/index.js';
+import { ustreasuryProvider } from './ustreasury/index.js';
 import { webProvider } from './web/index.js';
+import { worldbankProvider } from './worldbank/index.js';
 
 /**
  * Providers at or above this priority are fixed fallbacks: always tried last,
@@ -73,4 +81,12 @@ export function isFallback(provider: SourceProvider): boolean {
   gildataProvider,
   webProvider,
   localProvider,
+  polymarketProvider,
+  alternativemeProvider,
+  secedgarProvider,
+  ustreasuryProvider,
+  nyfedProvider,
+  cftcProvider,
+  worldbankProvider,
+  frankfurterProvider,
 ].forEach(registerProvider);

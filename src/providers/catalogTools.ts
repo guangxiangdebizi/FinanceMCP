@@ -1,6 +1,7 @@
 import { VIEW_PROPERTY } from '../render/views.js';
 import { isBlank, validateAgainstSchema } from '../utils/jsonSchemaLite.js';
-import { DataProvider, ProviderCatalog, ProviderContext, ProviderError, ProviderResult, ToolRequest } from './types.js';
+import { CatalogSearchIndex, type LocalCatalog } from './catalogSearch.js';
+import { CatalogEntry, DataProvider, ProviderCatalog, ProviderContext, ProviderError, ProviderResult, ToolRequest } from './types.js';
 
 export const TOOL_PROFILES = ['auto', 'core', 'full'] as const;
 export type ToolProfile = typeof TOOL_PROFILES[number];
@@ -19,7 +20,7 @@ type CatalogSource = DataProvider & { readonly catalog: ProviderCatalog };
 const DEFAULT_LIMIT = 8;
 const MAX_LIMIT = 20;
 
-const SOURCE = { type: 'string', maxLength: 40, description: '数据源 ID，仅在有多个目录数据源时需要' };
+const SOURCE = { type: 'string', maxLength: 40, description: '可选，数据源 ID，取自搜索结果的 source 列' };
 const NAME = { type: 'string', maxLength: 120, description: '接口名称，取自 data_api_search 的结果' };
 
 export const CATALOG_TOOLS = [
@@ -58,6 +59,8 @@ export const CATALOG_TOOLS = [
   },
 ] as const;
 
+type CatalogTool = Omit<(typeof CATALOG_TOOLS)[number], 'description'> & { readonly description: string };
+
 export function isCatalogTool(name: string): boolean {
   return CATALOG_TOOLS.some(tool => tool.name === name);
 }
@@ -72,54 +75,100 @@ function catalogSources(providers: readonly DataProvider[], contextOf: ContextOf
     && provider.credentials.every(spec => Boolean(contextOf(provider).credential(spec.field)?.trim())));
 }
 
+function localCatalog(source: CatalogSource): LocalCatalog | undefined {
+  return 'documents' in source.catalog ? source.catalog as LocalCatalog : undefined;
+}
+
+/** Tells the model what can be searched right now. Derived from the sources, so it is never out of date. */
+function coverage(sources: readonly CatalogSource[]): string {
+  const open = sources.flatMap(source => localCatalog(source)?.documents ?? []);
+  const topics = [...new Set(open.map(({ entry }) => entry.category))].join('、');
+  const keyed = sources.filter(source => source.credentials.length > 0).map(source => source.label).join('、');
+  return [...(topics ? [`免费公开数据：${topics}`] : []), ...(keyed ? [`已配置凭证：${keyed}`] : [])].join('；');
+}
+
 /** Entries to append to tools/list: all three tools, or none. */
 export function listCatalogTools(
   providers: readonly DataProvider[],
   contextOf: ContextOf,
   profile: ToolProfile = 'auto',
-): readonly (typeof CATALOG_TOOLS)[number][] {
-  return catalogSources(providers, contextOf, profile).length > 0 ? CATALOG_TOOLS : [];
+): readonly CatalogTool[] {
+  const sources = catalogSources(providers, contextOf, profile);
+  if (sources.length === 0) return [];
+  return CATALOG_TOOLS.map(tool => (
+    tool.name === 'data_api_search' ? { ...tool, description: `${tool.description}。当前可搜索：${coverage(sources)}` } : tool
+  ));
 }
 
-function selectSource(sources: readonly CatalogSource[], id: unknown): CatalogSource {
-  const ids = sources.map(source => source.id).join('、');
-  if (isBlank(id)) {
-    if (sources.length === 1) return sources[0];
-    throw new ProviderError('invalid_input', `有多个目录数据源，请用 source 指定：${ids}`);
+/** An explicit source wins. Otherwise the name decides, because local interfaces carry their source in it. */
+function selectSource(sources: readonly CatalogSource[], id: unknown, name: string): CatalogSource {
+  if (!isBlank(id)) {
+    const source = sources.find(item => item.id === id);
+    if (!source) throw new ProviderError('invalid_input', `没有这个目录数据源，可用：${sources.map(item => item.id).join('、')}`);
+    return source;
   }
-  const source = sources.find(item => item.id === id);
-  if (!source) throw new ProviderError('invalid_input', `没有这个目录数据源，可用：${ids}`);
-  return source;
+  const owner = sources.find(source => localCatalog(source) && name.startsWith(`${source.id}.`));
+  const remote = sources.filter(source => !localCatalog(source));
+  const candidates = owner ? [owner] : remote.length > 0 ? remote : sources;
+  if (candidates.length === 1) return candidates[0];
+  throw new ProviderError('invalid_input', owner || remote.length > 0
+    ? `有多个目录数据源，请用 source 指定：${candidates.map(item => item.id).join('、')}`
+    : `没有接口 ${name.slice(0, 80)}，请先用 data_api_search 搜索`);
 }
 
-const HANDLERS: Readonly<Record<string, (source: CatalogSource, args: Readonly<Record<string, unknown>>, ctx: ProviderContext) => Promise<ProviderResult>>> = {
-  async data_api_search({ catalog }, args, ctx) {
-    const category = isBlank(args.category) ? undefined : String(args.category).trim();
-    const entries = await catalog.search(String(args.query), { category, limit: Number(args.limit ?? DEFAULT_LIMIT) }, ctx);
-    if (entries.length === 0) throw new ProviderError('empty', '没有匹配的接口，请换用更常见的说法或去掉分类');
-    return {
-      kind: 'tables',
-      tables: [{
-        title: '匹配的接口',
-        columns: [
-          { key: 'name', label: '接口名称', type: 'string', priority: 0 },
-          { key: 'title', label: '标题', type: 'string', priority: 1 },
-          { key: 'summary', label: '说明', type: 'string', priority: 2 },
-          { key: 'category', label: 'category', type: 'string', priority: 3 },
-        ],
-        rows: entries.map(entry => ({ ...entry })),
-      }],
-      notes: ['用 data_api_describe 查看入参，再用 data_api_call 调用'],
-    };
-  },
-  async data_api_describe({ catalog }, args, ctx) {
-    const { entry, inputSchema } = await catalog.describe(String(args.name).trim(), ctx);
-    return { kind: 'text', text: `# ${entry.name}（${entry.title}）\n\n${entry.summary}\n\n入参 JSON Schema：\n${JSON.stringify(inputSchema)}` };
-  },
-  data_api_call({ catalog }, args, ctx) {
-    return catalog.call(String(args.name).trim(), args.arguments as Record<string, unknown>, ctx);
-  },
-};
+type FoundEntry = CatalogEntry & { readonly source: string; readonly access: string };
+
+/** A public interface has to match this much of the question before it is listed next to a keyed catalog. */
+const MIN_COVERAGE = 0.34;
+
+/** Free interfaces share one ranking and go first; keyed catalogs rank themselves and fill in alternately. */
+async function searchAll(
+  sources: readonly CatalogSource[], args: Readonly<Record<string, unknown>>, contextOf: ContextOf,
+): Promise<{ entries: FoundEntry[]; notes: string[] }> {
+  const query = String(args.query);
+  const limit = Number(args.limit ?? DEFAULT_LIMIT);
+  const category = isBlank(args.category) ? undefined : String(args.category).trim();
+  const found = (source: CatalogSource, entry: CatalogEntry): FoundEntry => (
+    { ...entry, source: source.id, access: source.credentials.length > 0 ? '使用你的凭证' : '免费' }
+  );
+  const owners = new Map(sources.flatMap(source => (localCatalog(source)?.documents ?? []).map(document => [document, source] as const)));
+  const ownerOf = new Map([...owners].map(([document, source]) => [document.entry.name, source]));
+  const open = new CatalogSearchIndex([...owners.keys()]).searchScored(query, { category, limit })
+    .filter(item => item.coverage >= MIN_COVERAGE)
+    .map(item => found(ownerOf.get(item.entry.name)!, item.entry));
+
+  const remote = sources.filter(source => !localCatalog(source));
+  const answers = await Promise.allSettled(remote.map(source => source.catalog.search(query, { category, limit }, contextOf(source))));
+  const failures = answers.flatMap((answer, index) => (answer.status === 'rejected' ? [{ source: remote[index], error: answer.reason as unknown }] : []));
+  const unexpected = failures.find(({ error }) => !(error instanceof ProviderError));
+  if (unexpected) throw unexpected.error;
+  const lists = [open, ...answers.map((answer, index) => (answer.status === 'fulfilled' ? answer.value.map(entry => found(remote[index], entry)) : []))];
+  const entries = Array.from({ length: limit }, (_, rank) => lists.flatMap(list => list.slice(rank, rank + 1))).flat().slice(0, limit);
+  if (entries.length === 0 && failures.length > 0) throw failures[0].error;
+  return { entries, notes: failures.map(({ source, error }) => `${source.label} 的目录这次没有返回结果：${(error as ProviderError).message}`) };
+}
+
+function searchResult(entries: readonly (CatalogEntry | FoundEntry)[], notes: readonly string[]): ProviderResult {
+  if (entries.length === 0) throw new ProviderError('empty', '没有匹配的接口，请换用更常见的说法或去掉分类');
+  return {
+    kind: 'tables',
+    tables: [{
+      title: '匹配的接口',
+      columns: [
+        { key: 'name', label: '接口名称', type: 'string', priority: 0 },
+        { key: 'title', label: '标题', type: 'string', priority: 1 },
+        { key: 'summary', label: '说明', type: 'string', priority: 2 },
+        { key: 'category', label: 'category', type: 'string', priority: 3 },
+        ...('source' in entries[0] ? [
+          { key: 'source', label: 'source', type: 'string', priority: 4 } as const,
+          { key: 'access', label: '费用', type: 'string', priority: 5 } as const,
+        ] : []),
+      ],
+      rows: entries.map(entry => ({ ...entry })),
+    }],
+    notes: ['用 data_api_describe 查看入参，再用 data_api_call 调用', ...notes],
+  };
+}
 
 /** Runs one of the three catalog tools. Refuses when no provider with a catalog is configured. */
 export async function executeCatalogTool(
@@ -127,15 +176,34 @@ export async function executeCatalogTool(
   providers: readonly DataProvider[],
   contextOf: ContextOf,
   profile: ToolProfile = 'auto',
-): Promise<{ readonly provider: DataProvider; readonly result: ProviderResult }> {
+): Promise<{ readonly provider: Pick<DataProvider, 'label'>; readonly result: ProviderResult }> {
   const tool = CATALOG_TOOLS.find(item => item.name === request.tool);
   if (!tool) throw new ProviderError('unsupported', '不是目录工具');
   if (profile === 'core') throw new ProviderError('unsupported', '当前展示档位为 core，目录工具不可用');
   const sources = catalogSources(providers, contextOf, profile);
   if (sources.length === 0) throw new ProviderError('not_configured', '没有已配置凭证的目录数据源，目录工具不可用');
 
-  const errors = validateAgainstSchema(request.args, tool.inputSchema);
+  const { args } = request;
+  const errors = validateAgainstSchema(args, tool.inputSchema);
   if (errors.length > 0) throw new ProviderError('invalid_input', `${tool.name} 参数有误：${errors.join('；')}`);
-  const provider = selectSource(sources, request.args.source);
-  return { provider, result: await HANDLERS[tool.name](provider, request.args, contextOf(provider)) };
+
+  if (tool.name === 'data_api_search' && sources.length > 1 && isBlank(args.source)) {
+    const { entries, notes } = await searchAll(sources, args, contextOf);
+    return { provider: { label: '数据接口目录' }, result: searchResult(entries, notes) };
+  }
+  const name = String(args.name ?? '').trim();
+  const provider = selectSource(sources, args.source, name);
+  const context = contextOf(provider);
+  switch (tool.name) {
+    case 'data_api_search': {
+      const category = isBlank(args.category) ? undefined : String(args.category).trim();
+      return { provider, result: searchResult(await provider.catalog.search(String(args.query), { category, limit: Number(args.limit ?? DEFAULT_LIMIT) }, context), []) };
+    }
+    case 'data_api_describe': {
+      const { entry, inputSchema } = await provider.catalog.describe(name, context);
+      return { provider, result: { kind: 'text', text: `# ${entry.name}（${entry.title}）\n\n${entry.summary}\n\n入参 JSON Schema：\n${JSON.stringify(inputSchema)}` } };
+    }
+    case 'data_api_call':
+      return { provider, result: await provider.catalog.call(name, args.arguments as Record<string, unknown>, context) };
+  }
 }

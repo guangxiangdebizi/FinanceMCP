@@ -10,7 +10,10 @@ bypass discovery by submitting a hidden tool name directly.
 - `qveris`: tools covered by the Qveris adapter's Discover/Inspect/Probe/Call
   route, including historical prices, indexes, macro data, company data, news,
   and CSI constituents.
-- `binance`: public crypto price tools.
+- `binance`: public crypto price tools, plus catalog interfaces.
+- `polymarket`, `alternativeme`, `secedgar`, `ustreasury`, `nyfed`, `cftc`,
+  `worldbank`, `frankfurter`: credential-free catalog interfaces only; see
+  [open-data-sources.md](open-data-sources.md).
 - `gildata`: daily quotes (A share, Hong Kong, US, mainland indices), company
   profile and statements, macro series, news, and the full interface catalog.
 - `web`: public finance news.
@@ -31,8 +34,12 @@ For example:
 ## Catalog tools
 
 A source with hundreds of interfaces implements `catalog` instead of adding
-tools. While its credential is present, `tools/list` gains exactly three:
-`data_api_search`, `data_api_describe` and `data_api_call`. Only interfaces
+tools. `tools/list` carries exactly three tools for all catalogs together:
+`data_api_search`, `data_api_describe` and `data_api_call`. Credential-free
+catalogs are open to every caller, because public data grants a tenant nothing
+new; a keyed catalog is searched only while its credential is present. The
+description of `data_api_search` lists what the current request can search.
+Without `source`, a search covers every catalog, free interfaces first. Only interfaces
 that the source marks read-only can be called, and arguments are validated
 against the interface schema before anything is sent.
 
@@ -62,6 +69,9 @@ with raw values.
    (`src/providers/types.ts`): label, default priority, credentials, covered
    tools, `supports()` and `execute()`.
 2. Add it to the list at the end of `src/providers/registry.ts`.
+
+A credential-free REST source needs only declarations; see
+`createOpenProvider` in `src/providers/openCatalog.ts`.
 
 Tool visibility, credential extraction, log redaction, CORS headers, source
 priority, routing and failure wording all follow from that registration. A

@@ -4,6 +4,11 @@ const ID_TO_TICKER: Record<string, string> = {
   'litecoin': 'LTC', 'shiba-inu': 'SHIB', 'tron': 'TRX', 'toncoin': 'TON', 'bitcoin-cash': 'BCH',
   'ethereum-classic': 'ETC'
 };
+/**
+ * Binance's official market-data-only host. Same responses as api.binance.com, no account
+ * endpoints, and it also answers in places where the main host is blocked or returns 451.
+ */
+export const MARKET_DATA_HOST = 'https://data-api.binance.vision';
 const VALID_QUOTES = new Set(['USDT', 'USDC', 'FDUSD', 'TUSD', 'BUSD', 'BTC', 'ETH']);
 
 /** 兼容 BTCUSDT / BTC-USDT / BTC/USDT / coinid.USDT，USD 自动映射为 USDT。 */
@@ -53,7 +58,7 @@ export async function fetchKlines(options: {
   const klines: any[] = [];
   let cursor = options.startMs;
   for (let page = 0; cursor < endMs && page < maxPages; page += 1) {
-    const url = `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&startTime=${cursor}&endTime=${endMs}&limit=1000`;
+    const url = `${MARKET_DATA_HOST}/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&startTime=${cursor}&endTime=${endMs}&limit=1000`;
     const response = await fetch(url);
     if (!response.ok) throw await klineError(response, symbol);
 

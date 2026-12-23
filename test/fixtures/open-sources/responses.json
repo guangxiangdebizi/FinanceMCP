@@ -1,0 +1,1039 @@
+{
+ "https://gamma-api.polymarket.com/events?slug=fed-decision": [
+  {
+   "slug": "fed-decision-in-january-20260729233815502",
+   "title": "Fed Decision in January?",
+   "markets": [
+    {
+     "question": "Will the Fed decrease interest rates by 50+ bps after the January 2027 meeting?",
+     "slug": "will-the-fed-decrease-interest-rates-by-50-bps-after-the-january-2027-meeting-20260729233815503",
+     "version": "v1",
+     "outcomes": "[\"Yes\", \"No\"]",
+     "outcomePrices": "[\"0.0045\", \"0.9955\"]",
+     "clobTokenIds": "[\"45053521911672808043600263178798111402897730682087979734684574823004307023433\", \"54892629532396715672060844552184409083592827625930470370999146720346626910259\"]",
+     "volume24hr": 70602.802705,
+     "volumeNum": 3920922.657201,
+     "volume": "3920922.657201",
+     "liquidityNum": 282276.607964022,
+     "liquidity": "282276.607964022",
+     "endDate": "2027-01-28T04:59:00Z",
+     "active": true,
+     "closed": false
+    },
+    {
+     "question": "Will the Fed decrease interest rates by 25 bps after the January 2027 meeting?",
+     "slug": "will-the-fed-decrease-interest-rates-by-25-bps-after-the-january-2027-meeting-20260729233815504",
+     "version": "v1",
+     "outcomes": "[\"Yes\", \"No\"]",
+     "outcomePrices": "[\"0.0035\", \"0.9965\"]",
+     "clobTokenIds": "[\"55531205670373260499988385930313327116586167390725681551489621136380793885916\", \"109592678904810057002493483716660995296395997473352977641574408716547799045975\"]",
+     "volume24hr": 142838.565581,
+     "volumeNum": 4386220.815817,
+     "volume": "4386220.815817",
+     "liquidityNum": 600633.253922013,
+     "liquidity": "600633.253922013",
+     "endDate": "2027-01-28T04:59:00Z",
+     "active": true,
+     "closed": false
+    },
+    {
+     "question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
+     "slug": "will-there-be-no-change-in-fed-interest-rates-after-the-january-2027-meeting-20260729233815505",
+     "version": "v1",
+     "outcomes": "[\"Yes\", \"No\"]",
+     "outcomePrices": "[\"0.145\", \"0.855\"]",
+     "clobTokenIds": "[\"63563009510989471204377539732457086916124654411092982704760023438039220215330\", \"36342864926284644003283595741257595655709757799681943153551982143131732331338\"]",
+     "volume24hr": 101760.068365,
+     "volumeNum": 5224243.846295,
+     "volume": "5224243.846295",
+     "liquidityNum": 1035941.43607748,
+     "liquidity": "1035941.43607748",
+     "endDate": "2027-01-28T04:59:00Z",
+     "active": true,
+     "closed": false
+    }
+   ]
+  }
+ ],
+ "https://gamma-api.polymarket.com/public-search": {
+  "events": [
+   {
+    "slug": "fed-decision-in-january-20260729233815502",
+    "title": "Fed Decision in January?",
+    "markets": [
+     {
+      "question": "Will the Fed decrease interest rates by 50+ bps after the January 2027 meeting?",
+      "slug": "will-the-fed-decrease-interest-rates-by-50-bps-after-the-january-2027-meeting-20260729233815503",
+      "version": "v1",
+      "outcomes": "[\"Yes\", \"No\"]",
+      "outcomePrices": "[\"0.0045\", \"0.9955\"]",
+      "clobTokenIds": "[\"45053521911672808043600263178798111402897730682087979734684574823004307023433\", \"54892629532396715672060844552184409083592827625930470370999146720346626910259\"]",
+      "volume24hr": 70602.802705,
+      "volumeNum": 3920922.657201,
+      "volume": "3920922.657201",
+      "liquidityNum": 282276.607964022,
+      "liquidity": "282276.607964022",
+      "endDate": "2027-01-28T04:59:00Z",
+      "active": true,
+      "closed": false
+     },
+     {
+      "question": "Will the Fed decrease interest rates by 25 bps after the January 2027 meeting?",
+      "slug": "will-the-fed-decrease-interest-rates-by-25-bps-after-the-january-2027-meeting-20260729233815504",
+      "version": "v1",
+      "outcomes": "[\"Yes\", \"No\"]",
+      "outcomePrices": "[\"0.0035\", \"0.9965\"]",
+      "clobTokenIds": "[\"55531205670373260499988385930313327116586167390725681551489621136380793885916\", \"109592678904810057002493483716660995296395997473352977641574408716547799045975\"]",
+      "volume24hr": 142838.565581,
+      "volumeNum": 4386220.815817,
+      "volume": "4386220.815817",
+      "liquidityNum": 600633.253922013,
+      "liquidity": "600633.253922013",
+      "endDate": "2027-01-28T04:59:00Z",
+      "active": true,
+      "closed": false
+     },
+     {
+      "question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
+      "slug": "will-there-be-no-change-in-fed-interest-rates-after-the-january-2027-meeting-20260729233815505",
+      "version": "v1",
+      "outcomes": "[\"Yes\", \"No\"]",
+      "outcomePrices": "[\"0.145\", \"0.855\"]",
+      "clobTokenIds": "[\"63563009510989471204377539732457086916124654411092982704760023438039220215330\", \"36342864926284644003283595741257595655709757799681943153551982143131732331338\"]",
+      "volume24hr": 101760.068365,
+      "volumeNum": 5224243.846295,
+      "volume": "5224243.846295",
+      "liquidityNum": 1035941.43607748,
+      "liquidity": "1035941.43607748",
+      "endDate": "2027-01-28T04:59:00Z",
+      "active": true,
+      "closed": false
+     }
+    ]
+   }
+  ]
+ },
+ "https://gamma-api.polymarket.com/markets/slug/": {
+  "question": "Will the Fed decrease interest rates by 25 bps after the January 2027 meeting?",
+  "slug": "will-the-fed-decrease-interest-rates-by-25-bps-after-the-january-2027-meeting-20260729233815504",
+  "version": "v1",
+  "outcomes": "[\"Yes\", \"No\"]",
+  "outcomePrices": "[\"0.0035\", \"0.9965\"]",
+  "clobTokenIds": "[\"55531205670373260499988385930313327116586167390725681551489621136380793885916\", \"109592678904810057002493483716660995296395997473352977641574408716547799045975\"]",
+  "volume24hr": 142838.565581,
+  "volumeNum": 4386220.815817,
+  "volume": "4386220.815817",
+  "liquidityNum": 600633.253922013,
+  "liquidity": "600633.253922013",
+  "endDate": "2027-01-28T04:59:00Z",
+  "active": true,
+  "closed": false
+ },
+ "https://data-api.polymarket.com/v2/prices-history": {
+  "data": [
+   {
+    "timestamp": 1797402900,
+    "price": 0.0045,
+    "resolution_seconds": 300
+   },
+   {
+    "timestamp": 1797403200,
+    "price": 0.0046,
+    "resolution_seconds": 300
+   },
+   {
+    "timestamp": 1797403500,
+    "price": 0.0047,
+    "resolution_seconds": 300
+   },
+   {
+    "timestamp": 1797403800,
+    "price": 0.0048,
+    "resolution_seconds": 300
+   },
+   {
+    "timestamp": 1797404100,
+    "price": 0.0049,
+    "resolution_seconds": 300
+   },
+   {
+    "timestamp": 1797404400,
+    "price": 0.005,
+    "resolution_seconds": 300
+   },
+   {
+    "timestamp": 1797404700,
+    "price": 0.0051,
+    "resolution_seconds": 300
+   },
+   {
+    "timestamp": 1797405000,
+    "price": 0.0052,
+    "resolution_seconds": 300
+   },
+   {
+    "timestamp": 1797405300,
+    "price": 0.0053,
+    "resolution_seconds": 300
+   },
+   {
+    "timestamp": 1797405600,
+    "price": 0.0054,
+    "resolution_seconds": 300
+   }
+  ]
+ },
+ "https://data-api.binance.vision/api/v3/ticker/24hr": [
+  {
+   "symbol": "BTCUSDT",
+   "priceChange": "2214.30000000",
+   "priceChangePercent": "4.935",
+   "weightedAvgPrice": "46742.97328604",
+   "prevClosePrice": "44873.69000000",
+   "lastPrice": "47088.01000000",
+   "lastQty": "0.02118000",
+   "bidPrice": "47088.00000000",
+   "bidQty": "4.85647000",
+   "askPrice": "47088.01000000",
+   "askQty": "0.90768000",
+   "openPrice": "44873.71000000",
+   "highPrice": "49588.00000000",
+   "lowPrice": "44640.09000000",
+   "volume": "32592.05624000",
+   "quoteVolume": "1523449614.16344180",
+   "openTime": 1797921097013,
+   "closeTime": 1798007497013,
+   "firstId": 7062782369,
+   "lastId": 7068374407,
+   "count": 5592039
+  },
+  {
+   "symbol": "ETHUSDT",
+   "priceChange": "61.41000000",
+   "priceChangePercent": "4.206",
+   "weightedAvgPrice": "1507.81536567",
+   "prevClosePrice": "1459.99000000",
+   "lastPrice": "1521.40000000",
+   "lastQty": "0.08650000",
+   "bidPrice": "1521.40000000",
+   "bidQty": "0.03060000",
+   "askPrice": "1521.41000000",
+   "askQty": "133.12150000",
+   "openPrice": "1459.99000000",
+   "highPrice": "1584.57000000",
+   "lowPrice": "1446.31000000",
+   "volume": "482507.96690000",
+   "quoteVolume": "727532926.54873200",
+   "openTime": 1797921097007,
+   "closeTime": 1798007497007,
+   "firstId": 4609512143,
+   "lastId": 4613043880,
+   "count": 3531738
+  }
+ ],
+ "https://api.alternative.me/fng/": {
+  "name": "Fear and Greed Index",
+  "data": [
+   {
+    "value": "10",
+    "value_classification": "Extreme Fear",
+    "timestamp": "1797984000",
+    "time_until_update": "62904"
+   },
+   {
+    "value": "12",
+    "value_classification": "Extreme Fear",
+    "timestamp": "1797897600"
+   },
+   {
+    "value": "14",
+    "value_classification": "Extreme Fear",
+    "timestamp": "1797811200"
+   }
+  ],
+  "metadata": {
+   "error": null
+  }
+ },
+ "https://data.sec.gov/submissions/CIK0000320193.json": {
+  "name": "Apple Inc.",
+  "filings": {
+   "recent": {
+    "accessionNumber": [
+     "0001950047-26-012600",
+     "0000320193-26-000026",
+     "0000320193-25-000079"
+    ],
+    "filingDate": [
+     "2026-12-22",
+     "2026-11-03",
+     "2025-10-31"
+    ],
+    "reportDate": [
+     "",
+     "2026-09-26",
+     "2025-09-27"
+    ],
+    "acceptanceDateTime": [
+     "2026-12-22T21:22:05.000Z",
+     "2026-11-03T13:05:15.000Z",
+     "2025-10-31T10:01:26.000Z"
+    ],
+    "act": [
+     "33",
+     "34",
+     "34"
+    ],
+    "form": [
+     "144",
+     "10-K",
+     "10-K"
+    ],
+    "fileNumber": [
+     "001-36743",
+     "001-36743",
+     "001-36743"
+    ],
+    "filmNumber": [
+     "261669205",
+     "261514222",
+     "251437791"
+    ],
+    "items": [
+     "",
+     "",
+     ""
+    ],
+    "core_type": [
+     "144",
+     "XBRL",
+     "XBRL"
+    ],
+    "size": [
+     13534,
+     10902198,
+     9392337
+    ],
+    "isXBRL": [
+     0,
+     1,
+     1
+    ],
+    "isInlineXBRL": [
+     0,
+     1,
+     1
+    ],
+    "isXBRLNumeric": [
+     0,
+     1,
+     null
+    ],
+    "primaryDocument": [
+     "xsl144X01/primary_doc.xml",
+     "aapl-20260926.htm",
+     "aapl-20250927.htm"
+    ],
+    "primaryDocDescription": [
+     "",
+     "10-K",
+     "10-K"
+    ]
+   }
+  }
+ },
+ "https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/us-gaap/NetIncomeLoss.json": {
+  "cik": 320193,
+  "taxonomy": "us-gaap",
+  "tag": "NetIncomeLoss",
+  "label": "Net Income (Loss) Attributable to Parent",
+  "description": "The portion of profit or loss for the period, net of income taxes, which is attributable to the parent.",
+  "entityName": "Apple Inc.",
+  "units": {
+   "USD": [
+    {
+     "start": "2022-09-25",
+     "end": "2023-04-01",
+     "val": 54158000000,
+     "accn": "0000320193-23-000064",
+     "fy": 2023,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2023-05-05"
+    },
+    {
+     "start": "2022-09-25",
+     "end": "2023-04-01",
+     "val": 54158000000,
+     "accn": "0000320193-24-000069",
+     "fy": 2024,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2024-05-03"
+    },
+    {
+     "start": "2023-01-01",
+     "end": "2023-04-01",
+     "val": 24160000000,
+     "accn": "0000320193-23-000064",
+     "fy": 2023,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2023-05-05"
+    },
+    {
+     "start": "2023-01-01",
+     "end": "2023-04-01",
+     "val": 24160000000,
+     "accn": "0000320193-24-000069",
+     "fy": 2024,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2024-05-03",
+     "frame": "CY2023Q1"
+    },
+    {
+     "start": "2022-09-25",
+     "end": "2023-07-01",
+     "val": 74039000000,
+     "accn": "0000320193-23-000077",
+     "fy": 2023,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2023-08-04"
+    },
+    {
+     "start": "2022-09-25",
+     "end": "2023-07-01",
+     "val": 74039000000,
+     "accn": "0000320193-24-000081",
+     "fy": 2024,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2024-08-02"
+    },
+    {
+     "start": "2023-04-02",
+     "end": "2023-07-01",
+     "val": 19881000000,
+     "accn": "0000320193-23-000077",
+     "fy": 2023,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2023-08-04"
+    },
+    {
+     "start": "2023-04-02",
+     "end": "2023-07-01",
+     "val": 19881000000,
+     "accn": "0000320193-24-000081",
+     "fy": 2024,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2024-08-02",
+     "frame": "CY2023Q2"
+    },
+    {
+     "start": "2022-09-25",
+     "end": "2023-09-30",
+     "val": 96995000000,
+     "accn": "0000320193-23-000106",
+     "fy": 2023,
+     "fp": "FY",
+     "form": "10-K",
+     "filed": "2023-11-03"
+    },
+    {
+     "start": "2022-09-25",
+     "end": "2023-09-30",
+     "val": 96995000000,
+     "accn": "0000320193-24-000123",
+     "fy": 2024,
+     "fp": "FY",
+     "form": "10-K",
+     "filed": "2024-11-01"
+    },
+    {
+     "start": "2022-09-25",
+     "end": "2023-09-30",
+     "val": 96995000000,
+     "accn": "0000320193-25-000079",
+     "fy": 2025,
+     "fp": "FY",
+     "form": "10-K",
+     "filed": "2025-10-31",
+     "frame": "CY2023"
+    },
+    {
+     "start": "2023-10-01",
+     "end": "2023-12-30",
+     "val": 33916000000,
+     "accn": "0000320193-24-000006",
+     "fy": 2024,
+     "fp": "Q1",
+     "form": "10-Q",
+     "filed": "2024-02-02"
+    },
+    {
+     "start": "2023-10-01",
+     "end": "2023-12-30",
+     "val": 33916000000,
+     "accn": "0000320193-25-000008",
+     "fy": 2025,
+     "fp": "Q1",
+     "form": "10-Q",
+     "filed": "2025-01-31",
+     "frame": "CY2023Q4"
+    },
+    {
+     "start": "2023-10-01",
+     "end": "2024-03-30",
+     "val": 57552000000,
+     "accn": "0000320193-24-000069",
+     "fy": 2024,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2024-05-03"
+    },
+    {
+     "start": "2023-10-01",
+     "end": "2024-03-30",
+     "val": 57552000000,
+     "accn": "0000320193-25-000057",
+     "fy": 2025,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2025-05-02"
+    },
+    {
+     "start": "2023-12-31",
+     "end": "2024-03-30",
+     "val": 23636000000,
+     "accn": "0000320193-24-000069",
+     "fy": 2024,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2024-05-03"
+    },
+    {
+     "start": "2023-12-31",
+     "end": "2024-03-30",
+     "val": 23636000000,
+     "accn": "0000320193-25-000057",
+     "fy": 2025,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2025-05-02",
+     "frame": "CY2024Q1"
+    },
+    {
+     "start": "2023-10-01",
+     "end": "2024-06-29",
+     "val": 79000000000,
+     "accn": "0000320193-24-000081",
+     "fy": 2024,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2024-08-02"
+    },
+    {
+     "start": "2023-10-01",
+     "end": "2024-06-29",
+     "val": 79000000000,
+     "accn": "0000320193-25-000073",
+     "fy": 2025,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2025-08-01"
+    },
+    {
+     "start": "2024-03-31",
+     "end": "2024-06-29",
+     "val": 21448000000,
+     "accn": "0000320193-24-000081",
+     "fy": 2024,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2024-08-02"
+    },
+    {
+     "start": "2024-03-31",
+     "end": "2024-06-29",
+     "val": 21448000000,
+     "accn": "0000320193-25-000073",
+     "fy": 2025,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2025-08-01",
+     "frame": "CY2024Q2"
+    },
+    {
+     "start": "2023-10-01",
+     "end": "2024-09-28",
+     "val": 93736000000,
+     "accn": "0000320193-24-000123",
+     "fy": 2024,
+     "fp": "FY",
+     "form": "10-K",
+     "filed": "2024-11-01"
+    },
+    {
+     "start": "2023-10-01",
+     "end": "2024-09-28",
+     "val": 93736000000,
+     "accn": "0000320193-25-000079",
+     "fy": 2025,
+     "fp": "FY",
+     "form": "10-K",
+     "filed": "2025-10-31"
+    },
+    {
+     "start": "2023-10-01",
+     "end": "2024-09-28",
+     "val": 93736000000,
+     "accn": "0000320193-26-000026",
+     "fy": 2026,
+     "fp": "FY",
+     "form": "10-K",
+     "filed": "2026-11-03",
+     "frame": "CY2024"
+    },
+    {
+     "start": "2024-09-29",
+     "end": "2024-12-28",
+     "val": 36330000000,
+     "accn": "0000320193-25-000008",
+     "fy": 2025,
+     "fp": "Q1",
+     "form": "10-Q",
+     "filed": "2025-01-31"
+    },
+    {
+     "start": "2024-09-29",
+     "end": "2024-12-28",
+     "val": 36330000000,
+     "accn": "0000320193-26-000006",
+     "fy": 2026,
+     "fp": "Q1",
+     "form": "10-Q",
+     "filed": "2026-01-30",
+     "frame": "CY2024Q4"
+    },
+    {
+     "start": "2024-09-29",
+     "end": "2025-03-29",
+     "val": 61110000000,
+     "accn": "0000320193-25-000057",
+     "fy": 2025,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2025-05-02"
+    },
+    {
+     "start": "2024-09-29",
+     "end": "2025-03-29",
+     "val": 61110000000,
+     "accn": "0000320193-26-000013",
+     "fy": 2026,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2026-05-01"
+    },
+    {
+     "start": "2024-12-29",
+     "end": "2025-03-29",
+     "val": 24780000000,
+     "accn": "0000320193-25-000057",
+     "fy": 2025,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2025-05-02"
+    },
+    {
+     "start": "2024-12-29",
+     "end": "2025-03-29",
+     "val": 24780000000,
+     "accn": "0000320193-26-000013",
+     "fy": 2026,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2026-05-01",
+     "frame": "CY2025Q1"
+    },
+    {
+     "start": "2024-09-29",
+     "end": "2025-06-28",
+     "val": 84544000000,
+     "accn": "0000320193-25-000073",
+     "fy": 2025,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2025-08-01"
+    },
+    {
+     "start": "2024-09-29",
+     "end": "2025-06-28",
+     "val": 84544000000,
+     "accn": "0000320193-26-000020",
+     "fy": 2026,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2026-07-31"
+    },
+    {
+     "start": "2025-03-30",
+     "end": "2025-06-28",
+     "val": 23434000000,
+     "accn": "0000320193-25-000073",
+     "fy": 2025,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2025-08-01"
+    },
+    {
+     "start": "2025-03-30",
+     "end": "2025-06-28",
+     "val": 23434000000,
+     "accn": "0000320193-26-000020",
+     "fy": 2026,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2026-07-31",
+     "frame": "CY2025Q2"
+    },
+    {
+     "start": "2024-09-29",
+     "end": "2025-09-27",
+     "val": 112010000000,
+     "accn": "0000320193-25-000079",
+     "fy": 2025,
+     "fp": "FY",
+     "form": "10-K",
+     "filed": "2025-10-31"
+    },
+    {
+     "start": "2024-09-29",
+     "end": "2025-09-27",
+     "val": 112010000000,
+     "accn": "0000320193-26-000026",
+     "fy": 2026,
+     "fp": "FY",
+     "form": "10-K",
+     "filed": "2026-11-03",
+     "frame": "CY2025"
+    },
+    {
+     "start": "2025-09-28",
+     "end": "2025-12-27",
+     "val": 42097000000,
+     "accn": "0000320193-26-000006",
+     "fy": 2026,
+     "fp": "Q1",
+     "form": "10-Q",
+     "filed": "2026-01-30",
+     "frame": "CY2025Q4"
+    },
+    {
+     "start": "2025-09-28",
+     "end": "2026-03-28",
+     "val": 71675000000,
+     "accn": "0000320193-26-000013",
+     "fy": 2026,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2026-05-01"
+    },
+    {
+     "start": "2025-12-28",
+     "end": "2026-03-28",
+     "val": 29578000000,
+     "accn": "0000320193-26-000013",
+     "fy": 2026,
+     "fp": "Q2",
+     "form": "10-Q",
+     "filed": "2026-05-01",
+     "frame": "CY2026Q1"
+    },
+    {
+     "start": "2025-09-28",
+     "end": "2026-06-27",
+     "val": 101464000000,
+     "accn": "0000320193-26-000020",
+     "fy": 2026,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2026-07-31"
+    },
+    {
+     "start": "2026-03-29",
+     "end": "2026-06-27",
+     "val": 29789000000,
+     "accn": "0000320193-26-000020",
+     "fy": 2026,
+     "fp": "Q3",
+     "form": "10-Q",
+     "filed": "2026-07-31",
+     "frame": "CY2026Q2"
+    },
+    {
+     "start": "2025-09-28",
+     "end": "2026-09-26",
+     "val": 132175000000,
+     "accn": "0000320193-26-000026",
+     "fy": 2026,
+     "fp": "FY",
+     "form": "10-K",
+     "filed": "2026-11-03",
+     "frame": "CY2026"
+    }
+   ]
+  }
+ },
+ "https://efts.sec.gov/LATEST/search-index?keysTyped=": {
+  "hits": {
+   "hits": [
+    {
+     "_id": "2055491",
+     "_source": {
+      "entity": "Permuto Capital AAPL Trust I"
+     }
+    },
+    {
+     "_id": "320193",
+     "_source": {
+      "entity": "Apple Inc. (AAPL)",
+      "tickers": "AAPL"
+     }
+    }
+   ]
+  }
+ },
+ "https://home.treasury.gov/": [
+  "Date,\"1 Mo\",\"1.5 Month\",\"2 Mo\",\"3 Mo\",\"4 Mo\",\"6 Mo\",\"1 Yr\",\"2 Yr\",\"3 Yr\",\"5 Yr\",\"7 Yr\",\"10 Yr\",\"20 Yr\",\"30 Yr\"",
+  "12/22/2026,4.34,4.41,4.45,4.45,4.55,4.65,4.74,4.85,4.85,4.86,4.92,5.02,5.44,5.41",
+  "12/21/2026,4.31,4.38,4.45,4.45,4.54,4.65,4.76,4.86,4.86,4.86,4.93,5.02,5.44,5.41",
+  "12/18/2026,4.31,4.35,4.44,4.42,4.52,4.61,4.74,4.81,4.82,4.82,4.88,4.98,5.41,5.37"
+ ],
+ "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny": {
+  "data": [
+   {
+    "record_date": "2026-12-21",
+    "debt_held_public_amt": "33078249092256.75",
+    "intragov_hold_amt": "7788562707096.64",
+    "tot_pub_debt_out_amt": "40866811799353.39",
+    "src_line_nbr": "1",
+    "record_fiscal_year": "2027",
+    "record_fiscal_quarter": "1",
+    "record_calendar_year": "2026",
+    "record_calendar_quarter": "4",
+    "record_calendar_month": "12",
+    "record_calendar_day": "21"
+   },
+   {
+    "record_date": "2026-12-18",
+    "debt_held_public_amt": "33077443155335.10",
+    "intragov_hold_amt": "7781251211489.24",
+    "tot_pub_debt_out_amt": "40858694366824.34",
+    "src_line_nbr": "1",
+    "record_fiscal_year": "2027",
+    "record_fiscal_quarter": "1",
+    "record_calendar_year": "2026",
+    "record_calendar_quarter": "4",
+    "record_calendar_month": "12",
+    "record_calendar_day": "18"
+   }
+  ],
+  "meta": {
+   "total-count": 8459
+  }
+ },
+ "https://markets.newyorkfed.org/api/rates/unsecured/effr/": {
+  "refRates": [
+   {
+    "effectiveDate": "2026-12-21",
+    "type": "EFFR",
+    "percentRate": 4.14,
+    "percentPercentile1": 4.11,
+    "percentPercentile25": 4.13,
+    "percentPercentile75": 4.15,
+    "percentPercentile99": 4.2,
+    "targetRateFrom": 4.0,
+    "targetRateTo": 4.25,
+    "volumeInBillions": 84,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-12-18",
+    "type": "EFFR",
+    "percentRate": 4.14,
+    "percentPercentile1": 4.11,
+    "percentPercentile25": 4.13,
+    "percentPercentile75": 4.15,
+    "percentPercentile99": 4.2,
+    "targetRateFrom": 4.0,
+    "targetRateTo": 4.25,
+    "volumeInBillions": 86,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-12-17",
+    "type": "EFFR",
+    "percentRate": 4.14,
+    "percentPercentile1": 4.11,
+    "percentPercentile25": 4.13,
+    "percentPercentile75": 4.15,
+    "percentPercentile99": 4.2,
+    "targetRateFrom": 4.0,
+    "targetRateTo": 4.25,
+    "volumeInBillions": 88,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-12-16",
+    "type": "EFFR",
+    "percentRate": 4.14,
+    "percentPercentile1": 4.11,
+    "percentPercentile25": 4.13,
+    "percentPercentile75": 4.15,
+    "percentPercentile99": 4.2,
+    "targetRateFrom": 4.0,
+    "targetRateTo": 4.25,
+    "volumeInBillions": 82,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-12-15",
+    "type": "EFFR",
+    "percentRate": 4.14,
+    "percentPercentile1": 4.11,
+    "percentPercentile25": 4.13,
+    "percentPercentile75": 4.15,
+    "percentPercentile99": 4.2,
+    "targetRateFrom": 4.0,
+    "targetRateTo": 4.25,
+    "volumeInBillions": 87,
+    "revisionIndicator": ""
+   }
+  ]
+ },
+ "https://publicreporting.cftc.gov/resource/6dca-aqww.json": [
+  {
+   "report_date_as_yyyy_mm_dd": "2026-12-16T00:00:00.000",
+   "contract_market_name": "GOLD",
+   "market_and_exchange_names": "GOLD - COMMODITY EXCHANGE INC.",
+   "noncomm_positions_long_all": "217323",
+   "noncomm_positions_short_all": "48766",
+   "open_interest_all": "365321",
+   "comm_positions_long_all": "50879",
+   "comm_positions_short_all": "241254"
+  }
+ ],
+ "https://api.worldbank.org/v2/country/CHN;USA/indicator/NY.GDP.MKTP.KD.ZG": [
+  {
+   "page": 1,
+   "pages": 2,
+   "per_page": 4,
+   "total": 6,
+   "sourceid": "2",
+   "lastupdated": "2026-12-16"
+  },
+  [
+   {
+    "indicator": {
+     "id": "NY.GDP.MKTP.KD.ZG",
+     "value": "GDP growth (annual %)"
+    },
+    "country": {
+     "id": "CN",
+     "value": "China"
+    },
+    "countryiso3code": "CHN",
+    "date": "2025",
+    "value": 4.95994886238805,
+    "unit": "",
+    "obs_status": "",
+    "decimal": 1
+   },
+   {
+    "indicator": {
+     "id": "NY.GDP.MKTP.KD.ZG",
+     "value": "GDP growth (annual %)"
+    },
+    "country": {
+     "id": "CN",
+     "value": "China"
+    },
+    "countryiso3code": "CHN",
+    "date": "2024",
+    "value": 4.95830378787745,
+    "unit": "",
+    "obs_status": "",
+    "decimal": 1
+   },
+   {
+    "indicator": {
+     "id": "NY.GDP.MKTP.KD.ZG",
+     "value": "GDP growth (annual %)"
+    },
+    "country": {
+     "id": "CN",
+     "value": "China"
+    },
+    "countryiso3code": "CHN",
+    "date": "2023",
+    "value": 5.41600334493752,
+    "unit": "",
+    "obs_status": "",
+    "decimal": 1
+   },
+   {
+    "indicator": {
+     "id": "NY.GDP.MKTP.KD.ZG",
+     "value": "GDP growth (annual %)"
+    },
+    "country": {
+     "id": "US",
+     "value": "United States"
+    },
+    "countryiso3code": "USA",
+    "date": "2025",
+    "value": 2.16138195623856,
+    "unit": "",
+    "obs_status": "",
+    "decimal": 1
+   }
+  ]
+ ],
+ "https://api.frankfurter.dev/v1/2026-12-15..": {
+  "amount": 1.0,
+  "base": "USD",
+  "start_date": "2026-12-15",
+  "end_date": "2026-12-22",
+  "rates": {
+   "2026-12-15": {
+    "CNY": 6.6986,
+    "EUR": 0.93171
+   },
+   "2026-12-16": {
+    "CNY": 6.7118,
+    "EUR": 0.93423
+   },
+   "2026-12-17": {
+    "CNY": 6.7051,
+    "EUR": 0.93362
+   },
+   "2026-12-18": {
+    "CNY": 6.7038,
+    "EUR": 0.93423
+   },
+   "2026-12-21": {
+    "CNY": 6.7042,
+    "EUR": 0.93397
+   },
+   "2026-12-22": {
+    "CNY": 6.7065,
+    "EUR": 0.93545
+   }
+  }
+ }
+}

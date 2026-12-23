@@ -69,7 +69,8 @@ MarkiNote 则作为上层 **AI Agent 智能文档与知识管理系统**，负�
 | 🏷️ | **来源透明** | 每次返回都标注实际数据来源；发生降级时同时返回完整路由 |
 | 🛡️ | **请求级隔离** | HTTP Key 通过 AsyncLocalStorage 隔离，日志统一脱敏 |
 | 📈 | **多市场覆盖** | A 股、港股、美股、指数、基金、债券、期货、外汇、宏观与加密资产 |
-| 🧮 | **技术指标引擎** | MACD、RSI、KDJ、BOLL、MA 自动扩展历史窗口后再计算 |
+| 🆓 | **免 Key 公开数据** | 预测市场、加密行情、美股公告与财报、美债与政策利率、期货持仓、各国宏观、外汇，开箱即用 |
+| 🧮 | **技术指标引擎** | MACD、RSI、KDJ、BOLL、MA 自动扩展历史窗口后再计算，[口径公开](docs/calculation-methods.md) |
 | 🚀 | **双传输模式** | 同时支持本地 stdio 与远程 Streamable HTTP |
 
 <a id="routing"></a>
@@ -131,13 +132,17 @@ tushare,twingly,qveris,binance,gildata
 > [!NOTE]
 > 恒生聚源是可选扩展。未提供 `X-Gildata-Token` / `GILDATA_TOKEN` 时不会调用。配置后，除了常用工具，还会多出三个目录工具 `data_api_search` / `data_api_describe` / `data_api_call`，可按中文关键词查找并调用聚源的只读接口。
 
+### 免 Key 公开数据
+
+Polymarket、SEC EDGAR、美国财政部、纽约联储、CFTC、世界银行、Frankfurter、Alternative.me 和 Binance 不需要任何凭证，同样通过这三个目录工具使用。不管接入多少数据源，工具列表只增加这三个；搜索时免费数据排在前面。不需要时设置 `FINANCE_TOOL_PROFILE=core`。接口清单、国内连通情况和使用条款见 [docs/open-data-sources.md](docs/open-data-sources.md)。
+
 ### 按数据形状自适应展示
 
-返回表格的数据源（目前是恒生聚源）由统一的展示层排版：单行显示为字段清单，各行相同的列只在表头上方写一次，列太多时按重要性保留，凡有省略都会写明。用工具参数 `view`、请求头 `X-Finance-View` 或环境变量 `FINANCE_VIEW` 选择 `auto`（默认）、`compact`（窄屏）或 `full`（不省略）。详见 [docs/tool-availability.md](docs/tool-availability.md)。
+返回表格的数据源（目前是恒生聚源和免 Key 公开数据）由统一的展示层排版：单行显示为字段清单，各行相同的列只在表头上方写一次，列太多时按重要性保留，凡有省略都会写明。用工具参数 `view`、请求头 `X-Finance-View` 或环境变量 `FINANCE_VIEW` 选择 `auto`（默认）、`compact`（窄屏）或 `full`（不省略）。详见 [docs/tool-availability.md](docs/tool-availability.md)。
 
 ### 按凭证动态显示 Tools
 
-`tools/list` 会根据当前 MCP 请求实际携带的凭证裁剪工具目录：只传 Twingly Key 时展示两个现有新闻 Tools，只传 Qveris Key 时只展示 Qveris adapter 覆盖的现有 Tools，只传 Tushare Token 时只展示 Tushare 覆盖的 Tools；同时传入多种凭证时展示并集。没有凭证时仅展示公共数据源与本地工具。`tools/call` 也执行相同校验，避免 AI 调用到当前请求无法使用的数据源。
+`tools/list` 会根据当前 MCP 请求实际携带的凭证裁剪工具目录：只传 Twingly Key 时展示两个现有新闻 Tools，只传 Qveris Key 时只展示 Qveris adapter 覆盖的现有 Tools，只传 Tushare Token 时只展示 Tushare 覆盖的 Tools；同时传入多种凭证时展示并集。没有凭证时仅展示公共数据源与本地工具。三个目录工具始终显示，其说明会列出当前请求能搜索的范围。`tools/call` 也执行相同校验，避免 AI 调用到当前请求无法使用的数据源。
 
 <a id="providers"></a>
 
@@ -150,6 +155,7 @@ tushare,twingly,qveris,binance,gildata
 | **Twingly News Search** | 需要 API Key | [Dashboard / API Key](https://app.twingly.com/) · [News API](https://www.twingly.com/news-api/) | stdio：`TWINGLY_API_KEY`；HTTP：`X-Twingly-Api-Key` |
 | **恒生聚源** | 需要 Token | [恒生聚源](https://www.gildata.com/) | stdio：`GILDATA_TOKEN`；HTTP：`X-Gildata-Token` |
 | **Binance Public API** | **不需要** | [Spot REST API 文档](https://developers.binance.com/docs/binance-spot-api-docs/rest-api) | 无需配置；加密资产行情自动使用公开接口 |
+| **其他公开数据** | **不需要** | [清单与条款](docs/open-data-sources.md) | 无需配置；可选 `SEC_USER_AGENT` |
 | **百度新闻** | **不需要** | 无需申请 API | 无需配置；`finance_news` 使用公开新闻检索 |
 | **本地系统时钟** | **不需要** | 无 | 无需配置；仅供 `current_timestamp` 使用 |
 
@@ -178,7 +184,7 @@ tushare,twingly,qveris,binance,gildata
 
 ### 无 Key 数据源
 
-- **Binance**：FinanceMCP 当前只调用安全类型为 `NONE` 的公开 K 线接口，不需要 Binance 账号、API Key 或交易权限。
+- **Binance**：FinanceMCP 当前只调用安全类型为 `NONE` 的公开行情接口，使用官方纯行情域名 `data-api.binance.vision`，不需要 Binance 账号、API Key 或交易权限。
 - **百度新闻**：使用公开新闻搜索，不需要开发者凭证；若网络或上游检索不可用，可按配置的优先级尝试 Qveris 新闻能力。
 
 > [!WARNING]

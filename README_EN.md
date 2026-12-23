@@ -133,7 +133,7 @@ Existing tool output...
 
 ### Adaptive tables
 
-Sources that return tables (currently Gildata) share one layout layer. One row becomes a list of fields, repeated values are shown once above the table, less important columns are dropped first, and every omission is stated. Choose `auto` (default), `compact` (narrow screens), or `full` (nothing omitted) with the `view` argument, `X-Finance-View`, or `FINANCE_VIEW`. See [docs/tool-availability.md](docs/tool-availability.md).
+Sources that return tables (currently Gildata and the keyless public sources) share one layout layer. One row becomes a list of fields, repeated values are shown once above the table, less important columns are dropped first, and every omission is stated. Choose `auto` (default), `compact` (narrow screens), or `full` (nothing omitted) with the `view` argument, `X-Finance-View`, or `FINANCE_VIEW`. See [docs/tool-availability.md](docs/tool-availability.md).
 
 ### Credential-scoped tool discovery
 
@@ -153,6 +153,7 @@ enforces the same scope.
 | **Qveris** | API key required | [Dashboard / API Keys](https://qveris.ai/account?page=api-keys) · [Documentation](https://qveris.ai/docs) | stdio: `QVERIS_API_KEY`; HTTP: `X-Qveris-Api-Key` |
 | **Twingly News Search** | API key required | [Dashboard / API Key](https://app.twingly.com/) · [News API](https://www.twingly.com/news-api/) | stdio: `TWINGLY_API_KEY`; HTTP: `X-Twingly-Api-Key` |
 | **Gildata (恒生聚源)** | Token required | [Gildata](https://www.gildata.com/) | stdio: `GILDATA_TOKEN`; HTTP: `X-Gildata-Token` |
+| **Other public data** | **Not required** | [Sources and terms](docs/open-data-sources.md) (Chinese) | No configuration; prediction markets, SEC filings, US Treasury and policy rates, CFTC positions, World Bank indicators, and FX through the three catalog tools; optional `SEC_USER_AGENT` |
 | **Binance Public API** | **Not required** | [Spot REST API documentation](https://developers.binance.com/docs/binance-spot-api-docs/rest-api) | No configuration; crypto market data uses public endpoints automatically |
 | **Baidu News** | **Not required** | No developer API application required | No configuration; used by `finance_news` |
 | **Local system clock** | **Not required** | None | No configuration; used only by `current_timestamp` |
@@ -182,7 +183,7 @@ enforces the same scope.
 
 ### Keyless providers
 
-- **Binance**: FinanceMCP calls only public Kline endpoints with security type `NONE`; no Binance account, API key, or trading permission is required.
+- **Binance**: FinanceMCP calls only public market-data endpoints on `data-api.binance.vision` with security type `NONE`; no Binance account, API key, or trading permission is required.
 - **Baidu News**: public news search requires no developer credential. If the network or upstream search is unavailable, routing may try a Qveris news capability according to the configured priority.
 
 > [!WARNING]

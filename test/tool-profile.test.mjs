@@ -16,12 +16,13 @@ test('catalog tools follow the request credential and the tool profile over HTTP
   assert.deepEqual(names.slice(-3), CATALOG);
   assert.ok(names.includes('stock_data') && !names.includes('money_flow'));
 
-  // Another tenant's own credential hides the server's catalog, in the list and in the call.
+  // Another tenant's own credential hides the server's keyed catalog; only the public ones remain.
   const tushare = { 'X-Tushare-Token': 'tenant-token' };
-  assert.deepEqual(onlyCatalog(await server.listNames({ headers: tushare })), []);
-  const refused = await server.call('data_api_search', { query: '龙虎榜' }, { headers: tushare });
+  const refused = await server.call('data_api_search', { query: '龙虎榜', source: 'gildata' }, { headers: tushare });
   assert.equal(refused.result.isError, true);
-  assert.match(refused.result.content[0].text, /没有已配置凭证/);
+  assert.match(refused.result.content[0].text, /没有这个目录数据源/);
+  const { tools } = (await (await server.post({ method: 'tools/list' }, { headers: tushare })).json()).result;
+  assert.doesNotMatch(tools.find(tool => tool.name === 'data_api_search').description, /聚源/);
 
   const core = { ...gildata, 'X-Finance-Tool-Profile': 'core' };
   assert.deepEqual(onlyCatalog(await server.listNames({ headers: core })), []);

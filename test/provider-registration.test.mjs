@@ -8,10 +8,13 @@ import { fakeProvider, registerFakeProvider } from './fixtures/fake-provider/ind
 import { startServer } from './helpers/http-server.mjs';
 
 const TOKEN = 'fake-secret-token';
+const CORE = { FINANCE_TOOL_PROFILE: 'core' }; // leaves out the catalog tools, which every caller sees
+Object.assign(process.env, CORE);
 const names = tools => tools.map(tool => tool.name);
 
 test('one registration puts a source into listing, routing, redaction, CORS and priority', async () => {
   const server = await startServer({
+    env: CORE,
     preload: [new URL('./fixtures/fake-provider/register.mjs', import.meta.url)],
   });
   try {

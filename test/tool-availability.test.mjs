@@ -6,6 +6,9 @@ import test from 'node:test';
 import { runWithRequestContext } from '../build/config.js';
 import { dispatchTool, getAvailableToolList } from '../build/dispatch.js';
 
+// These tests cover the credential-scoped tools. The catalog tools are covered by open-sources.test.mjs.
+process.env.FINANCE_TOOL_PROFILE = 'core';
+
 function names(tools) {
   return tools.map(tool => tool.name);
 }

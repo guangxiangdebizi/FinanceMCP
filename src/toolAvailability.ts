@@ -13,6 +13,16 @@ export function getActiveProviders(): readonly SourceProvider[] {
     : listProviders().filter(provider => provider.credentials.length === 0);
 }
 
+/**
+ * Sources the catalog tools may reach: the active ones plus every credential-free
+ * catalog. Public data grants no tenant anything new, and however many sources join,
+ * tools/list still grows by the same three tools.
+ */
+export function getCatalogProviders(): readonly SourceProvider[] {
+  const open = listProviders().filter(provider => provider.credentials.length === 0 && provider.catalog);
+  return [...new Set([...getActiveProviders(), ...open])];
+}
+
 export function isToolBacked(name: string): boolean {
   return getActiveProviders().some(provider => provider.tools.includes(name));
 }

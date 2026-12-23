@@ -1,0 +1,130 @@
+import { validateAgainstSchema } from '../utils/jsonSchemaLite.js';
+import { convertUnit, parseNumber } from '../utils/units.js';
+import { CatalogSearchIndex, type LocalCatalog } from './catalogSearch.js';
+import type { SourceProvider } from './extension.js';
+import { getJson, getText, type OpenRequestOptions } from './openHttp.js';
+import { type ColumnMeta, type DataTable, ProviderError, type ProviderResult } from './types.js';
+
+export interface OpenClient {
+  json(url: string, options?: Pick<OpenRequestOptions, 'ttlMs' | 'headers'>): Promise<any>;
+  text(url: string, options?: Pick<OpenRequestOptions, 'ttlMs' | 'headers'>): Promise<string>;
+}
+
+/** One read-only interface of a credential-free source. */
+export interface OpenEndpoint {
+  /** Without the source prefix, which is added on registration. */
+  readonly name: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly category: string;
+  /** Other words people use for this data. */
+  readonly aliases: string;
+  readonly properties: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  readonly required?: readonly string[];
+  run(args: Readonly<Record<string, any>>, client: OpenClient): Promise<{ readonly table: DataTable; readonly notes?: readonly string[] }>;
+}
+
+export function createOpenCatalog(id: string, label: string, endpoints: readonly OpenEndpoint[]): LocalCatalog {
+  const items = new Map(endpoints.map(endpoint => {
+    const { title, summary, category, properties, required = [] } = endpoint;
+    const name = `${id}.${endpoint.name}`;
+    return [name, { endpoint, entry: { name, title, summary, category }, inputSchema: { type: 'object', properties, required } }] as const;
+  }));
+  const documents = [...items.values()].map(({ endpoint, entry }) => ({ entry, aliases: endpoint.aliases }));
+  const index = new CatalogSearchIndex(documents);
+  const find = (name: string) => {
+    const item = items.get(name);
+    if (!item) throw new ProviderError('unsupported', `${label} 没有接口 ${name.slice(0, 80)}，可用：${[...items.keys()].join('、')}`);
+    return item;
+  };
+
+  return {
+    documents,
+    async search(query, options) {
+      return index.search(query, options);
+    },
+    async describe(name) {
+      const { entry, inputSchema } = find(name);
+      return { entry, inputSchema };
+    },
+    async call(name, args, ctx): Promise<ProviderResult> {
+      const { endpoint, inputSchema } = find(name);
+      const errors = validateAgainstSchema(args, inputSchema);
+      if (errors.length > 0) throw new ProviderError('invalid_input', `${name} 参数有误：${errors.slice(0, 10).join('；')}`);
+      const base = { label, signal: ctx.signal };
+      const { table, notes } = await endpoint.run(args, {
+        json: (url, options) => getJson(url, { ...base, ...options }),
+        text: (url, options) => getText(url, { ...base, ...options }),
+      });
+      if (table.rows.length === 0) throw new ProviderError('empty', `${name} 没有符合条件的数据`);
+      return { kind: 'tables', tables: [table], notes };
+    },
+  };
+}
+
+/** A source that is reached only through the catalog tools, so it adds nothing to tools/list. */
+export function createOpenProvider(id: string, label: string, endpoints: readonly OpenEndpoint[]): SourceProvider {
+  return {
+    id,
+    label,
+    defaultPriority: 1100,
+    credentials: [],
+    tools: [],
+    supports: () => false,
+    async execute() {
+      throw new ProviderError('unsupported', `${label} 只通过目录工具提供数据`);
+    },
+    catalog: createOpenCatalog(id, label, endpoints),
+  };
+}
+
+/** A number, or a blank cell when upstream sent nothing usable. */
+export const num = parseNumber;
+
+/** A 0–1 share as percent. */
+export function percent(value: unknown): number | undefined {
+  const share = parseNumber(value);
+  return share === undefined ? undefined : convertUnit(share, '小数', '%');
+}
+
+function isoTime(value: unknown, unit: '秒' | '毫秒'): string | undefined {
+  const time = parseNumber(value);
+  return time === undefined ? undefined : new Date(convertUnit(time, unit, '毫秒')).toISOString();
+}
+
+/** The caller states the unit of the timestamp: seconds read as milliseconds land in 1970. */
+export function utcDay(value: unknown, unit: '秒' | '毫秒'): string | undefined {
+  return isoTime(value, unit)?.slice(0, 10);
+}
+
+export function utcMinute(value: unknown, unit: '秒' | '毫秒'): string | undefined {
+  return isoTime(value, unit)?.slice(0, 16).replace('T', ' ');
+}
+
+export function query(params: Readonly<Record<string, unknown>>): string {
+  return new URLSearchParams(Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== '')
+    .map(([key, value]) => [key, String(value)])).toString();
+}
+
+/** Columns in order of importance: the renderer drops the last ones first. */
+export function columns(...specs: readonly (readonly [key: string, label: string, type?: ColumnMeta['type'], unit?: string])[]): ColumnMeta[] {
+  return specs.map(([key, label, type = 'string', unit], priority) => ({ key, label, type, priority, ...(unit && { unit }) }));
+}
+
+export function limitProperty(fallback: number, maximum: number) {
+  return { type: 'integer', minimum: 1, maximum, description: `返回条数，默认 ${fallback}` } as const;
+}
+
+/** Rejects text that would change the meaning of the upstream request. */
+export function matching(value: unknown, pattern: RegExp, message: string): string {
+  const text = String(value).trim();
+  if (!pattern.test(text)) throw new ProviderError('invalid_input', message);
+  return text;
+}
+
+export const DATE_PROPERTY = (description: string) => ({ type: 'string', description: `${description}，格式 YYYY-MM-DD` });
+
+export function isoDate(value: unknown): string {
+  return matching(value, /^\d{4}-\d{2}-\d{2}$/, '日期格式应为 YYYY-MM-DD');
+}

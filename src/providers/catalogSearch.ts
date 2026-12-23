@@ -1,14 +1,27 @@
-import { CatalogEntry } from './types.js';
+import { CatalogEntry, ProviderCatalog } from './types.js';
 
 export interface SearchDocument {
   readonly entry: CatalogEntry;
   /** Lower-weight text such as parameter names and descriptions. */
   readonly details?: string;
+  /** Other words people use for the same data. */
+  readonly aliases?: string;
+}
+
+/** A catalog written in this repository. Its entries are known without a request and named "<source>.<interface>". */
+export interface LocalCatalog extends ProviderCatalog {
+  readonly documents: readonly SearchDocument[];
+}
+
+export interface ScoredEntry {
+  readonly entry: CatalogEntry;
+  /** Share of the question's own terms found in the entry, 0 to 1. */
+  readonly coverage: number;
 }
 
 type IndexedDocument = { readonly entry: CatalogEntry; readonly terms: ReadonlyMap<string, number>; readonly length: number };
 
-const FIELD_WEIGHTS = { title: 4, name: 2, summary: 1.5, category: 1, details: 0.25 } as const;
+const FIELD_WEIGHTS = { title: 4, aliases: 3, name: 2, summary: 1.5, category: 1, details: 0.25 } as const;
 const K1 = 1.2;
 const B = 0.6;
 const EXPANSION_WEIGHT = 0.7;
@@ -86,10 +99,10 @@ export class CatalogSearchIndex {
   private readonly averageLength: number;
 
   constructor(documents: readonly SearchDocument[]) {
-    this.documents = documents.map(({ entry, details }) => {
+    this.documents = documents.map(({ entry, details, aliases }) => {
       const terms = new Map<string, number>();
       let length = 0;
-      const fields = { ...entry, category: entry.category ?? '', details: details ?? '' };
+      const fields = { ...entry, category: entry.category ?? '', details: details ?? '', aliases: aliases ?? '' };
       for (const [field, weight] of Object.entries(FIELD_WEIGHTS)) {
         for (const term of tokenize(fields[field as keyof typeof FIELD_WEIGHTS])) {
           terms.set(term, (terms.get(term) ?? 0) + weight);
@@ -103,19 +116,24 @@ export class CatalogSearchIndex {
   }
 
   search(query: string, options: { category?: string; limit: number }): CatalogEntry[] {
+    return this.searchScored(query, options).map(item => item.entry);
+  }
+
+  searchScored(query: string, options: { category?: string; limit: number }): ScoredEntry[] {
     const exact = query.trim().toLowerCase();
     const terms = queryTerms(query);
+    const own = [...terms].filter(([, weight]) => weight === 1).map(([term]) => term);
     const normalized = query.normalize('NFKC');
     return this.documents
       .filter(item => !options.category || item.entry.category === options.category)
       .map(item => ({
         entry: item.entry,
+        coverage: own.filter(term => item.terms.has(term)).length / Math.max(1, own.length),
         score: item.entry.name.toLowerCase() === exact ? Number.POSITIVE_INFINITY : this.score(item, terms) * scopeWeight(item.entry.title, normalized),
       }))
       .filter(item => item.score > 0)
       .sort((left, right) => (left.score === right.score ? 0 : right.score - left.score))
-      .slice(0, options.limit)
-      .map(item => item.entry);
+      .slice(0, options.limit);
   }
 
   private score(document: IndexedDocument, terms: ReadonlyMap<string, number>): number {

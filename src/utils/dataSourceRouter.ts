@@ -56,7 +56,7 @@ function attemptLabel({ provider, failure }: SourceAttempt): string {
 }
 
 /** States which source answered and, when more than one was tried, the way there. */
-export function annotateResult(result: ToolResult, provider: DataProvider, attempts: readonly SourceAttempt[] = []): ToolResult {
+export function annotateResult(result: ToolResult, provider: Pick<DataProvider, 'label'>, attempts: readonly SourceAttempt[] = []): ToolResult {
   const route = attempts.length > 1
     ? `\n数据源路由: ${attempts.map(attemptLabel).join(' → ')}`
     : '';

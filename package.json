@@ -16,7 +16,9 @@
     "build",
     "docs/cache-gateway.md",
     "docs/deploy-dockhold.md",
-    "docs/tool-availability.md"
+    "docs/tool-availability.md",
+    "docs/open-data-sources.md",
+    "docs/calculation-methods.md"
   ],
   "scripts": {
     "clean": "node -e \"require('fs').rmSync('build',{recursive:true,force:true})\"",
