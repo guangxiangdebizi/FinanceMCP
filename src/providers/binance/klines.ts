@@ -2,7 +2,9 @@ const ID_TO_TICKER: Record<string, string> = {
   'bitcoin': 'BTC', 'ethereum': 'ETH', 'tether': 'USDT', 'usd-coin': 'USDC', 'solana': 'SOL',
   'binancecoin': 'BNB', 'ripple': 'XRP', 'cardano': 'ADA', 'polkadot': 'DOT', 'chainlink': 'LINK',
   'litecoin': 'LTC', 'shiba-inu': 'SHIB', 'tron': 'TRX', 'toncoin': 'TON', 'bitcoin-cash': 'BCH',
-  'ethereum-classic': 'ETC'
+  'ethereum-classic': 'ETC',
+  // Binance renamed NANO to XNO; the old NANOUSDT pair still answers with a price of 0.
+  'nano': 'XNO'
 };
 /**
  * Binance's official market-data-only host. Same responses as api.binance.com, no account
