@@ -1,38 +1,11 @@
-// MA 移动平均线技术指标计算模块
+import { emaAlpha, recursiveAverage, rolling } from './smoothing.js';
 
-/**
- * 计算简单移动平均线 (SMA)
- * @param prices 价格数组
- * @param period 计算周期
- */
+/** 简单移动平均：最近 N 个收盘价的算术平均。 */
 export function calculateSMA(prices: number[], period: number): number[] {
-  const sma: number[] = [];
-  for (let i = 0; i < prices.length; i++) {
-    if (i < period - 1) {
-      sma.push(NaN);
-    } else {
-      const sum = prices.slice(i - period + 1, i + 1).reduce((a, b) => a + b, 0);
-      sma.push(sum / period);
-    }
-  }
-  return sma;
+  return rolling(prices.length, period, (from, to) => prices.slice(from, to).reduce((sum, price) => sum + price, 0) / period);
 }
 
-/**
- * 计算指数移动平均线 (EMA)
- * @param prices 价格数组
- * @param period 计算周期
- */
+/** 指数移动平均：α = 2/(N+1)，以第一个价格为初值（通达信、同花顺口径）。 */
 export function calculateEMA(prices: number[], period: number): number[] {
-  const ema: number[] = [];
-  const multiplier = 2 / (period + 1);
-  
-  for (let i = 0; i < prices.length; i++) {
-    if (i === 0) {
-      ema.push(prices[i]);
-    } else {
-      ema.push((prices[i] * multiplier) + (ema[i - 1] * (1 - multiplier)));
-    }
-  }
-  return ema;
-} 
+  return recursiveAverage(prices, emaAlpha(period));
+}

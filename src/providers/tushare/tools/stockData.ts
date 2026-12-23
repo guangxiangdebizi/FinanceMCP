@@ -3,16 +3,42 @@ import { resolveStockCodes } from '../stockCodeResolver.js';
 import { formatTushareAmountWan } from '../units.js';
 import { prepareStockDataRequest, stockDataFailure, type StockDataArgs } from '../../../tools/stockDataDetail/request.js';
 
-import { 
-  calculateMACD, 
-  calculateKDJ, 
-  calculateRSI, 
-  calculateBOLL, 
-  calculateSMA,
-  parseIndicatorParams,
-  formatIndicatorParams,
-  filterDataToUserRange
-} from '../../../tools/stockDataDetail/index.js';
+import { buildIndicators, filterDataToUserRange } from '../../../tools/stockDataDetail/index.js';
+
+type Column = readonly [field: string, label: string];
+
+const OHLC: readonly Column[] = [['open', '开盘'], ['high', '最高'], ['low', '最低'], ['close', '收盘']];
+
+/** 各市场的展示列。成交额由 formatTushareAmountWan 统一换算为“万”。 */
+const MARKET_COLUMNS: Readonly<Record<string, readonly Column[]>> = {
+  fx: [
+    ['bid_open', '买入开盘'], ['bid_high', '买入最高'], ['bid_low', '买入最低'], ['bid_close', '买入收盘'],
+    ['ask_open', '卖出开盘'], ['ask_high', '卖出最高'], ['ask_low', '卖出最低'], ['ask_close', '卖出收盘'], ['tick_qty', '报价笔数'],
+  ],
+  futures: [
+    ...OHLC, ['settle', '结算'], ['change1', '涨跌1'], ['change2', '涨跌2'], ['vol', '成交量(手)'], ['amount', '成交金额(万元)'], ['oi', '持仓量(手)'],
+  ],
+  repo: [['repo_maturity', '期限品种'], ['weight', '加权利率(%)'], ['amount', '成交金额(万元)'], ['num', '成交笔数']],
+  convertible_bond: [
+    ...OHLC, ['change', '涨跌'], ['pct_chg', '涨跌幅(%)'], ['vol', '成交量(手)'], ['amount', '成交金额(万元)'],
+    ['bond_value', '纯债价值'], ['bond_over_rate', '纯债溢价率(%)'], ['cb_value', '转股价值'], ['cb_over_rate', '转股溢价率(%)'],
+  ],
+  options: [
+    ['exchange', '交易所'], ['pre_settle', '昨结算'], ['pre_close', '前收盘'], ...OHLC,
+    ['settle', '结算'], ['vol', '成交量(手)'], ['amount', '成交金额(万元)'], ['oi', '持仓量(手)'],
+  ],
+};
+
+/** 股票和基金。 */
+function equityColumns(volumeUnit: string, amountUnit: string): readonly Column[] {
+  return [['open', '开盘'], ['close', '收盘'], ['high', '最高'], ['low', '最低'], ['vol', `成交量(${volumeUnit})`], ['amount', `成交额(${amountUnit})`]];
+}
+
+function columnsFor(marketType: string, timeframe?: string): readonly Column[] {
+  const inShares = ['us', 'hk'].includes(marketType) || (marketType === 'cn' && ['weekly', 'monthly'].includes(timeframe ?? ''));
+  const amountUnit = marketType === 'hk' ? '万港元' : marketType === 'us' ? '万美元' : '万元';
+  return [['trade_date', '交易日期'], ...(MARKET_COLUMNS[marketType] ?? equityColumns(inShares ? '股' : '手', amountUnit))];
+}
 
 export const stockData = {
   async run(input: StockDataArgs) {
@@ -163,10 +189,13 @@ export const stockData = {
           return result;
         });
         
-                console.log(`成功获取到${stockData.length}条${args.code}股票数据记录（扩展数据范围）`);
+        // 后面的复权、指标和逐行对应都以“最新在前”为前提，不依赖上游的返回顺序
+        stockData.sort((left: any, right: any) => String(right.trade_date).localeCompare(String(left.trade_date)));
+        console.log(`成功获取到${stockData.length}条${args.code}股票数据记录（扩展数据范围）`);
         
         // 对A股日线强制应用前复权（qfq）：使用最新交易日因子进行归一
         // 周线/月线跳过复权（adj_factor 为日频，无法直接对应）
+        let adjusted = false;
         if (marketType === 'cn' && (!args.timeframe || args.timeframe === 'daily') && stockData.length > 0) {
           try {
             const afParams = {
@@ -206,128 +235,43 @@ export const stockData = {
               .sort((a: string, b: string) => b.localeCompare(a))[0];
             const latestFactor = factorMap.get(latestDate);
 
-            if (latestFactor && !isNaN(latestFactor)) {
+            // 缺少任何一天的因子就整体不复权：两种价格混在一起会造出假的跳空
+            if (latestFactor && stockData.every((row: any) => factorMap.get(String(row.trade_date)))) {
+              adjusted = true;
               stockData = stockData.map((row: any) => {
-                const f = factorMap.get(String(row.trade_date));
-                if (f && !isNaN(f)) {
-                  const ratio = f / latestFactor; // 前复权：price * f / f_latest
-                  const adj = (v: any) => (v == null || v === '' || isNaN(Number(v))) ? v : Number(v) * ratio;
-                  return {
-                    ...row,
-                    open: adj(row.open),
-                    high: adj(row.high),
-                    low: adj(row.low),
-                    close: adj(row.close)
-                  };
-                }
-                return row;
+                const ratio = factorMap.get(String(row.trade_date))! / latestFactor; // 前复权：price * f / f_latest
+                const adj = (v: any) => (v == null || v === '' || isNaN(Number(v))) ? v : Number((Number(v) * ratio).toFixed(4));
+                return { ...row, open: adj(row.open), high: adj(row.high), low: adj(row.low), close: adj(row.close) };
               });
               console.log(`已应用前复权(基于最新交易日因子)到 ${args.code} 的OHLC价格`);
             } else {
-              console.warn('未找到最新交易日复权因子，跳过前复权');
+              console.warn('复权因子不完整，跳过前复权');
             }
           } catch (e) {
             console.warn('应用前复权失败，继续返回未复权数据:', e);
           }
         }
         
-        // 计算技术指标
-        let indicators: Record<string, any> = {};
-        
-        if (requestedIndicators.length > 0 && ['cn', 'us', 'hk', 'fund', 'futures', 'convertible_bond', 'options', 'fx'].includes(marketType)) {
-          // 对具有可用于OHLC的市场计算技术指标
-          // 构建按时间正序的价格序列
-          const mid = (a: any, b: any): number => {
-            const x = parseFloat(a);
-            const y = parseFloat(b);
-            if (!isNaN(x) && !isNaN(y)) return (x + y) / 2;
-            if (!isNaN(x)) return x;
-            if (!isNaN(y)) return y;
-            return NaN;
-          };
+        // 计算技术指标；债券逆回购没有 OHLC
+        const mid = (bid: any, ask: any): number => {
+          const sides = [parseFloat(bid), parseFloat(ask)].filter(Number.isFinite);
+          return sides.length ? sides.reduce((sum, side) => sum + side, 0) / sides.length : NaN;
+        };
+        const priceOf = (row: Record<string, any>, field: string) => (
+          marketType === 'fx' ? mid(row[`bid_${field}`], row[`ask_${field}`]) : parseFloat(row[field])
+        );
+        const seriesOf = (field: string): number[] => stockData.map((row: any) => priceOf(row, field)).reverse();
+        const indicators = buildIndicators(
+          { closes: seriesOf('close'), highs: seriesOf('high'), lows: seriesOf('low') },
+          marketType === 'repo' ? [] : requestedIndicators,
+        );
 
-          let closes: number[] = [];
-          let highs: number[] = [];
-          let lows: number[] = [];
+        // 过滤数据到用户请求的时间范围。截止日就是用户的截止日，所以第 0 行仍是最新一根
+        if (requestedIndicators.length > 0) {
+          stockData = filterDataToUserRange(stockData, userStartDate, userEndDate);
+          console.log(`过滤到用户请求时间范围，剩余${stockData.length}条记录`);
+        }
 
-          if (marketType === 'fx') {
-            closes = stockData.map((d: Record<string, any>) => mid(d.bid_close, d.ask_close)).reverse();
-            highs = stockData.map((d: Record<string, any>) => mid(d.bid_high, d.ask_high)).reverse();
-            lows = stockData.map((d: Record<string, any>) => mid(d.bid_low, d.ask_low)).reverse();
-          } else {
-            closes = stockData.map((d: Record<string, any>) => parseFloat(d.close)).reverse();
-            highs = stockData.map((d: Record<string, any>) => parseFloat(d.high)).reverse();
-            lows = stockData.map((d: Record<string, any>) => parseFloat(d.low)).reverse();
-          }
-          
-                               for (const indicator of requestedIndicators) {
-            try {
-              const { name, params } = parseIndicatorParams(indicator);
-              
-              switch (name) {
-                case 'macd':
-                  if (params.length !== 3) {
-                    throw new Error(`MACD指标需要3个参数，格式：macd(快线,慢线,信号线)，如：macd(12,26,9)`);
-                  }
-                  indicators.macd = calculateMACD(closes, params[0], params[1], params[2]);
-                  break;
-                case 'rsi':
-                  if (params.length !== 1) {
-                    throw new Error(`RSI指标需要1个参数，格式：rsi(周期)，如：rsi(14)`);
-                  }
-                  indicators.rsi = calculateRSI(closes, params[0]);
-                  break;
-                case 'kdj':
-                  if (params.length !== 3) {
-                    throw new Error(`KDJ指标需要3个参数，格式：kdj(K周期,K平滑,D平滑)，如：kdj(9,3,3)`);
-                  }
-                  indicators.kdj = calculateKDJ(highs, lows, closes, params[0], params[1], params[2]);
-                  break;
-                case 'boll':
-                  if (params.length !== 2) {
-                    throw new Error(`布林带指标需要2个参数，格式：boll(周期,标准差倍数)，如：boll(20,2)`);
-                  }
-                  indicators.boll = calculateBOLL(closes, params[0], params[1]);
-                  break;
-                case 'ma':
-                  if (params.length !== 1) {
-                    throw new Error(`移动平均线需要1个参数，格式：ma(周期)，如：ma(5)、ma(10)、ma(20)`);
-                  }
-                  const maPeriod = params[0];
-                  indicators[`ma${maPeriod}`] = calculateSMA(closes, maPeriod);
-                  break;
-                default:
-                  throw new Error(`不支持的技术指标: ${name}，支持的指标：macd(12,26,9)、rsi(14)、kdj(9,3,3)、boll(20,2)、ma(周期)`);
-              }
-            } catch (error) {
-              console.error(`解析技术指标 ${indicator} 时出错:`, error);
-              throw new Error(`技术指标参数错误: ${indicator}`);
-            }
-          }
-          
-                     // 将技术指标数据逆序回来，以匹配原始数据的时间顺序（最新日期在前）
-           Object.keys(indicators).forEach(key => {
-             if (typeof indicators[key] === 'object' && indicators[key] !== null) {
-               if (Array.isArray(indicators[key])) {
-                 indicators[key] = indicators[key].reverse();
-               } else {
-                 // 对于MACD、KDJ、BOLL等对象类型的指标
-                 Object.keys(indicators[key]).forEach(subKey => {
-                   if (Array.isArray(indicators[key][subKey])) {
-                     indicators[key][subKey] = indicators[key][subKey].reverse();
-                   }
-                 });
-               }
-             }
-           });
-         }
-         
-         // 过滤数据到用户请求的时间范围
-         if (requestedIndicators.length > 0) {
-           stockData = filterDataToUserRange(stockData, userStartDate, userEndDate);
-           console.log(`过滤到用户请求时间范围，剩余${stockData.length}条记录`);
-         }
-        
         // 生成市场类型标题
         const marketTitleMap: Record<string, string> = {
           'cn': 'A股',
@@ -347,382 +291,21 @@ export const stockData = {
         };
         
         // 格式化输出（根据不同市场类型构建表格格式）
-        let formattedData = '';
-        let indicatorData = '';
         const titleSuffix = marketType === 'cn'
-          ? (args.timeframe === 'weekly' ? '（周线）' : args.timeframe === 'monthly' ? '（月线）' : '（前复权）')
+          ? (args.timeframe === 'weekly' ? '（周线）' : args.timeframe === 'monthly' ? '（月线）' : adjusted ? '（前复权）' : '（未复权：复权因子不完整）')
           : '';
-        
-        if (marketType === 'fx') {
-          // 外汇数据表格展示（追加技术指标列）
-          const hasIndicators = Object.keys(indicators).length > 0;
-          const indicatorHeaders: string[] = [];
-          if (hasIndicators) {
-            if (indicators.macd) indicatorHeaders.push('MACD_DIF', 'MACD_DEA', 'MACD');
-            if (indicators.rsi) indicatorHeaders.push('RSI');
-            if (indicators.kdj) indicatorHeaders.push('KDJ_K', 'KDJ_D', 'KDJ_J');
-            if (indicators.boll) indicatorHeaders.push('BOLL_UP', 'BOLL_MID', 'BOLL_LOW');
-            const maIndicators = Object.keys(indicators).filter(key => key.startsWith('ma') && key !== 'macd');
-            maIndicators.forEach(ma => indicatorHeaders.push(ma.toUpperCase()));
-          }
-          const baseHeaders = ['交易日期','买入开盘','买入最高','买入最低','买入收盘','卖出开盘','卖出最高','卖出最低','卖出收盘','报价笔数'];
-          const headers = [...baseHeaders, ...indicatorHeaders];
-          formattedData = `| ${headers.join(' | ')} |\n`;
-          formattedData += `|${headers.map(() => '--------').join('|')}|\n`;
-          stockData.forEach((data: Record<string, any>, index: number) => {
-            const baseRow = [data.trade_date, data.bid_open || 'N/A', data.bid_high || 'N/A', data.bid_low || 'N/A', data.bid_close || 'N/A', data.ask_open || 'N/A', data.ask_high || 'N/A', data.ask_low || 'N/A', data.ask_close || 'N/A', data.tick_qty || 'N/A'];
-            const indicatorRow: string[] = [];
-            if (hasIndicators) {
-              if (indicators.macd) {
-                indicatorRow.push(
-                  isNaN(indicators.macd.dif[index]) ? 'N/A' : indicators.macd.dif[index].toFixed(4),
-                  isNaN(indicators.macd.dea[index]) ? 'N/A' : indicators.macd.dea[index].toFixed(4),
-                  isNaN(indicators.macd.macd[index]) ? 'N/A' : indicators.macd.macd[index].toFixed(4)
-                );
-              }
-              if (indicators.rsi) indicatorRow.push(isNaN(indicators.rsi[index]) ? 'N/A' : indicators.rsi[index].toFixed(2));
-              if (indicators.kdj) indicatorRow.push(
-                isNaN(indicators.kdj.k[index]) ? 'N/A' : indicators.kdj.k[index].toFixed(2),
-                isNaN(indicators.kdj.d[index]) ? 'N/A' : indicators.kdj.d[index].toFixed(2),
-                isNaN(indicators.kdj.j[index]) ? 'N/A' : indicators.kdj.j[index].toFixed(2)
-              );
-              if (indicators.boll) indicatorRow.push(
-                isNaN(indicators.boll.upper[index]) ? 'N/A' : indicators.boll.upper[index].toFixed(2),
-                isNaN(indicators.boll.middle[index]) ? 'N/A' : indicators.boll.middle[index].toFixed(2),
-                isNaN(indicators.boll.lower[index]) ? 'N/A' : indicators.boll.lower[index].toFixed(2)
-              );
-              const maIndicators = Object.keys(indicators).filter(key => key.startsWith('ma') && key !== 'macd');
-              maIndicators.forEach(ma => {
-                indicatorRow.push(isNaN(indicators[ma][index]) ? 'N/A' : indicators[ma][index].toFixed(2));
-              });
-            }
-            const row = [...baseRow, ...indicatorRow];
-            formattedData += `| ${row.join(' | ')} |\n`;
-          });
-        } else if (marketType === 'futures') {
-          // 期货数据表格展示（追加技术指标列）
-          const hasIndicators = Object.keys(indicators).length > 0;
-          const indicatorHeaders: string[] = [];
-          if (hasIndicators) {
-            if (indicators.macd) indicatorHeaders.push('MACD_DIF', 'MACD_DEA', 'MACD');
-            if (indicators.rsi) indicatorHeaders.push('RSI');
-            if (indicators.kdj) indicatorHeaders.push('KDJ_K', 'KDJ_D', 'KDJ_J');
-            if (indicators.boll) indicatorHeaders.push('BOLL_UP', 'BOLL_MID', 'BOLL_LOW');
-            const maIndicators = Object.keys(indicators).filter(key => key.startsWith('ma') && key !== 'macd');
-            maIndicators.forEach(ma => indicatorHeaders.push(ma.toUpperCase()));
-          }
-          const baseHeaders = ['交易日期','开盘','最高','最低','收盘','结算','涨跌1','涨跌2','成交量(手)','成交金额(万元)','持仓量(手)'];
-          const headers = [...baseHeaders, ...indicatorHeaders];
-          formattedData = `| ${headers.join(' | ')} |\n`;
-          formattedData += `|${headers.map(() => '--------').join('|')}|\n`;
-          stockData.forEach((data: Record<string, any>, index: number) => {
-            const baseRow = [data.trade_date, data.open || 'N/A', data.high || 'N/A', data.low || 'N/A', data.close || 'N/A', data.settle || 'N/A', data.change1 || 'N/A', data.change2 || 'N/A', data.vol || 'N/A', formatAmountWan(data.amount), data.oi || 'N/A'];
-            const indicatorRow: string[] = [];
-            if (hasIndicators) {
-              if (indicators.macd) {
-                indicatorRow.push(
-                  isNaN(indicators.macd.dif[index]) ? 'N/A' : indicators.macd.dif[index].toFixed(4),
-                  isNaN(indicators.macd.dea[index]) ? 'N/A' : indicators.macd.dea[index].toFixed(4),
-                  isNaN(indicators.macd.macd[index]) ? 'N/A' : indicators.macd.macd[index].toFixed(4)
-                );
-              }
-              if (indicators.rsi) indicatorRow.push(isNaN(indicators.rsi[index]) ? 'N/A' : indicators.rsi[index].toFixed(2));
-              if (indicators.kdj) indicatorRow.push(
-                isNaN(indicators.kdj.k[index]) ? 'N/A' : indicators.kdj.k[index].toFixed(2),
-                isNaN(indicators.kdj.d[index]) ? 'N/A' : indicators.kdj.d[index].toFixed(2),
-                isNaN(indicators.kdj.j[index]) ? 'N/A' : indicators.kdj.j[index].toFixed(2)
-              );
-              if (indicators.boll) indicatorRow.push(
-                isNaN(indicators.boll.upper[index]) ? 'N/A' : indicators.boll.upper[index].toFixed(2),
-                isNaN(indicators.boll.middle[index]) ? 'N/A' : indicators.boll.middle[index].toFixed(2),
-                isNaN(indicators.boll.lower[index]) ? 'N/A' : indicators.boll.lower[index].toFixed(2)
-              );
-              const maIndicators = Object.keys(indicators).filter(key => key.startsWith('ma') && key !== 'macd');
-              maIndicators.forEach(ma => {
-                indicatorRow.push(isNaN(indicators[ma][index]) ? 'N/A' : indicators[ma][index].toFixed(2));
-              });
-            }
-            const row = [...baseRow, ...indicatorRow];
-            formattedData += `| ${row.join(' | ')} |\n`;
-          });
-        } else if (marketType === 'repo') {
-          // 债券逆回购数据表格展示
-          formattedData = `| 交易日期 | 期限品种 | 加权利率(%) | 成交金额(万元) | 成交笔数 |\n`;
-          formattedData += `|---------|---------|-------------|---------------|---------|\n`;
-          stockData.forEach((data: Record<string, any>) => {
-            const amtWan = formatAmountWan(data.amount);
-            formattedData += `| ${data.trade_date} | ${data.repo_maturity || 'N/A'} | ${data.weight || 'N/A'} | ${amtWan} | ${data.num ?? 'N/A'} |\n`;
-          });
-        } else if (marketType === 'convertible_bond') {
-          // 可转债数据表格展示（追加技术指标列）
-          const hasIndicators = Object.keys(indicators).length > 0;
-          const indicatorHeaders: string[] = [];
-          if (hasIndicators) {
-            if (indicators.macd) indicatorHeaders.push('MACD_DIF', 'MACD_DEA', 'MACD');
-            if (indicators.rsi) indicatorHeaders.push('RSI');
-            if (indicators.kdj) indicatorHeaders.push('KDJ_K', 'KDJ_D', 'KDJ_J');
-            if (indicators.boll) indicatorHeaders.push('BOLL_UP', 'BOLL_MID', 'BOLL_LOW');
-            const maIndicators = Object.keys(indicators).filter(key => key.startsWith('ma') && key !== 'macd');
-            maIndicators.forEach(ma => indicatorHeaders.push(ma.toUpperCase()));
-          }
-          const baseHeaders = ['交易日期','开盘','最高','最低','收盘','涨跌','涨跌幅(%)','成交量(手)','成交金额(万元)','纯债价值','纯债溢价率(%)','转股价值','转股溢价率(%)'];
-          const headers = [...baseHeaders, ...indicatorHeaders];
-          formattedData = `| ${headers.join(' | ')} |\n`;
-          formattedData += `|${headers.map(() => '--------').join('|')}|\n`;
-          stockData.forEach((data: Record<string, any>, index: number) => {
-            const baseRow = [
-              data.trade_date,
-              data.open || 'N/A',
-              data.high || 'N/A',
-              data.low || 'N/A',
-              data.close || 'N/A',
-              data.change || 'N/A',
-              data.pct_chg || 'N/A',
-              data.vol || 'N/A',
-              formatAmountWan(data.amount),
-              data.bond_value || 'N/A',
-              data.bond_over_rate || 'N/A',
-              data.cb_value || 'N/A',
-              data.cb_over_rate || 'N/A'
-            ];
-            const indicatorRow: string[] = [];
-            if (hasIndicators) {
-              if (indicators.macd) {
-                indicatorRow.push(
-                  isNaN(indicators.macd.dif[index]) ? 'N/A' : indicators.macd.dif[index].toFixed(4),
-                  isNaN(indicators.macd.dea[index]) ? 'N/A' : indicators.macd.dea[index].toFixed(4),
-                  isNaN(indicators.macd.macd[index]) ? 'N/A' : indicators.macd.macd[index].toFixed(4)
-                );
-              }
-              if (indicators.rsi) indicatorRow.push(isNaN(indicators.rsi[index]) ? 'N/A' : indicators.rsi[index].toFixed(2));
-              if (indicators.kdj) indicatorRow.push(
-                isNaN(indicators.kdj.k[index]) ? 'N/A' : indicators.kdj.k[index].toFixed(2),
-                isNaN(indicators.kdj.d[index]) ? 'N/A' : indicators.kdj.d[index].toFixed(2),
-                isNaN(indicators.kdj.j[index]) ? 'N/A' : indicators.kdj.j[index].toFixed(2)
-              );
-              if (indicators.boll) indicatorRow.push(
-                isNaN(indicators.boll.upper[index]) ? 'N/A' : indicators.boll.upper[index].toFixed(2),
-                isNaN(indicators.boll.middle[index]) ? 'N/A' : indicators.boll.middle[index].toFixed(2),
-                isNaN(indicators.boll.lower[index]) ? 'N/A' : indicators.boll.lower[index].toFixed(2)
-              );
-              const maIndicators = Object.keys(indicators).filter(key => key.startsWith('ma') && key !== 'macd');
-              maIndicators.forEach(ma => {
-                indicatorRow.push(isNaN(indicators[ma][index]) ? 'N/A' : indicators[ma][index].toFixed(2));
-              });
-            }
-            const row = [...baseRow, ...indicatorRow];
-            formattedData += `| ${row.join(' | ')} |\n`;
-          });
-        } else if (marketType === 'options') {
-          // 期权数据表格展示（追加技术指标列）
-          const hasIndicators = Object.keys(indicators).length > 0;
-          const indicatorHeaders: string[] = [];
-          if (hasIndicators) {
-            if (indicators.macd) indicatorHeaders.push('MACD_DIF', 'MACD_DEA', 'MACD');
-            if (indicators.rsi) indicatorHeaders.push('RSI');
-            if (indicators.kdj) indicatorHeaders.push('KDJ_K', 'KDJ_D', 'KDJ_J');
-            if (indicators.boll) indicatorHeaders.push('BOLL_UP', 'BOLL_MID', 'BOLL_LOW');
-            const maIndicators = Object.keys(indicators).filter(key => key.startsWith('ma') && key !== 'macd');
-            maIndicators.forEach(ma => indicatorHeaders.push(ma.toUpperCase()));
-          }
-          const baseHeaders = ['交易日期','交易所','昨结算','前收盘','开盘','最高','最低','收盘','结算','成交量(手)','成交金额(万元)','持仓量(手)'];
-          const headers = [...baseHeaders, ...indicatorHeaders];
-          formattedData = `| ${headers.join(' | ')} |\n`;
-          formattedData += `|${headers.map(() => '--------').join('|')}|\n`;
-          stockData.forEach((data: Record<string, any>, index: number) => {
-            const baseRow = [
-              data.trade_date,
-              data.exchange || 'N/A',
-              data.pre_settle || 'N/A',
-              data.pre_close || 'N/A',
-              data.open || 'N/A',
-              data.high || 'N/A',
-              data.low || 'N/A',
-              data.close || 'N/A',
-              data.settle || 'N/A',
-              data.vol || 'N/A',
-              formatAmountWan(data.amount),
-              data.oi || 'N/A'
-            ];
-            const indicatorRow: string[] = [];
-            if (hasIndicators) {
-              if (indicators.macd) {
-                indicatorRow.push(
-                  isNaN(indicators.macd.dif[index]) ? 'N/A' : indicators.macd.dif[index].toFixed(4),
-                  isNaN(indicators.macd.dea[index]) ? 'N/A' : indicators.macd.dea[index].toFixed(4),
-                  isNaN(indicators.macd.macd[index]) ? 'N/A' : indicators.macd.macd[index].toFixed(4)
-                );
-              }
-              if (indicators.rsi) indicatorRow.push(isNaN(indicators.rsi[index]) ? 'N/A' : indicators.rsi[index].toFixed(2));
-              if (indicators.kdj) indicatorRow.push(
-                isNaN(indicators.kdj.k[index]) ? 'N/A' : indicators.kdj.k[index].toFixed(2),
-                isNaN(indicators.kdj.d[index]) ? 'N/A' : indicators.kdj.d[index].toFixed(2),
-                isNaN(indicators.kdj.j[index]) ? 'N/A' : indicators.kdj.j[index].toFixed(2)
-              );
-              if (indicators.boll) indicatorRow.push(
-                isNaN(indicators.boll.upper[index]) ? 'N/A' : indicators.boll.upper[index].toFixed(2),
-                isNaN(indicators.boll.middle[index]) ? 'N/A' : indicators.boll.middle[index].toFixed(2),
-                isNaN(indicators.boll.lower[index]) ? 'N/A' : indicators.boll.lower[index].toFixed(2)
-              );
-              const maIndicators = Object.keys(indicators).filter(key => key.startsWith('ma') && key !== 'macd');
-              maIndicators.forEach(ma => {
-                indicatorRow.push(isNaN(indicators[ma][index]) ? 'N/A' : indicators[ma][index].toFixed(2));
-              });
-            }
-            const row = [...baseRow, ...indicatorRow];
-            formattedData += `| ${row.join(' | ')} |\n`;
-          });
-        } else {
-          // 股票数据表格展示（A股、美股、港股、基金等）
-          if (stockData.length > 0) {
-            // 基础字段
-            const coreFields = ['trade_date', 'open', 'close', 'high', 'low', 'vol', 'amount'];
-            const availableFields = Object.keys(stockData[0]);
-            const displayFields = coreFields.filter(field => availableFields.includes(field));
-            
-            // 生成字段名映射
-            const fieldNameMap: Record<string, string> = {
-              'trade_date': '交易日期',
-              'open': '开盘',
-              'close': '收盘',
-              'high': '最高', 
-              'low': '最低',
-              'vol': marketType === 'cn' && ['weekly', 'monthly'].includes(args.timeframe || '')
-                ? '成交量(股)'
-                : ['us', 'hk'].includes(marketType)
-                  ? '成交量(股)'
-                  : '成交量(手)',
-              'amount': '成交额'
-            };
-            const amountHeader = marketType === 'hk'
-              ? '成交额(万港元)'
-              : marketType === 'us'
-                ? '成交额(万美元)'
-                : '成交额(万元)';
-            fieldNameMap['amount'] = amountHeader;
-            
-            // 如果有技术指标，添加技术指标列
-            const indicatorHeaders: string[] = [];
-            const hasIndicators = Object.keys(indicators).length > 0;
-            
-            if (hasIndicators) {
-              // 添加技术指标表头
-              if (indicators.macd) {
-                indicatorHeaders.push('MACD_DIF', 'MACD_DEA', 'MACD');
-              }
-              if (indicators.rsi) {
-                indicatorHeaders.push('RSI');
-              }
-              if (indicators.kdj) {
-                indicatorHeaders.push('KDJ_K', 'KDJ_D', 'KDJ_J');
-              }
-              if (indicators.boll) {
-                indicatorHeaders.push('BOLL_UP', 'BOLL_MID', 'BOLL_LOW');
-              }
-              // 添加移动平均线
-              const maIndicators = Object.keys(indicators).filter(key => key.startsWith('ma') && key !== 'macd');
-              maIndicators.forEach(ma => {
-                indicatorHeaders.push(ma.toUpperCase());
-              });
-            }
-            
-            // 组合所有表头
-            const allHeaders = [
-              ...displayFields.map(field => fieldNameMap[field] || field),
-              ...indicatorHeaders
-            ];
-            formattedData = `| ${allHeaders.join(' | ')} |\n`;
-            formattedData += `|${allHeaders.map(() => '--------').join('|')}|\n`;
-            
-            // 生成数据行
-            stockData.forEach((data: Record<string, any>, index: number) => {
-              const basicRow = displayFields.map(field => {
-                if (field === 'amount') return formatAmountWan(data.amount);
-                return data[field] || 'N/A';
-              });
-              
-              // 添加技术指标数据
-              const indicatorRow: string[] = [];
-              if (hasIndicators) {
-                if (indicators.macd) {
-                  indicatorRow.push(
-                    isNaN(indicators.macd.dif[index]) ? 'N/A' : indicators.macd.dif[index].toFixed(4),
-                    isNaN(indicators.macd.dea[index]) ? 'N/A' : indicators.macd.dea[index].toFixed(4),
-                    isNaN(indicators.macd.macd[index]) ? 'N/A' : indicators.macd.macd[index].toFixed(4)
-                  );
-                }
-                if (indicators.rsi) {
-                  indicatorRow.push(isNaN(indicators.rsi[index]) ? 'N/A' : indicators.rsi[index].toFixed(2));
-                }
-                if (indicators.kdj) {
-                  indicatorRow.push(
-                    isNaN(indicators.kdj.k[index]) ? 'N/A' : indicators.kdj.k[index].toFixed(2),
-                    isNaN(indicators.kdj.d[index]) ? 'N/A' : indicators.kdj.d[index].toFixed(2),
-                    isNaN(indicators.kdj.j[index]) ? 'N/A' : indicators.kdj.j[index].toFixed(2)
-                  );
-                }
-                if (indicators.boll) {
-                  indicatorRow.push(
-                    isNaN(indicators.boll.upper[index]) ? 'N/A' : indicators.boll.upper[index].toFixed(2),
-                    isNaN(indicators.boll.middle[index]) ? 'N/A' : indicators.boll.middle[index].toFixed(2),
-                    isNaN(indicators.boll.lower[index]) ? 'N/A' : indicators.boll.lower[index].toFixed(2)
-                  );
-                }
-                // 添加移动平均线数据
-                const maIndicators = Object.keys(indicators).filter(key => key.startsWith('ma') && key !== 'macd');
-                maIndicators.forEach(ma => {
-                  indicatorRow.push(isNaN(indicators[ma][index]) ? 'N/A' : indicators[ma][index].toFixed(2));
-                });
-              }
-              
-              const fullRow = [...basicRow, ...indicatorRow];
-              formattedData += `| ${fullRow.join(' | ')} |\n`;
-            });
-          }
-        }
-                
-        // 生成技术指标说明（如果有技术指标）
-        if (Object.keys(indicators).length > 0) {
-          indicatorData = `\n\n## 📊 技术指标说明\n`;
-          
-          // 记录实际使用的参数，用于说明中显示
-          const indicatorParams: Record<string, string> = {};
-          for (const indicator of requestedIndicators) {
-            try {
-              const { name, params } = parseIndicatorParams(indicator);
-              indicatorParams[name] = formatIndicatorParams(name, params);
-            } catch {
-              // 忽略解析错误，继续处理其他指标
-            }
-          }
-          
-          if (indicators.macd) {
-            const params = indicatorParams.macd || '(参数未知)';
-            indicatorData += `- **MACD${params}**: DIF(快线)、DEA(慢线)、MACD(柱状图)\n`;
-          }
-          if (indicators.rsi) {
-            const params = indicatorParams.rsi || '(参数未知)';
-            indicatorData += `- **RSI${params}**: 相对强弱指标，范围0-100，>70超买，<30超卖\n`;
-          }
-          if (indicators.kdj) {
-            const params = indicatorParams.kdj || '(参数未知)';
-            indicatorData += `- **KDJ${params}**: 随机指标，K线、D线、J线，>80超买，<20超卖\n`;
-          }
-          if (indicators.boll) {
-            const params = indicatorParams.boll || '(参数未知)';
-            indicatorData += `- **BOLL${params}**: 布林带，上轨、中轨、下轨\n`;
-          }
-          
-          // 处理各种MA指标，过滤掉非MA指标
-          const maIndicators = Object.keys(indicators).filter(key => key.startsWith('ma') && key !== 'macd');
-          if (maIndicators.length > 0) {
-            maIndicators.forEach(ma => {
-              const period = ma.replace('ma', '');
-              indicatorData += `- **${ma.toUpperCase()}(${period})**: 移动平均线，常用判断趋势方向\n`;
-            });
-          }
-        }
-        
+        const tableColumns = columnsFor(marketType, args.timeframe);
+        const cell = (row: Record<string, any>, field: string) => (
+          // 0 是有效数值，只有缺失才显示 N/A
+          field === 'amount' ? formatAmountWan(row.amount) : (row[field] ?? '') === '' ? 'N/A' : row[field]
+        );
+        const headers = [...tableColumns.map(([, label]) => label), ...indicators.headers];
+        const formattedData = [
+          headers,
+          headers.map(() => '--------'),
+          ...stockData.map((row: any, index: number) => [...tableColumns.map(([field]) => cell(row, field)), ...indicators.cells(index)]),
+        ].map((cells, index) => (index === 1 ? `|${cells.join('|')}|\n` : `| ${cells.join(' | ')} |\n`)).join('');
+
         // 收集股票代码并生成说明（仅对股票市场）
         let stockExplanation = '';
         if (['cn', 'us', 'hk'].includes(marketType)) {
@@ -733,7 +316,7 @@ export const stockData = {
           content: [
             {
               type: "text",
-              text: `# ${args.code} ${marketTitleMap[marketType]}行情数据${titleSuffix}\n\n${formattedData}${indicatorData}${stockExplanation}`
+              text: `# ${args.code} ${marketTitleMap[marketType]}行情数据${titleSuffix}\n\n${formattedData}${indicators.legend}${stockExplanation}`
             }
           ]
         };

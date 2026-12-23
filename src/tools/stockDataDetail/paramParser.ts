@@ -1,44 +1,22 @@
-// 技术指标参数解析器模块
-
 export interface IndicatorParams {
   name: string;
   params: number[];
 }
 
-/**
- * 解析技术指标参数
- * @param indicator 指标字符串，例如 "macd(12,26,9)" 或 "rsi"
- * @returns 解析后的指标名称和参数
- */
-export function parseIndicatorParams(indicator: string): IndicatorParams {
-  const match = indicator.match(/^([a-zA-Z]+\d*)(\(([^)]+)\))?$/);
-  if (!match) {
-    throw new Error(`无效的技术指标格式: ${indicator}`);
-  }
-  
-  const name = match[1].toLowerCase();
-  const paramsStr = match[3];
-  
-  let params: number[] = [];
-  if (paramsStr) {
-    params = paramsStr.split(',').map(p => {
-      const num = parseFloat(p.trim());
-      if (isNaN(num)) {
-        throw new Error(`技术指标${name}的参数必须是数字: ${p}`);
-      }
-      return num;
-    });
-  }
-  
-  return { name, params };
+/** 拆分 "macd(12, 26, 9) rsi(14)"，括号内外的空格和逗号都可以有。 */
+export function splitIndicators(text: string): string[] {
+  return (text.match(/[^\s,()]+(?:\s*\([^)]*\))?/g) ?? []).map(item => item.replace(/\s+/g, ''));
 }
 
-/**
- * 格式化指标参数用于显示
- * @param name 指标名称
- * @param params 参数数组
- * @returns 格式化的参数字符串
- */
-export function formatIndicatorParams(name: string, params: number[]): string {
-  return params.length > 0 ? `(${params.join(',')})` : '(默认)';
-} 
+/** 解析单个指标，例如 "macd(12,26,9)"。 */
+export function parseIndicatorParams(indicator: string): IndicatorParams {
+  const match = /^([a-zA-Z]+)(?:\(([^)]+)\))?$/.exec(indicator);
+  if (!match) throw new Error(`无效的技术指标格式: ${indicator}`);
+  const name = match[1].toLowerCase();
+  const params = (match[2]?.split(',') ?? []).map(item => {
+    const value = Number(item);
+    if (item.trim() === '' || !Number.isFinite(value)) throw new Error(`技术指标${name}的参数必须是数字: ${item}`);
+    return value;
+  });
+  return { name, params };
+}

@@ -1,50 +1,15 @@
-// BOLL 布林带技术指标计算模块
+import { calculateSMA } from './ma.js';
+import { rolling } from './smoothing.js';
 
-/**
- * 计算简单移动平均线 (SMA) - 内部使用
- */
-function calculateSMA(prices: number[], period: number): number[] {
-  const sma: number[] = [];
-  for (let i = 0; i < prices.length; i++) {
-    if (i < period - 1) {
-      sma.push(NaN);
-    } else {
-      const sum = prices.slice(i - period + 1, i + 1).reduce((a, b) => a + b, 0);
-      sma.push(sum / period);
-    }
-  }
-  return sma;
-}
-
-/**
- * 计算布林带指标
- * @param prices 价格数组
- * @param period 计算周期，默认20
- * @param stdDev 标准差倍数，默认2
- */
+/** Bollinger 本人的定义：中轨为 N 日均线，上下轨为中轨 ± 倍数 × 总体标准差（除以 N，不是 N−1）。 */
 export function calculateBOLL(prices: number[], period = 20, stdDev = 2) {
-  const sma = calculateSMA(prices, period);
-  const upper: number[] = [];
-  const lower: number[] = [];
-  
-  for (let i = 0; i < prices.length; i++) {
-    if (i < period - 1) {
-      upper.push(NaN);
-      lower.push(NaN);
-    } else {
-      const periodPrices = prices.slice(i - period + 1, i + 1);
-      const mean = sma[i];
-      const variance = periodPrices.reduce((sum, price) => sum + Math.pow(price - mean, 2), 0) / period;
-      const standardDeviation = Math.sqrt(variance);
-      
-      upper.push(mean + (standardDeviation * stdDev));
-      lower.push(mean - (standardDeviation * stdDev));
-    }
-  }
-  
+  const middle = calculateSMA(prices, period);
+  const deviation = rolling(prices.length, period, (from, to) => (
+    Math.sqrt(prices.slice(from, to).reduce((sum, price) => sum + (price - middle[to - 1]) ** 2, 0) / period)
+  ));
   return {
-    middle: sma,
-    upper,
-    lower
+    middle,
+    upper: middle.map((value, index) => value + stdDev * deviation[index]),
+    lower: middle.map((value, index) => value - stdDev * deviation[index]),
   };
-} 
+}

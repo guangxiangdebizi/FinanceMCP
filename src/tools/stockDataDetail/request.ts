@@ -7,7 +7,9 @@ import {
   normalizeOptionalEnumInput,
   normalizeOptionalIndicatorList,
 } from '../../utils/inputValidation.js';
-import { calculateExtendedStartDate, calculateRequiredDays } from './dataCalculator.js';
+import { calculateExtendedStartDate, type Timeframe } from './dataCalculator.js';
+import { requiredBars } from './indicators.js';
+import { splitIndicators } from './paramParser.js';
 
 /** stock_data 的来源无关部分：入参归一化、默认区间、指标所需的扩展区间、失败文案。 */
 export type StockDataArgs = {
@@ -43,7 +45,7 @@ export function prepareStockDataRequest(input: StockDataArgs) {
   };
   console.log(`使用的市场类型: ${marketType}`);
 
-  const requestedIndicators = args.indicators ? args.indicators.trim().split(/\s+/) : [];
+  const requestedIndicators = args.indicators ? splitIndicators(args.indicators) : [];
   console.log('请求的技术指标:', requestedIndicators);
 
   const compactDate = (date: Date) => date.toISOString().slice(0, 10).replace(/-/g, '');
@@ -56,9 +58,11 @@ export function prepareStockDataRequest(input: StockDataArgs) {
   // 如果有技术指标请求，计算需要的历史数据并扩展获取范围
   let actualStartDate = userStartDate;
   if (requestedIndicators.length > 0) {
-    const requiredDays = calculateRequiredDays(requestedIndicators);
-    actualStartDate = calculateExtendedStartDate(userStartDate, requiredDays);
-    console.log(`技术指标需要${requiredDays}天历史数据，扩展开始日期从 ${userStartDate} 到 ${actualStartDate}`);
+    const bars = requiredBars(requestedIndicators);
+    // 只有 A 股支持周线和月线，其他市场总是返回日线
+    const timeframe = marketType === 'cn' ? (args.timeframe as Timeframe | undefined) : undefined;
+    actualStartDate = calculateExtendedStartDate(userStartDate, bars, timeframe);
+    console.log(`技术指标需要${bars}根K线预热，扩展开始日期从 ${userStartDate} 到 ${actualStartDate}`);
   }
 
   return { args, marketType, requestedIndicators, userStartDate, userEndDate, actualStartDate, actualEndDate: userEndDate };

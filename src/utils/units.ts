@@ -1,0 +1,53 @@
+/**
+ * The only place where a figure changes its unit. Callers name both units, so a
+ * wrong factor cannot hide in a bare "/ 10000", and crossing dimensions throws.
+ * Currencies are not convertible: "万元" here means "ten thousand of the same currency".
+ * "手" is missing on purpose, because its size depends on the contract.
+ */
+const UNITS = {
+  元: { dimension: 'money', factor: 1 },
+  千元: { dimension: 'money', factor: 1e3 },
+  万元: { dimension: 'money', factor: 1e4 },
+  百万元: { dimension: 'money', factor: 1e6 },
+  亿元: { dimension: 'money', factor: 1e8 },
+  十亿元: { dimension: 'money', factor: 1e9 },
+  股: { dimension: 'shares', factor: 1 },
+  万股: { dimension: 'shares', factor: 1e4 },
+  亿股: { dimension: 'shares', factor: 1e8 },
+  小数: { dimension: 'ratio', factor: 1 },
+  '%': { dimension: 'ratio', factor: 1e-2 },
+  基点: { dimension: 'ratio', factor: 1e-4 },
+  毫秒: { dimension: 'time', factor: 1 },
+  秒: { dimension: 'time', factor: 1e3 },
+  天: { dimension: 'time', factor: 86_400_000 },
+} as const;
+
+export type Unit = keyof typeof UNITS;
+
+/**
+ * Drops binary noise such as 700.0000000000001 without touching real digits. 13
+ * significant digits do that for ordinary figures, but would cut whole yuan off
+ * amounts in the trillions, so large figures are kept to the cent instead.
+ */
+export function dropNoise(value: number): number {
+  return Math.abs(value) >= 1e11 ? Number(value.toFixed(2)) : Number(value.toPrecision(13));
+}
+
+export function convertUnit(value: number, from: Unit, to: Unit): number {
+  const [source, target] = [UNITS[from], UNITS[to]];
+  if (!source || !target) throw new Error(`未知单位: ${source ? to : from}`);
+  if (source.dimension !== target.dimension) throw new Error(`单位不能互换: ${from} → ${to}`);
+  if (source.factor === target.factor) return value;
+  // Dividing by an exact power of ten is correctly rounded; multiplying by 1e-4 is not.
+  const ratio = source.factor / target.factor;
+  const converted = ratio >= 1 ? value * Math.round(ratio) : value / Math.round(1 / ratio);
+  return dropNoise(converted);
+}
+
+/** Upstream numbers often arrive as strings. Anything unusable is undefined, never 0. */
+export function parseNumber(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value !== 'string' || value.trim() === '') return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}

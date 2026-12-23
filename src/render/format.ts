@@ -1,4 +1,5 @@
 import type { ColumnMeta } from '../providers/types.js';
+import { dropNoise } from '../utils/units.js';
 
 const UNIT_LABELS: Readonly<Record<string, string>> = { share: '股', CNY: '元', HKD: '港元', USD: '美元' };
 const SCALES = [{ factor: 1e8, label: '亿' }, { factor: 1e4, label: '万' }] as const;
@@ -33,12 +34,11 @@ export function inline(text: string): string {
   return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s*\r?\n\s*/g, ' ');
 }
 
-/** Binary noise such as -4.7999999999999545 goes; 13 significant digits keep amounts to the cent. */
 function readable(value: number, unit?: string, scale?: Scale): string {
   if (scale?.per === 'column') return String(Number((value / scale.factor).toFixed(2)));
   const own = scale && SCALES.find(item => Math.abs(value) >= item.factor);
   if (own) return `${Number((value / own.factor).toFixed(2))}${own.label}`;
-  return String(Number(unit === '%' ? value.toFixed(4) : value.toPrecision(13)));
+  return String(unit === '%' ? Number(value.toFixed(4)) : dropNoise(value));
 }
 
 /** `cut` tells the caller that text was shortened, so that it can say so. */
