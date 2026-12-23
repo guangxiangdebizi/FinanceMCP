@@ -254,6 +254,7 @@ All four credentials are optional and may be supplied independently. `Authorizat
 | `TWINGLY_BASE_URL` | `https://data.twingly.net/news/b/search/v1/search` | Twingly News Search API URL |
 | `GILDATA_TOKEN` | empty | Gildata credential |
 | `FINANCE_SOURCE_PRIORITY` | `tushare,twingly,qveris,binance,gildata` | Default stdio/server priority |
+| `FINANCE_DISABLED` | empty | Sources or tools to switch off, comma-separated, e.g. `polymarket,fund_data`; also `X-Finance-Disabled` per request |
 | `FINANCE_TOOL_PROFILE` | `auto` | Catalog tools: `auto` / `core` / `full` |
 | `FINANCE_VIEW` | `auto` | Table layout: `auto` / `compact` / `full` |
 | `PORT` | `3000` | HTTP server port |

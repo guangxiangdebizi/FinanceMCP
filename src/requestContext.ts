@@ -4,6 +4,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export interface RequestScope {
   readonly credentials: Readonly<Record<string, string>>;
   readonly sourcePriority?: readonly string[];
+  /** Sources and tools this caller switched off, unparsed. */
+  readonly disabled?: string;
   /** Requested tool profile, unparsed. */
   readonly toolProfile?: string;
   /** Requested view, unparsed. */

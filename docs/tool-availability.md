@@ -43,6 +43,11 @@ Without `source`, a search covers every catalog, free interfaces first. Only int
 that the source marks read-only can be called, and arguments are validated
 against the interface schema before anything is sent.
 
+Everything is on by default. `FINANCE_DISABLED` or `X-Finance-Disabled` takes
+source IDs and tool names to switch off. The two lists add up, so a request can
+switch off more but never switch on what the server operator removed. A source
+that is off is not listed, routed to or searched.
+
 `FINANCE_TOOL_PROFILE` or `X-Finance-Tool-Profile` selects `auto` (default),
 `core` (never show them) or `full`.
 

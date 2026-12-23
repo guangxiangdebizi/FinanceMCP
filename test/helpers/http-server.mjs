@@ -27,6 +27,7 @@ export async function startServer({ env = {}, preload = [] } = {}) {
         QVERIS_API_KEY: '',
         TWINGLY_API_KEY: '',
         GILDATA_TOKEN: '',
+        FINANCE_DISABLED: '',
         FINANCE_TOOL_PROFILE: '',
         FINANCE_VIEW: '',
         FINANCE_SOURCE_PRIORITY: '',

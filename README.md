@@ -134,7 +134,19 @@ tushare,twingly,qveris,binance,gildata
 
 ### 免 Key 公开数据
 
-Polymarket、SEC EDGAR、美国财政部、纽约联储、CFTC、世界银行、Frankfurter、Alternative.me 和 Binance 不需要任何凭证，同样通过这三个目录工具使用。不管接入多少数据源，工具列表只增加这三个；搜索时免费数据排在前面。不需要时设置 `FINANCE_TOOL_PROFILE=core`。接口清单、国内连通情况和使用条款见 [docs/open-data-sources.md](docs/open-data-sources.md)。
+Polymarket、SEC EDGAR、美国财政部、纽约联储、CFTC、世界银行、Frankfurter、Alternative.me 和 Binance 不需要任何凭证，同样通过这三个目录工具使用。不管接入多少数据源，工具列表只增加这三个；搜索时免费数据排在前面。接口清单、国内连通情况和使用条款见 [docs/open-data-sources.md](docs/open-data-sources.md)。
+
+### 自己决定开哪些、关哪些
+
+所有数据源默认开启。不想用的写进环境变量 `FINANCE_DISABLED` 或请求头 `X-Finance-Disabled`，可以是数据源 ID，也可以是工具名：
+
+```text
+FINANCE_DISABLED=polymarket,alternativeme,fund_data
+```
+
+工具列表、数据源路由和搜索范围会立即跟着变。服务端和请求两边的设置会合并，请求只能多关，不能打开服务端关掉的。想把免 Key 目录和三个目录工具整体关掉，设置 `FINANCE_TOOL_PROFILE=core`。
+
+数据源 ID：`tushare`、`twingly`、`qveris`、`gildata`、`binance`、`web`、`local`、`polymarket`、`alternativeme`、`secedgar`、`ustreasury`、`nyfed`、`cftc`、`worldbank`、`frankfurter`。
 
 ### 按数据形状自适应展示
 
@@ -255,6 +267,7 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
 | `TWINGLY_BASE_URL` | `https://data.twingly.net/news/b/search/v1/search` | Twingly News Search API 地址 |
 | `GILDATA_TOKEN` | 空 | 恒生聚源凭证 |
 | `FINANCE_SOURCE_PRIORITY` | `tushare,twingly,qveris,binance,gildata` | stdio 或服务端默认优先级 |
+| `FINANCE_DISABLED` | 空 | 关闭指定的数据源或工具，逗号分隔 |
 | `FINANCE_TOOL_PROFILE` | `auto` | 目录工具：`auto` / `core` / `full` |
 | `FINANCE_VIEW` | `auto` | 表格展示：`auto` / `compact` / `full` |
 | `PORT` | `3000` | HTTP 服务端口 |

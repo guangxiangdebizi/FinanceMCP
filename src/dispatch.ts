@@ -1,8 +1,7 @@
-import { getConfiguredCredentialSources, getSourcePriority, getToolProfile, getView } from './config.js';
+import { DISABLED_SETTING, getConfiguredCredentialSources, getEnabledProviders, getSourcePriority, getToolProfile, getView, isDisabled } from './config.js';
 import { executeCatalogTool, isCatalogTool, listCatalogTools } from './providers/catalogTools.js';
 import { createProviderContext } from './providers/credentials.js';
 import type { ToolDefinition } from './providers/extension.js';
-import { listProviders } from './providers/registry.js';
 import { ProviderError } from './providers/types.js';
 import { renderResult } from './render/index.js';
 import { VIEW_PROPERTY } from './render/views.js';
@@ -21,7 +20,7 @@ function withView(tool: ToolDefinition): ToolDefinition {
 /** Lets the source that will be tried first adjust the schema, e.g. a lower row limit. */
 function contextualizeTool(tool: ToolDefinition): ToolDefinition {
   const configured = new Set(getConfiguredCredentialSources());
-  const candidates = listProviders()
+  const candidates = getEnabledProviders()
     .filter(provider => configured.has(provider.id) && provider.tools.includes(tool.name));
   const firstId = getSourcePriority().find(id => candidates.some(provider => provider.id === id));
   const first = candidates.find(provider => provider.id === firstId);
@@ -36,7 +35,7 @@ export function isToolAvailable(name: string): boolean {
 export function getAvailableToolList(): ToolDefinition[] {
   return [
     ...toolList.filter(tool => isToolBacked(tool.name)).map(contextualizeTool),
-    ...listCatalogTools(getCatalogProviders(), createProviderContext, getToolProfile()),
+    ...listCatalogTools(getCatalogProviders(), createProviderContext, getToolProfile()).filter(tool => !isDisabled(tool.name)),
   ];
 }
 
@@ -63,6 +62,7 @@ async function dispatchCatalogTool(name: string, args: Record<string, unknown>):
 }
 
 export async function dispatchTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  if (isDisabled(name)) throw new Error(`Tool ${name} is switched off by ${DISABLED_SETTING.env}`);
   if (isCatalogTool(name)) return dispatchCatalogTool(name, args);
   assertToolAvailable(name);
   return routeToolCall(name, args);

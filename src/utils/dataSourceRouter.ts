@@ -1,8 +1,7 @@
-import { getSourcePriority, getView } from '../config.js';
+import { getEnabledProviders, getSourcePriority, getView } from '../config.js';
 import { fromBuiltinResult } from '../providers/builtin.js';
 import { createProviderContext, hasCredentials } from '../providers/credentials.js';
 import type { SourceProvider } from '../providers/extension.js';
-import { listProviders } from '../providers/registry.js';
 import {
   type DataProvider,
   ProviderError,
@@ -35,7 +34,7 @@ function reasonFor(provider: SourceProvider, kind: ProviderErrorKind): string {
 
 /** Caller priority first, then everything it did not mention, in default order. */
 function orderedProviders(): SourceProvider[] {
-  const providers = listProviders();
+  const providers = getEnabledProviders();
   const preferred = getSourcePriority().flatMap(id => providers.filter(provider => provider.id === id));
   return [...new Set([...preferred, ...providers])];
 }

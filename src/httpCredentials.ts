@@ -1,6 +1,6 @@
 /** Request credentials, log redaction and CORS names, all derived from the provider registry. */
 import type { Request } from 'express';
-import { parseSourcePriority, type RequestContext } from './config.js';
+import { DISABLED_SETTING, parseSourcePriority, type RequestContext } from './config.js';
 import { TOOL_PROFILE_SETTING } from './providers/catalogTools.js';
 import type { CredentialAliases } from './providers/extension.js';
 import { listProviders } from './providers/registry.js';
@@ -64,7 +64,7 @@ export function corsAllowedHeaders(): string[] {
   return [
     'Content-Type', 'Accept', 'Authorization', 'Mcp-Session-Id', 'Mcp-Protocol-Version', 'Last-Event-ID',
     'X-Tenant-Id',
-    ...[...credentialHeaders(), PRIORITY_HEADER, TOOL_PROFILE_SETTING.header, VIEW_SETTING.header, ...CONFIG_HEADERS].map(displayHeader),
+    ...[...credentialHeaders(), PRIORITY_HEADER, DISABLED_SETTING.header, TOOL_PROFILE_SETTING.header, VIEW_SETTING.header, ...CONFIG_HEADERS].map(displayHeader),
   ];
 }
 
@@ -118,6 +118,8 @@ export function requestContextFrom(req: Request): RequestContext {
   const configured = config.FINANCE_SOURCE_PRIORITY ?? config.SOURCE_PRIORITY;
   const priority = typeof priorityHeader === 'string' ? priorityHeader : configured;
   if (typeof priority === 'string' && priority) context.sourcePriority = parseSourcePriority(priority);
+  const disabled = text(req.headers[DISABLED_SETTING.header]) ?? text(config[DISABLED_SETTING.env]);
+  if (disabled) context.disabled = disabled;
   const profile = text(req.headers[TOOL_PROFILE_SETTING.header]) ?? text(config[TOOL_PROFILE_SETTING.env]);
   if (profile) context.toolProfile = profile;
   const view = text(req.headers[VIEW_SETTING.header]) ?? text(config[VIEW_SETTING.env]);
