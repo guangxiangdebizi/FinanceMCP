@@ -6,7 +6,7 @@
   <h1>FinanceMCP <sub>Synapse</sub></h1>
 
   <p><strong>为 AI Agent 提供统一、可路由、可追溯的多市场金融数据</strong></p>
-  <p>19 个稳定 MCP Tools · Tushare / Qveris / Binance · stdio + Streamable HTTP</p>
+  <p>19 个稳定 MCP Tools + 免 Key 公开数据 · Tushare / Qveris / 恒生聚源 / Binance · stdio + Streamable HTTP</p>
 
   <p>
     <a href="https://www.npmjs.com/package/finance-mcp"><img src="https://img.shields.io/npm/v/finance-mcp?style=flat-square&logo=npm&color=cb3837" alt="npm version" /></a>
@@ -37,7 +37,7 @@
 > **服务状态：公网托管服务暂时停止。** 原公网域名已经到期，当前不提供官方在线体验或托管 `/mcp` Endpoint；后续可能更换域名，恢复时间与新地址将通过本仓库公告。npm 包、本地 stdio 使用和自行部署不受影响。
 
 > [!IMPORTANT]
-> **v4.11.3** 修复 HTTP 服务的稳定性问题：格式异常的凭证查询参数不再导致进程退出。**自行部署 HTTP 服务的用户请尽快升级**；stdio 用法不受影响，19 个 Tool 名称与调用方式不变。
+> **v5.0.0** 新增恒生聚源和 9 个免 Key 数据源，可以用 `FINANCE_DISABLED` 单独关闭；并**修正了多处算错的数字**：MACD 柱、RSI、北向资金、十大成交股、概念资金流、PMI 分项等，与 v4 的结果会不同，口径见 [计算口径与单位](docs/calculation-methods.md)。19 个 Tool 名称与参数不变。
 
 > [!NOTE]
 > 需要在 Trae、Cursor、Claude Code 和 Codex 之间共享模型 Prompt/KV-cache 路由及对话 lineage 时，可选启动独立的 [`finance-cache-gateway`](./docs/cache-gateway.md)。它使用单独的进程、端口和配置；不修改现有 MCP Tool、stdio 或 `/mcp` 接口，不启用时现有用法完全不变。

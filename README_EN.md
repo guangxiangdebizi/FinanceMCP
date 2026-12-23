@@ -6,7 +6,7 @@
   <h1>FinanceMCP <sub>Synapse</sub></h1>
 
   <p><strong>Unified, routable, and attributable multi-market financial data for AI agents</strong></p>
-  <p>19 stable MCP tools · Tushare / Qveris / Binance · stdio + Streamable HTTP</p>
+  <p>19 stable MCP tools + keyless public data · Tushare / Qveris / Gildata / Binance · stdio + Streamable HTTP</p>
 
   <p>
     <a href="https://www.npmjs.com/package/finance-mcp"><img src="https://img.shields.io/npm/v/finance-mcp?style=flat-square&logo=npm&color=cb3837" alt="npm version" /></a>
@@ -37,7 +37,7 @@
 > **Service status: the public hosted service is temporarily unavailable.** The former public domain has expired, so there is currently no official live demo or hosted `/mcp` endpoint. A replacement domain may be introduced later and will be announced in this repository. The npm package, local stdio usage, and self-hosted deployments are unaffected.
 
 > [!IMPORTANT]
-> **v4.11.3** fixes an HTTP server stability issue: malformed credential query parameters no longer terminate the process. **Self-hosted HTTP deployments should upgrade promptly.** Local stdio usage is unaffected, and the 19 tool names and integration patterns are unchanged.
+> **v5.0.0** adds Gildata and nine credential-free sources, each of which can be switched off with `FINANCE_DISABLED`. It also **corrects figures v4 got wrong**: MACD bars, RSI, Stock Connect flows, top-ten turnover, concept flows, PMI components and more, so results differ from v4. See [calculation methods](docs/calculation-methods.md) (Chinese). The 19 tool names and parameters are unchanged.
 
 > [!NOTE]
 > To share model prompt/KV-cache routing and conversation lineage across Trae, Cursor, Claude Code, and Codex, optionally run the standalone [`finance-cache-gateway`](./docs/cache-gateway.md). It uses a separate process, port, and configuration; existing MCP tools, stdio, and `/mcp` behavior remain unchanged when it is not enabled.

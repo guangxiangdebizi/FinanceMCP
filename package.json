@@ -1,7 +1,7 @@
 {
   "name": "finance-mcp",
-  "version": "4.11.3",
-  "description": "Multi-source financial data MCP server with Tushare, optional Qveris routing, and Binance crypto data",
+  "version": "5.0.0",
+  "description": "Multi-source financial data MCP server: Tushare, Qveris, Gildata, Binance and keyless public data",
   "type": "module",
   "engines": {
     "node": ">=20"
