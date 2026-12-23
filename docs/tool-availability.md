@@ -10,7 +10,12 @@ bypass discovery by submitting a hidden tool name directly.
 - `qveris`: tools covered by the Qveris adapter's Discover/Inspect/Probe/Call
   route, including historical prices, indexes, macro data, company data, news,
   and CSI constituents.
-- `binance`: public crypto price tools.
+- `binance`: public crypto price tools, plus catalog interfaces.
+- `polymarket`, `alternativeme`, `secedgar`, `ustreasury`, `nyfed`, `cftc`,
+  `worldbank`, `frankfurter`: credential-free catalog interfaces only; see
+  [open-data-sources.md](open-data-sources.md).
+- `gildata`: daily quotes (A share, Hong Kong, US, mainland indices), company
+  profile and statements, macro series, news, and the full interface catalog.
 - `web`: public finance news.
 - `local`: local-only utilities such as `current_timestamp`.
 
@@ -26,6 +31,59 @@ For example:
 - Tushare token only: Tushare-backed tools.
 - Both keys: the union of Tushare and Qveris-covered tools.
 
-Adding a new source requires updating its credential resolution in
-`src/config.ts`, mapping covered tools in `src/dispatch.ts`, and adding list
-and direct-call tests for the new credential combination.
+## Catalog tools
+
+A source with hundreds of interfaces implements `catalog` instead of adding
+tools. `tools/list` carries exactly three tools for all catalogs together:
+`data_api_search`, `data_api_describe` and `data_api_call`. Credential-free
+catalogs are open to every caller, because public data grants a tenant nothing
+new; a keyed catalog is searched only while its credential is present. The
+description of `data_api_search` lists what the current request can search.
+Without `source`, a search covers every catalog, free interfaces first. Only interfaces
+that the source marks read-only can be called, and arguments are validated
+against the interface schema before anything is sent.
+
+Everything is on by default. `FINANCE_DISABLED` or `X-Finance-Disabled` takes
+source IDs and tool names to switch off. The two lists add up, so a request can
+switch off more but never switch on what the server operator removed. A source
+that is off is not listed, routed to or searched.
+
+`FINANCE_TOOL_PROFILE` or `X-Finance-Tool-Profile` selects `auto` (default),
+`core` (never show them) or `full`.
+
+## Views
+
+Sources that return tables are laid out by `src/render/` from the shape of the
+data: one row becomes a list of fields, a value repeated in every row is shown
+once above the table, and columns beyond the budget are dropped by priority.
+Whatever is left out is stated under the table.
+
+| View | Columns | Rows | Use |
+|---|---|---|---|
+| `auto` | 8 | 50 | default |
+| `compact` | 4 | 20 | narrow screens; large amounts in 万 or 亿 |
+| `full` | all | all, up to 200,000 characters | exports |
+
+The `view` argument beats `X-Finance-View`, which beats `FINANCE_VIEW`. The
+client's name is never used. `structuredContent` carries the same selection
+with raw values.
+
+## Adding a source
+
+1. Create `src/providers/<id>/index.ts` exporting a `DataProvider`
+   (`src/providers/types.ts`): label, default priority, credentials, covered
+   tools, `supports()` and `execute()`.
+2. Add it to the list at the end of `src/providers/registry.ts`.
+
+A credential-free REST source needs only declarations; see
+`createOpenProvider` in `src/providers/openCatalog.ts`.
+
+Tool visibility, credential extraction, log redaction, CORS headers, source
+priority, routing and failure wording all follow from that registration. A
+source with a `defaultPriority` of 1000 or more is a fixed fallback that callers
+cannot reorder. `src/providers/extension.ts` lists optional extras, such as
+additional header names for a credential.
+
+`test/architecture.test.mjs` enforces the layering: providers do not import each
+other or read `process.env`, and no other layer names a concrete source.
+`test/provider-registration.test.mjs` shows a complete source registered once.

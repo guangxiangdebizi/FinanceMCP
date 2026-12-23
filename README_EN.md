@@ -6,7 +6,7 @@
   <h1>FinanceMCP <sub>Synapse</sub></h1>
 
   <p><strong>Unified, routable, and attributable multi-market financial data for AI agents</strong></p>
-  <p>19 stable MCP tools · Tushare / Qveris / Binance · stdio + Streamable HTTP</p>
+  <p>19 stable MCP tools + keyless public data · Tushare / Qveris / Gildata / Binance · stdio + Streamable HTTP</p>
 
   <p>
     <a href="https://www.npmjs.com/package/finance-mcp"><img src="https://img.shields.io/npm/v/finance-mcp?style=flat-square&logo=npm&color=cb3837" alt="npm version" /></a>
@@ -37,7 +37,7 @@
 > **Service status: the public hosted service is temporarily unavailable.** The former public domain has expired, so there is currently no official live demo or hosted `/mcp` endpoint. A replacement domain may be introduced later and will be announced in this repository. The npm package, local stdio usage, and self-hosted deployments are unaffected.
 
 > [!IMPORTANT]
-> **v4.11.3** fixes an HTTP server stability issue: malformed credential query parameters no longer terminate the process. **Self-hosted HTTP deployments should upgrade promptly.** Local stdio usage is unaffected, and the 19 tool names and integration patterns are unchanged.
+> **v5.0.0** adds Gildata and nine credential-free sources, each of which can be switched off with `FINANCE_DISABLED`. It also **corrects figures v4 got wrong**: MACD bars, RSI, Stock Connect flows, top-ten turnover, concept flows, PMI components and more, so results differ from v4. See [calculation methods](docs/calculation-methods.md) (Chinese). The 19 tool names and parameters are unchanged.
 
 > [!NOTE]
 > To share model prompt/KV-cache routing and conversation lineage across Trae, Cursor, Claude Code, and Codex, optionally run the standalone [`finance-cache-gateway`](./docs/cache-gateway.md). It uses a separate process, port, and configuration; existing MCP tools, stdio, and `/mcp` behavior remain unchanged when it is not enabled.
@@ -95,13 +95,14 @@ flowchart LR
 X-Tushare-Token: YOUR_TUSHARE_TOKEN
 X-Qveris-Api-Key: YOUR_QVERIS_API_KEY
 X-Twingly-Api-Key: YOUR_TWINGLY_API_KEY
+X-Gildata-Token: YOUR_GILDATA_TOKEN
 X-Finance-Source-Priority: twingly,qveris,tushare,binance
 ```
 
 Default priority:
 
 ```text
-tushare,twingly,qveris,binance
+tushare,twingly,qveris,binance,gildata
 ```
 
 Routing behavior:
@@ -127,6 +128,13 @@ Existing tool output...
 > [!NOTE]
 > Twingly is an optional global-news source and is never called without `X-Twingly-Api-Key` / `TWINGLY_API_KEY`. FinanceMCP returns only titles, attribution, timestamps, URLs, language/region, and deduplication metadata; it does not return or persist article bodies.
 
+> [!NOTE]
+> Gildata is optional and is never called without `X-Gildata-Token` / `GILDATA_TOKEN`. With a token, three catalog tools appear next to the regular ones: `data_api_search`, `data_api_describe`, and `data_api_call` find and call its read-only interfaces.
+
+### Adaptive tables
+
+Sources that return tables (currently Gildata and the keyless public sources) share one layout layer. One row becomes a list of fields, repeated values are shown once above the table, less important columns are dropped first, and every omission is stated. Choose `auto` (default), `compact` (narrow screens), or `full` (nothing omitted) with the `view` argument, `X-Finance-View`, or `FINANCE_VIEW`. See [docs/tool-availability.md](docs/tool-availability.md).
+
 ### Credential-scoped tool discovery
 
 `tools/list` filters the MCP catalog by credentials on the current request. A
@@ -144,6 +152,8 @@ enforces the same scope.
 | **Tushare Pro** | Token required | [Create an account](https://tushare.pro/document/1?doc_id=38) · [Get a Token](https://tushare.pro/document/1?doc_id=39) | stdio: `TUSHARE_TOKEN`; HTTP: `X-Tushare-Token` |
 | **Qveris** | API key required | [Dashboard / API Keys](https://qveris.ai/account?page=api-keys) · [Documentation](https://qveris.ai/docs) | stdio: `QVERIS_API_KEY`; HTTP: `X-Qveris-Api-Key` |
 | **Twingly News Search** | API key required | [Dashboard / API Key](https://app.twingly.com/) · [News API](https://www.twingly.com/news-api/) | stdio: `TWINGLY_API_KEY`; HTTP: `X-Twingly-Api-Key` |
+| **Gildata (恒生聚源)** | Token required | [Gildata](https://www.gildata.com/) | stdio: `GILDATA_TOKEN`; HTTP: `X-Gildata-Token` |
+| **Other public data** | **Not required** | [Sources and terms](docs/open-data-sources.md) (Chinese) | No configuration; prediction markets, SEC filings, US Treasury and policy rates, CFTC positions, World Bank indicators, and FX through the three catalog tools; optional `SEC_USER_AGENT` |
 | **Binance Public API** | **Not required** | [Spot REST API documentation](https://developers.binance.com/docs/binance-spot-api-docs/rest-api) | No configuration; crypto market data uses public endpoints automatically |
 | **Baidu News** | **Not required** | No developer API application required | No configuration; used by `finance_news` |
 | **Local system clock** | **Not required** | None | No configuration; used only by `current_timestamp` |
@@ -173,7 +183,7 @@ enforces the same scope.
 
 ### Keyless providers
 
-- **Binance**: FinanceMCP calls only public Kline endpoints with security type `NONE`; no Binance account, API key, or trading permission is required.
+- **Binance**: FinanceMCP calls only public market-data endpoints on `data-api.binance.vision` with security type `NONE`; no Binance account, API key, or trading permission is required.
 - **Baidu News**: public news search requires no developer credential. If the network or upstream search is unavailable, routing may try a Qveris news capability according to the configured priority.
 
 > [!WARNING]
@@ -230,7 +240,7 @@ The public hosted endpoint is currently unavailable. Until a replacement domain 
 }
 ```
 
-All three credentials are optional and may be supplied independently. `Authorization: Bearer ...` and `X-Api-Key` remain compatible Tushare token forms; Qveris and Twingly use dedicated headers.
+All four credentials are optional and may be supplied independently. `Authorization: Bearer ...` and `X-Api-Key` remain compatible Tushare token forms; Qveris, Twingly, and Gildata use dedicated headers.
 
 <details>
 <summary><strong>Environment variables</strong></summary>
@@ -242,7 +252,11 @@ All three credentials are optional and may be supplied independently. `Authoriza
 | `QVERIS_BASE_URL` | `https://qveris.ai/api/v1` | Qveris REST API base URL |
 | `TWINGLY_API_KEY` | empty | Twingly News Search credential |
 | `TWINGLY_BASE_URL` | `https://data.twingly.net/news/b/search/v1/search` | Twingly News Search API URL |
-| `FINANCE_SOURCE_PRIORITY` | `tushare,twingly,qveris,binance` | Default stdio/server priority |
+| `GILDATA_TOKEN` | empty | Gildata credential |
+| `FINANCE_SOURCE_PRIORITY` | `tushare,twingly,qveris,binance,gildata` | Default stdio/server priority |
+| `FINANCE_DISABLED` | empty | Sources or tools to switch off, comma-separated, e.g. `polymarket,fund_data`; also `X-Finance-Disabled` per request |
+| `FINANCE_TOOL_PROFILE` | `auto` | Catalog tools: `auto` / `core` / `full` |
+| `FINANCE_VIEW` | `auto` | Table layout: `auto` / `compact` / `full` |
 | `PORT` | `3000` | HTTP server port |
 | `MCP_HTTP_HOST` | `127.0.0.1` | HTTP bind address; containers use `0.0.0.0` |
 | `MCP_ALLOWED_HOSTS` | loopback hostnames | Comma-separated hostname allowlist (without ports); recommended for non-loopback deployments |

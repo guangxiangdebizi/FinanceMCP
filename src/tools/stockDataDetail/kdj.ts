@@ -1,47 +1,18 @@
-// KDJ 技术指标计算模块
+import { recursiveAverage, rolling } from './smoothing.js';
 
 /**
- * 计算KDJ指标
- * @param highs 最高价数组
- * @param lows 最低价数组
- * @param closes 收盘价数组
- * @param period RSV周期，默认9
- * @param k K值平滑参数，默认3
- * @param d D值平滑参数，默认3
+ * 国内行情软件的 KDJ，由 Lane 的随机指标演变而来：
+ *   RSV = (收盘 − N 日最低) / (N 日最高 − N 日最低) × 100
+ *   K = RSV 按 α = 1/k 平滑，D = K 按 α = 1/d 平滑，初值均为 50；J = 3K − 2D
+ * N 日内价格完全没有波动时 RSV 没有定义，取中性值 50。
  */
 export function calculateKDJ(highs: number[], lows: number[], closes: number[], period = 9, k = 3, d = 3) {
-  const rsv: number[] = [];
-  const kValues: number[] = [];
-  const dValues: number[] = [];
-  const jValues: number[] = [];
-  
-  for (let i = 0; i < closes.length; i++) {
-    if (i < period - 1) {
-      rsv.push(NaN);
-      kValues.push(NaN);
-      dValues.push(NaN);
-      jValues.push(NaN);
-    } else {
-      const periodHigh = Math.max(...highs.slice(i - period + 1, i + 1));
-      const periodLow = Math.min(...lows.slice(i - period + 1, i + 1));
-      
-      const currentRsv = ((closes[i] - periodLow) / (periodHigh - periodLow)) * 100;
-      rsv.push(currentRsv);
-      
-      if (i === period - 1) {
-        kValues.push(currentRsv);
-        dValues.push(currentRsv);
-      } else {
-        const newK = (kValues[i - 1] * (k - 1) + currentRsv) / k;
-        const newD = (dValues[i - 1] * (d - 1) + newK) / d;
-        kValues.push(newK);
-        dValues.push(newD);
-      }
-      
-      const j = 3 * kValues[i] - 2 * dValues[i];
-      jValues.push(j);
-    }
-  }
-  
-  return { k: kValues, d: dValues, j: jValues };
-} 
+  const rsv = rolling(closes.length, period, (from, to) => {
+    const highest = Math.max(...highs.slice(from, to));
+    const lowest = Math.min(...lows.slice(from, to));
+    return highest === lowest ? 50 : ((closes[to - 1] - lowest) / (highest - lowest)) * 100;
+  });
+  const kValues = recursiveAverage(rsv, 1 / k, 50);
+  const dValues = recursiveAverage(kValues, 1 / d, 50);
+  return { k: kValues, d: dValues, j: kValues.map((value, index) => 3 * value - 2 * dValues[index]) };
+}

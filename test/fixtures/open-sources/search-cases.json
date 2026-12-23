@@ -1,0 +1,90 @@
+[
+ {
+  "query": "美联储1月降息的概率有多大",
+  "expected": "polymarket.search"
+ },
+ {
+  "query": "预测市场怎么看美国大选",
+  "expected": "polymarket.search"
+ },
+ {
+  "query": "polymarket 上现在最热门的是什么",
+  "expected": "polymarket.top_markets"
+ },
+ {
+  "query": "比特币现在多少钱",
+  "expected": "binance.ticker_24h"
+ },
+ {
+  "query": "以太坊今天涨了多少",
+  "expected": "binance.ticker_24h"
+ },
+ {
+  "query": "BTC 盘口深度",
+  "expected": "binance.order_book"
+ },
+ {
+  "query": "币圈恐慌贪婪指数",
+  "expected": "alternativeme.fear_greed"
+ },
+ {
+  "query": "苹果公司最新的10-K年报",
+  "expected": "secedgar.filings"
+ },
+ {
+  "query": "特斯拉高管减持公告",
+  "expected": "secedgar.filings"
+ },
+ {
+  "query": "英伟达历年净利润",
+  "expected": "secedgar.financial_concept"
+ },
+ {
+  "query": "哪些美股公司在公告里提到关税",
+  "expected": "secedgar.full_text_search"
+ },
+ {
+  "query": "十年期美债收益率",
+  "expected": "ustreasury.yield_curve"
+ },
+ {
+  "query": "美债利差倒挂了吗",
+  "expected": "ustreasury.yield_curve"
+ },
+ {
+  "query": "美国国债总额是多少",
+  "expected": "ustreasury.national_debt"
+ },
+ {
+  "query": "美国政府付的国债平均利率",
+  "expected": "ustreasury.average_interest_rates"
+ },
+ {
+  "query": "SOFR 利率走势",
+  "expected": "nyfed.reference_rates"
+ },
+ {
+  "query": "联邦基金利率目标区间",
+  "expected": "nyfed.reference_rates"
+ },
+ {
+  "query": "黄金期货投机净多持仓",
+  "expected": "cftc.positions"
+ },
+ {
+  "query": "印度和中国 GDP 增速对比",
+  "expected": "worldbank.indicator"
+ },
+ {
+  "query": "日本的失业率和通胀",
+  "expected": "worldbank.indicator"
+ },
+ {
+  "query": "美元兑人民币汇率走势",
+  "expected": "frankfurter.rates"
+ },
+ {
+  "query": "100欧元换多少日元",
+  "expected": "frankfurter.rates"
+ }
+]

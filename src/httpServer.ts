@@ -3,145 +3,19 @@ import express, { Request, Response } from "express";
 import cors from "cors";
 import { randomUUID } from "node:crypto";
 import { hostHeaderValidation } from "@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js";
-import { parseSourcePriority, runWithRequestContext } from "./config.js";
+import { runWithRequestContext } from "./config.js";
 import { getAvailableToolList, dispatchTool } from "./dispatch.js";
-import { SERVER_VERSION } from "./version.js";
-
+import {
+  corsAllowedHeaders,
+  describeCredentials,
+  redactHeaders,
+  redactUrl,
+  requestContextFrom,
+} from "./httpCredentials.js";
+import { negotiateInitialize } from "./mcpServer.js";
 
 interface Session { id: string; createdAt: Date; lastActivity: Date }
 const sessions = new Map<string, Session>();
-
-const SENSITIVE_HEADER_NAMES = new Set([
-  'authorization',
-  'x-api-key',
-  'x-tushare-token',
-  'x-qveris-api-key',
-  'x-twingly-api-key',
-  'x-wusla-signature',
-  'x-cg-api-key',
-  'x-cg-demo-api-key',
-  'x-cg-pro-api-key',
-  'x-smithery-config',
-  'x-config',
-  'x-session-config',
-]);
-
-function redactHeaders(headers: Request['headers']): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(headers).map(([name, value]) => [
-      name,
-      SENSITIVE_HEADER_NAMES.has(name.toLowerCase()) && value ? '[REDACTED]' : value,
-    ])
-  );
-}
-
-function redactUrl(rawUrl: string): string {
-  try {
-    const url = new URL(rawUrl, 'http://localhost');
-    for (const key of ['tushare_token', 'TUSHARE_TOKEN']) {
-      if (url.searchParams.has(key)) url.searchParams.set(key, '[REDACTED]');
-    }
-    return `${url.pathname}${url.search}`;
-  } catch {
-    return rawUrl.split('?')[0];
-  }
-}
-
-function parseConfigHeader(req: Request): Record<string, unknown> | undefined {
-  const raw = req.headers['x-smithery-config'] || req.headers['x-config'] || req.headers['x-session-config'];
-  if (typeof raw !== 'string' || !raw.trim()) return undefined;
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : undefined;
-  } catch {
-    console.log('[TOKEN] Failed to parse request config header');
-    return undefined;
-  }
-}
-
-function extractTokenFromHeaders(req: Request): string | undefined {
-  const h = req.headers;
-  
-  // 1. 尝试从标准请求头读取
-  const tokenHeader = (h['x-tushare-token'] || h['x-api-key']) as string | undefined;
-  if (tokenHeader && tokenHeader.trim()) {
-    console.log(`[TOKEN] Found in X-Tushare-Token/X-Api-Key header`);
-    return tokenHeader.trim();
-  }
-  
-  // 2. 尝试从 Authorization Bearer 读取
-  const auth = h['authorization'];
-  if (typeof auth === 'string' && auth.toLowerCase().startsWith('bearer ')) {
-    console.log(`[TOKEN] Found in Authorization Bearer header`);
-    return auth.slice(7).trim();
-  }
-  
-  // 3. 🔍 尝试从 Smithery 特殊头读取（可能的头名称）
-  const smitheryConfig = h['x-smithery-config'] || h['x-config'] || h['x-session-config'];
-  if (smitheryConfig) {
-    const config = parseConfigHeader(req);
-    if (typeof config?.TUSHARE_TOKEN === 'string' && config.TUSHARE_TOKEN.trim()) {
-      console.log(`[TOKEN] Extracted Tushare token from request config`);
-      return config.TUSHARE_TOKEN.trim();
-    }
-  }
-  
-  // 4. 🔍 尝试从查询参数读取
-  const query = req.query;
-  // A repeated parameter is parsed into an array, and a bracketed one into an object.
-  const queryToken = [query.tushare_token, query.TUSHARE_TOKEN]
-    .flat()
-    .find((value): value is string => typeof value === 'string' && value.trim() !== '');
-  if (queryToken) {
-    console.log(`[TOKEN] Found in query parameters`);
-    return queryToken.trim();
-  }
-  
-  console.log(`[TOKEN] Not found in request, falling back to environment variable`);
-  return undefined;
-}
-
-function extractQverisApiKeyFromHeaders(req: Request): string | undefined {
-  const header = req.headers['x-qveris-api-key'];
-  if (typeof header === 'string' && header.trim()) {
-    console.log('[TOKEN] Found Qveris key in X-Qveris-Api-Key header');
-    return header.trim();
-  }
-
-  const config = parseConfigHeader(req);
-  if (typeof config?.QVERIS_API_KEY === 'string' && config.QVERIS_API_KEY.trim()) {
-    console.log('[TOKEN] Extracted Qveris key from request config');
-    return config.QVERIS_API_KEY.trim();
-  }
-  return undefined;
-}
-
-function extractTwinglyApiKeyFromHeaders(req: Request): string | undefined {
-  const header = req.headers['x-twingly-api-key'];
-  if (typeof header === 'string' && header.trim()) {
-    console.log('[TOKEN] Found Twingly key in X-Twingly-Api-Key header');
-    return header.trim();
-  }
-
-  const config = parseConfigHeader(req);
-  if (typeof config?.TWINGLY_API_KEY === 'string' && config.TWINGLY_API_KEY.trim()) {
-    console.log('[TOKEN] Extracted Twingly key from request config');
-    return config.TWINGLY_API_KEY.trim();
-  }
-  return undefined;
-}
-
-function extractSourcePriorityFromHeaders(req: Request) {
-  const header = req.headers['x-finance-source-priority'];
-  const config = parseConfigHeader(req);
-  const configured = config?.FINANCE_SOURCE_PRIORITY ?? config?.SOURCE_PRIORITY;
-  const raw = typeof header === 'string'
-    ? header
-    : typeof configured === 'string'
-      ? configured
-      : undefined;
-  return raw ? parseSourcePriority(raw) : undefined;
-}
 
 const app = express();
 app.set('trust proxy', 'loopback');
@@ -192,11 +66,7 @@ app.use((req: Request, res: Response, next) => {
 app.use(cors({
   origin: '*',
   methods: ['GET','POST','DELETE','OPTIONS'],
-  allowedHeaders: [
-    'Content-Type','Accept','Authorization','Mcp-Session-Id','Last-Event-ID',
-    'X-Tenant-Id','X-Api-Key','X-Tushare-Token','X-Qveris-Api-Key','X-Twingly-Api-Key','X-Finance-Source-Priority',
-    'X-Smithery-Config','X-Config','X-Session-Config'  // Smithery 可能的配置头
-  ],
+  allowedHeaders: corsAllowedHeaders(),
   exposedHeaders: ['Content-Type','Mcp-Session-Id']
 }));
 app.use(express.json({ limit: '10mb' }));
@@ -261,20 +131,11 @@ async function handleMcpPost(req: Request, res: Response) {
     sessions.set(newId, { id: newId, createdAt: new Date(), lastActivity: new Date() });
     res.setHeader('Mcp-Session-Id', newId);
     console.log(`✅ [MCP-initialize] New session created: ${newId}`);
-    return res.json({ jsonrpc: '2.0', result: { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'FinanceMCP', version: SERVER_VERSION } }, id: body.id });
+    return res.json({ jsonrpc: '2.0', result: await negotiateInitialize(body.params), id: body.id });
   }
 
   if (method === 'tools/list') {
-    const token = extractTokenFromHeaders(req);
-    const qverisApiKey = extractQverisApiKeyFromHeaders(req);
-    const twinglyApiKey = extractTwinglyApiKeyFromHeaders(req);
-    const sourcePriority = extractSourcePriorityFromHeaders(req);
-    const availableTools = await runWithRequestContext({
-      tushareToken: token,
-      qverisApiKey,
-      twinglyApiKey,
-      sourcePriority,
-    }, async () => getAvailableToolList());
+    const availableTools = await runWithRequestContext(requestContextFrom(req), async () => getAvailableToolList());
     console.log(`📋 [MCP-tools/list] Returning ${availableTools.length} tools`);
     return res.json({ jsonrpc: '2.0', result: { tools: availableTools }, id: body.id });
   }
@@ -297,27 +158,12 @@ async function handleMcpPost(req: Request, res: Response) {
 
   if (method === 'tools/call') {
     const { name, arguments: args } = body.params || {};
-    const token = extractTokenFromHeaders(req);
-    const qverisApiKey = extractQverisApiKeyFromHeaders(req);
-    const twinglyApiKey = extractTwinglyApiKeyFromHeaders(req);
-    const sourcePriority = extractSourcePriorityFromHeaders(req);
+    const context = requestContextFrom(req);
     const startTime = Date.now();
-    console.log(
-      `🚀 [MCP-tools/call] Tool: ${name}`
-      + ` | Has Tushare Token: ${!!token}`
-      + ` | Has Qveris Key: ${!!qverisApiKey}`
-      + ` | Has Twingly Key: ${!!twinglyApiKey}`
-    );
+    console.log(`🚀 [MCP-tools/call] Tool: ${name} | ${describeCredentials(context)}`);
     
     try {
-      const result = await runWithRequestContext({
-        tushareToken: token,
-        qverisApiKey,
-        twinglyApiKey,
-        sourcePriority,
-      }, async () => {
-        return await dispatchTool(name, args || {});
-      });
+      const result = await runWithRequestContext(context, async () => dispatchTool(name, args || {}));
       const duration = Date.now() - startTime;
       console.log(`✅ [MCP-tools/call] Tool: ${name} completed in ${duration}ms`);
       return res.json({ jsonrpc: '2.0', result, id: body.id });

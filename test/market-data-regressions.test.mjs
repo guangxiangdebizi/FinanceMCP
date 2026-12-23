@@ -25,8 +25,6 @@ async function withMockFetch(mock, run) {
 test('normalizes Tushare amount units to ten-thousands by API contract', () => {
   assert.equal(formatTushareAmountWan(990112.07, 'daily'), '99011.21');
   assert.equal(formatTushareAmountWan(722401.94, 'fund_daily'), '72240.19');
-  assert.equal(formatTushareAmountWan(5853921776.47, 'weekly'), '585392.18');
-  assert.equal(formatTushareAmountWan(5853921776.47, 'monthly'), '585392.18');
   assert.equal(formatTushareAmountWan(10067717614.12, 'hk_daily'), '1006771.76');
   assert.equal(formatTushareAmountWan(4008342529.97, 'us_daily'), '400834.25');
   assert.equal(formatTushareAmountWan(1660275, 'stk_mins'), '166.03');

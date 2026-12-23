@@ -1,7 +1,7 @@
 {
   "name": "finance-mcp",
-  "version": "4.11.3",
-  "description": "Multi-source financial data MCP server with Tushare, optional Qveris routing, and Binance crypto data",
+  "version": "5.0.0",
+  "description": "Multi-source financial data MCP server: Tushare, Qveris, Gildata, Binance and keyless public data",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -16,7 +16,9 @@
     "build",
     "docs/cache-gateway.md",
     "docs/deploy-dockhold.md",
-    "docs/tool-availability.md"
+    "docs/tool-availability.md",
+    "docs/open-data-sources.md",
+    "docs/calculation-methods.md"
   ],
   "scripts": {
     "clean": "node -e \"require('fs').rmSync('build',{recursive:true,force:true})\"",
@@ -34,11 +36,11 @@
     "test:cache": "npm run build && node --test test/cache-gateway.test.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.30.0",
-    "@modelcontextprotocol/server": "2.0.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@modelcontextprotocol/server": "2.6.0",
     "cors": "^2.8.5",
     "dotenv": "^16.3.1",
-    "express": "^4.22.2"
+    "express": "^4.22.3"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",

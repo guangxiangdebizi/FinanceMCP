@@ -37,11 +37,11 @@ export function formatShareFloat(data: any[]): string {
 
     // 计算该日期的汇总信息
     const totalShares = items.reduce((sum: number, item: any) => sum + (parseFloat(item.float_share) || 0), 0);
-    const avgRatio = items.reduce((sum: number, item: any) => sum + (parseFloat(item.float_ratio) || 0), 0) / items.length;
+    const totalRatio = items.reduce((sum: number, item: any) => sum + (parseFloat(item.float_ratio) || 0), 0);
 
     output += `**汇总信息:**\n`;
     output += `- 解禁总股数: ${formatNumber(totalShares)} 股\n`;
-    output += `- 平均占比: ${avgRatio.toFixed(4)}%\n`;
+    output += `- 合计占总股本: ${totalRatio.toFixed(4)}%\n`;
     output += `- 解禁股东数: ${items.length} 个\n\n`;
 
     // 按解禁股份数量排序

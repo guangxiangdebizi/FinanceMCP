@@ -1,3 +1,5 @@
+import { findMetric } from '../statementMetrics.js';
+
 // 港股现金流量表数据格式化器
 
 export interface HkCashflowItem {
@@ -39,7 +41,7 @@ export function formatHkCashflowData(data: HkCashflowItem[], ts_code: string, da
     // 经营活动现金流
     if (categorizedData.operating.length > 0) {
       content += `### 💼 经营活动现金流\n\n`;
-      content += `| 现金流项目 | 金额(港币) | 备注 |\n`;
+      content += `| 现金流项目 | 金额(人民币) | 备注 |\n`;
       content += `|---------|-----------|------|\n`;
       
       for (const item of categorizedData.operating) {
@@ -52,7 +54,7 @@ export function formatHkCashflowData(data: HkCashflowItem[], ts_code: string, da
     // 投资活动现金流
     if (categorizedData.investing.length > 0) {
       content += `### 📈 投资活动现金流\n\n`;
-      content += `| 现金流项目 | 金额(港币) | 备注 |\n`;
+      content += `| 现金流项目 | 金额(人民币) | 备注 |\n`;
       content += `|---------|-----------|------|\n`;
       
       for (const item of categorizedData.investing) {
@@ -65,7 +67,7 @@ export function formatHkCashflowData(data: HkCashflowItem[], ts_code: string, da
     // 筹资活动现金流
     if (categorizedData.financing.length > 0) {
       content += `### 🏦 筹资活动现金流\n\n`;
-      content += `| 现金流项目 | 金额(港币) | 备注 |\n`;
+      content += `| 现金流项目 | 金额(人民币) | 备注 |\n`;
       content += `|---------|-----------|------|\n`;
       
       for (const item of categorizedData.financing) {
@@ -78,7 +80,7 @@ export function formatHkCashflowData(data: HkCashflowItem[], ts_code: string, da
     // 其他现金流项目
     if (categorizedData.others.length > 0) {
       content += `### 🔄 其他现金流项目\n\n`;
-      content += `| 现金流项目 | 金额(港币) | 备注 |\n`;
+      content += `| 现金流项目 | 金额(人民币) | 备注 |\n`;
       content += `|---------|-----------|------|\n`;
       
       for (const item of categorizedData.others) {
@@ -96,7 +98,7 @@ export function formatHkCashflowData(data: HkCashflowItem[], ts_code: string, da
   // 添加数据说明
   content += `\n## 📋 数据说明\n\n`;
   content += `- **数据来源**: Tushare港股财务数据\n`;
-  content += `- **货币单位**: 港币\n`;
+  content += `- **货币单位**: 人民币\n`;
   content += `- **更新时间**: ${new Date().toLocaleDateString('zh-CN')}\n`;
   content += `- **数据条数**: ${data.length} 条现金流项目数据\n`;
 
@@ -235,55 +237,43 @@ function generateCashflowKeyMetrics(items: HkCashflowItem[], period: string): st
   let analysis = `### 📈 ${formatPeriod(period)} 现金流关键指标\n\n`;
   
   // 经营活动现金流净额
-  const operatingCashFlow = findMetricByKeywords(metrics, [
-    '经营活动产生的现金流量净额', '经营活动现金流净额', '营运资金变动'
+  const operatingCashFlow = findMetric(metrics, [
+    '经营业务现金净额', '经营活动产生的现金流量净额'
   ]);
   if (operatingCashFlow) {
     analysis += `- **经营活动现金流净额**: ${formatCurrency(operatingCashFlow)}\n`;
   }
   
   // 投资活动现金流净额
-  const investingCashFlow = findMetricByKeywords(metrics, [
-    '投资活动产生的现金流量净额', '投资活动现金流净额'
+  const investingCashFlow = findMetric(metrics, [
+    '投资业务现金净额', '投资活动产生的现金流量净额'
   ]);
   if (investingCashFlow) {
     analysis += `- **投资活动现金流净额**: ${formatCurrency(investingCashFlow)}\n`;
   }
   
   // 筹资活动现金流净额
-  const financingCashFlow = findMetricByKeywords(metrics, [
-    '筹资活动产生的现金流量净额', '筹资活动现金流净额'
+  const financingCashFlow = findMetric(metrics, [
+    '融资业务现金净额', '筹资活动产生的现金流量净额'
   ]);
   if (financingCashFlow) {
     analysis += `- **筹资活动现金流净额**: ${formatCurrency(financingCashFlow)}\n`;
   }
   
   // 现金及现金等价物净增加额
-  const netCashChange = findMetricByKeywords(metrics, [
-    '现金及现金等价物净增加额', '现金净增加额', '现金变动净额'
+  const netCashChange = findMetric(metrics, [
+    '现金净额', '现金及现金等价物净增加额'
   ]);
   if (netCashChange) {
     analysis += `- **现金净增加额**: ${formatCurrency(netCashChange)}\n`;
   }
   
   // 自由现金流（经营现金流 - 资本支出）
-  const capex = findMetricByKeywords(metrics, ['资本支出', '购买物业、设备']);
+  const capex = findMetric(metrics, ['资本支出', '购建固定资产', '购建无形资产及其他资产']);
   if (operatingCashFlow && capex) {
-    const freeCashFlow = operatingCashFlow + capex; // capex通常为负数
+    const freeCashFlow = operatingCashFlow - Math.abs(capex); // 接口用正数表示流出
     analysis += `- **自由现金流**: ${formatCurrency(freeCashFlow)}\n`;
   }
   
   return analysis;
 }
-
-// 根据关键词查找指标值
-function findMetricByKeywords(metrics: { [key: string]: number | null }, keywords: string[]): number | null {
-  for (const [key, value] of Object.entries(metrics)) {
-    for (const keyword of keywords) {
-      if (key.includes(keyword)) {
-        return value;
-      }
-    }
-  }
-  return null;
-} 

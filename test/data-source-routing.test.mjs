@@ -48,9 +48,9 @@ test('keeps the MCP tool surface unchanged', () => {
 });
 
 test('normalizes source priority and appends default fallbacks', () => {
-  assert.deepEqual(DEFAULT_SOURCE_PRIORITY, ['tushare', 'twingly', 'qveris', 'binance']);
-  assert.deepEqual(parseSourcePriority('qveris > tushare'), ['qveris', 'tushare', 'twingly', 'binance']);
-  assert.deepEqual(parseSourcePriority('BINANCE,unknown,binance'), ['binance', 'tushare', 'twingly', 'qveris']);
+  assert.deepEqual(DEFAULT_SOURCE_PRIORITY, ['tushare', 'twingly', 'qveris', 'binance', 'gildata']);
+  assert.deepEqual(parseSourcePriority('qveris > tushare'), ['qveris', 'tushare', 'twingly', 'binance', 'gildata']);
+  assert.deepEqual(parseSourcePriority('BINANCE,unknown,binance'), ['binance', 'tushare', 'twingly', 'qveris', 'gildata']);
 });
 
 test('uses Tushare first by default when both credentials exist', async () => {

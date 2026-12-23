@@ -86,17 +86,19 @@ export function formatRepurchase(data: any[]): string {
   }
 
   // 添加整体统计
-  const allTotalVol = data.reduce((sum: number, item: any) => sum + (parseFloat(item.vol) || 0), 0);
-  const allTotalAmount = data.reduce((sum: number, item: any) => sum + (parseFloat(item.amount) || 0), 0);
+  // 预案和股东大会通过的是计划额度，不能和已执行的金额相加
+  const executed = data.filter(item => ['实施', '完成'].includes(item.proc));
+  const allTotalVol = executed.reduce((sum: number, item: any) => sum + (parseFloat(item.vol) || 0), 0);
+  const allTotalAmount = executed.reduce((sum: number, item: any) => sum + (parseFloat(item.amount) || 0), 0);
   const completedItems = data.filter(item => item.proc === '完成');
   const ongoingItems = data.filter(item => ['实施', '股东大会通过', '董事会通过'].includes(item.proc));
 
   output += `### 📈 整体统计\n\n`;
   if (allTotalVol > 0) {
-    output += `- **累计回购股数**: ${formatNumber(allTotalVol)} 股\n`;
+    output += `- **已执行回购股数**: ${formatNumber(allTotalVol)} 股\n`;
   }
   if (allTotalAmount > 0) {
-    output += `- **累计回购金额**: ${formatMoney(allTotalAmount)} 元\n`;
+    output += `- **已执行回购金额**: ${formatMoney(allTotalAmount)} 元\n`;
   }
   output += `- **回购计划总数**: ${data.length} 个\n`;
   output += `- **已完成计划**: ${completedItems.length} 个\n`;

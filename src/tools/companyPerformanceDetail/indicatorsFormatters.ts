@@ -23,7 +23,10 @@ export function formatIndicators(data: any[]): string {
   
   // 定义不需要显示的系统字段
   const excludeFields = ['ts_code', 'ann_date', 'update_flag'];
-  const nonPercentRatios = new Set(['current_ratio', 'quick_ratio', 'cash_ratio']);
+  const nonPercentRatios = new Set([
+    'current_ratio', 'quick_ratio', 'cash_ratio',
+    'gross_margin', // 毛利，是金额；毛利率是 grossprofit_margin
+  ]);
   
   // 获取所有可能的字段
   const allFields = Object.keys(data[0] || {});
