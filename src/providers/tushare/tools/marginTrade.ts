@@ -1,3 +1,4 @@
+import { convertUnit, parseNumber } from '../../../utils/units.js';
 import { TUSHARE_CONFIG } from '../config.js';
 
 export const marginTrade = {
@@ -269,52 +270,43 @@ function formatMarginSummary(data: any[], args: any): string {
     return output;
   }
 
-  const sortedData = data.sort((a, b) => b.trade_date.localeCompare(a.trade_date));
-  const latestData = sortedData[0];
+  // 接口按交易所分行返回，先按日期合并，日均和“最新”才是全市场口径
+  const FIELDS = ['rzye', 'rzmre', 'rzche', 'rqye', 'rqmcl', 'rqyl', 'rzrqye'] as const;
+  type Day = { date: string; exchanges: string[] } & Record<(typeof FIELDS)[number], number | undefined>;
+  const byDate = new Map<string, any[]>();
+  for (const item of data) byDate.set(item.trade_date, [...(byDate.get(item.trade_date) ?? []), item]);
+  const days = [...byDate].sort(([left], [right]) => right.localeCompare(left)).map(([date, rows]) => ({
+    date,
+    exchanges: rows.map(row => getExchangeName(row.exchange_id)),
+    ...Object.fromEntries(FIELDS.map(field => [field, sumOf(rows.map(row => row[field]))])),
+  }) as Day);
+  const latest = days[0];
 
-  // 最新数据概览
-  output += `## 📈 最新数据概览 (${latestData.trade_date})\n\n`;
+  output += `## 📈 最新数据概览 (${latest.date})\n\n`;
   output += `| 项目 | 金额/数量 | 说明 |\n`;
   output += `|------|----------|------|\n`;
-  output += `| 🏛️ 交易所 | ${getExchangeName(latestData.exchange_id)} | 汇总口径 |\n`;
-  output += `| 💼 融资余额 | ${formatNumber(latestData.rzye)}元 | 当日融资买入后的余额 |\n`;
-  output += `| 📊 融券余额 | ${formatNumber(latestData.rqye)}元 | 当日融券卖出后的余额 |\n`;
-  output += `| 📦 融券余量 | ${formatNumber(latestData.rqyl)}股 | 当日融券余量 |\n`;
-  output += `| 💰 融资融券余额 | ${formatNumber(latestData.rzrqye)}元 | 融资余额 + 融券余额 |\n\n`;
+  output += `| 🏛️ 交易所 | ${latest.exchanges.join('、')} | 各交易所合计 |\n`;
+  output += `| 💼 融资余额 | ${withUnit(latest.rzye, '元')} | 当日融资买入后的余额 |\n`;
+  output += `| 📊 融券余额 | ${withUnit(latest.rqye, '元')} | 当日融券卖出后的余额 |\n`;
+  output += `| 📦 融券余量 | ${withUnit(latest.rqyl, '股')} | 当日融券余量 |\n`;
+  output += `| 💰 融资融券余额 | ${withUnit(latest.rzrqye, '元')} | 融资余额 + 融券余额 |\n\n`;
 
-  // 期间统计
-  let totalRzmre = 0, totalRzche = 0, totalRqmcl = 0;
-  sortedData.forEach(item => {
-    totalRzmre += parseFloat(item.rzmre || 0);
-    totalRzche += parseFloat(item.rzche || 0);
-    totalRqmcl += parseFloat(item.rqmcl || 0);
-  });
-
-  output += `## 📊 期间统计汇总\n\n`;
+  output += `## 📊 期间统计汇总（${days.length} 个交易日）\n\n`;
   output += `| 项目 | 累计金额/数量 | 日均金额/数量 |\n`;
   output += `|------|-------------|-------------|\n`;
-  output += `| 💵 融资买入额 | ${formatNumber(totalRzmre)}元 | ${formatNumber(totalRzmre / data.length)}元 |\n`;
-  output += `| 💸 融资偿还额 | ${formatNumber(totalRzche)}元 | ${formatNumber(totalRzche / data.length)}元 |\n`;
-  output += `| 📈 融券卖出量 | ${formatNumber(totalRqmcl)} | ${formatNumber(totalRqmcl / data.length)} |\n`;
-  output += `\n`;
+  for (const [label, field, unit] of [['💵 融资买入额', 'rzmre', '元'], ['💸 融资偿还额', 'rzche', '元'], ['📈 融券卖出量', 'rqmcl', '股']] as const) {
+    const values = days.map(day => day[field]).filter(value => value !== undefined);
+    const total = sumOf(values);
+    output += `| ${label} | ${withUnit(total, unit)} | ${withUnit(total === undefined ? undefined : total / values.length, unit)} |\n`;
+  }
 
-  // 详细记录表格
-  const displayData = sortedData.slice(0, 10);
-  output += `## 📋 详细交易记录 (最近${displayData.length}个交易日)\n\n`;
+  const shown = days.slice(0, 10);
+  output += `\n## 📋 详细交易记录 (最近${shown.length}个交易日)\n\n`;
   output += `| 交易日期 | 交易所 | 融资余额(万元) | 融资买入(万元) | 融资偿还(万元) | 融券余额(万元) | 融券卖出量(股) | 融券余量(股) | 两融余额(万元) |\n`;
   output += `|---------|--------|--------------|--------------|--------------|--------------|---------------|-------------|--------------|\n`;
-
-  displayData.forEach(item => {
-    const rzye = (parseFloat(item.rzye || 0) / 10000).toFixed(2);
-    const rzmre = (parseFloat(item.rzmre || 0) / 10000).toFixed(2);
-    const rzche = (parseFloat(item.rzche || 0) / 10000).toFixed(2);
-    const rqye = (parseFloat(item.rqye || 0) / 10000).toFixed(2);
-    const rqmcl = formatNumber(item.rqmcl || 0);
-    const rqyl = formatNumber(item.rqyl || 0);
-    const rzrqye = (parseFloat(item.rzrqye || 0) / 10000).toFixed(2);
-    
-    output += `| ${item.trade_date} | ${getExchangeName(item.exchange_id)} | ${rzye} | ${rzmre} | ${rzche} | ${rqye} | ${rqmcl} | ${rqyl} | ${rzrqye} |\n`;
-  });
+  for (const day of shown) {
+    output += `| ${day.date} | ${day.exchanges.join('、')} | ${toWan(day.rzye)} | ${toWan(day.rzmre)} | ${toWan(day.rzche)} | ${toWan(day.rqye)} | ${formatNumber(day.rqmcl)} | ${formatNumber(day.rqyl)} | ${toWan(day.rzrqye)} |\n`;
+  }
 
   return output;
 }
@@ -339,11 +331,11 @@ function formatMarginDetail(data: any[], args: any): string {
   output += `|---------|--------------|--------------|--------------|----------|----------------|\n`;
 
   displayData.forEach(item => {
-    const rzye = (parseFloat(item.rzye || 0) / 10000).toFixed(2);
-    const rzmre = (parseFloat(item.rzmre || 0) / 10000).toFixed(2);
-    const rqye = (parseFloat(item.rqye || 0) / 10000).toFixed(2);
-    const rqmcl = formatNumber(item.rqmcl || 0);
-    const rzrqye = (parseFloat(item.rzrqye || 0) / 10000).toFixed(2);
+    const rzye = toWan(item.rzye);
+    const rzmre = toWan(item.rzmre);
+    const rqye = toWan(item.rqye);
+    const rqmcl = formatNumber(item.rqmcl);
+    const rzrqye = toWan(item.rzrqye);
     
     output += `| ${item.trade_date} | ${rzye} | ${rzmre} | ${rqye} | ${rqmcl} | ${rzrqye} |\n`;
   });
@@ -377,22 +369,18 @@ function formatSlbLenMm(data: any[], args: any): string {
 
   const sortedData = data.sort((a, b) => b.trade_date.localeCompare(a.trade_date));
 
-  // 汇总统计
-  let totalOpeInv = 0, totalLentQnt = 0, totalClsInv = 0, totalEndBal = 0;
-  sortedData.forEach(item => {
-    totalOpeInv += parseFloat(item.ope_inv || 0);
-    totalLentQnt += parseFloat(item.lent_qnt || 0);
-    totalClsInv += parseFloat(item.cls_inv || 0);
-    totalEndBal += parseFloat(item.end_bal || 0);
-  });
+  // 余量和余额是时点数，只能取首末两天；融出数量是流量，可以累加
+  const lastDate = sortedData[0].trade_date;
+  const firstDate = sortedData[sortedData.length - 1].trade_date;
+  const on = (date: string, field: string) => sumOf(sortedData.filter(item => item.trade_date === date).map(item => item[field]));
 
   output += `## 📊 汇总统计\n\n`;
   output += `| 项目 | 数量/金额 |\n`;
   output += `|------|----------|\n`;
-  output += `| 📦 总期初余量 | ${formatNumber(totalOpeInv)}万股 |\n`;
-  output += `| 🔄 总融出数量 | ${formatNumber(totalLentQnt)}万股 |\n`;
-  output += `| 📦 总期末余量 | ${formatNumber(totalClsInv)}万股 |\n`;
-  output += `| 💰 总期末余额 | ${formatNumber(totalEndBal)}万元 |\n\n`;
+  output += `| 📦 期初余量（${firstDate}） | ${withUnit(on(firstDate, 'ope_inv'), '万股')} |\n`;
+  output += `| 🔄 期间融出数量 | ${withUnit(sumOf(sortedData.map(item => item.lent_qnt)), '万股')} |\n`;
+  output += `| 📦 期末余量（${lastDate}） | ${withUnit(on(lastDate, 'cls_inv'), '万股')} |\n`;
+  output += `| 💰 期末余额（${lastDate}） | ${withUnit(on(lastDate, 'end_bal'), '万元')} |\n\n`;
 
   // 详细记录表格
   const displayData = sortedData.slice(0, 15);
@@ -401,10 +389,10 @@ function formatSlbLenMm(data: any[], args: any): string {
   output += `|---------|----------|----------|--------------|--------------|--------------|----------------|\n`;
 
   displayData.forEach(item => {
-    const opeInv = parseFloat(item.ope_inv || 0).toFixed(2);
+    const opeInv = parseNumber(item.ope_inv)?.toFixed(2) ?? 'N/A';
     const lentQnt = item.lent_qnt ? parseFloat(item.lent_qnt).toFixed(2) : '-';
-    const clsInv = parseFloat(item.cls_inv || 0).toFixed(2);
-    const endBal = parseFloat(item.end_bal || 0).toFixed(2);
+    const clsInv = parseNumber(item.cls_inv)?.toFixed(2) ?? 'N/A';
+    const endBal = parseNumber(item.end_bal)?.toFixed(2) ?? 'N/A';
     
     output += `| ${item.trade_date} | ${item.ts_code} | ${item.name} | ${opeInv} | ${lentQnt} | ${clsInv} | ${endBal} |\n`;
   });
@@ -436,21 +424,29 @@ function getExchangeName(exchange: string): string {
   return exchangeMap[exchange] || exchange;
 }
 
-function formatNumber(num: any): string {
-  if (num === null || num === undefined || num === '') {
-    return '0';
-  }
-  
-  const numValue = parseFloat(num);
-  if (isNaN(numValue)) {
-    return '0';
-  }
-  
-  if (numValue >= 100000000) {
-    return (numValue / 100000000).toFixed(2) + '亿';
-  } else if (numValue >= 10000) {
-    return (numValue / 10000).toFixed(2) + '万';
-  } else {
-    return numValue.toLocaleString();
-  }
+/** 任何一项缺失都不当作 0；全部缺失时结果也缺失。 */
+function sumOf(values: readonly unknown[]): number | undefined {
+  const numbers = values.map(parseNumber).filter(value => value !== undefined);
+  return numbers.length ? numbers.reduce((sum, value) => sum + value, 0) : undefined;
+}
+
+function toWan(value: unknown): string {
+  const yuan = parseNumber(value);
+  return yuan === undefined ? 'N/A' : convertUnit(yuan, '元', '万元').toFixed(2);
+}
+
+/** 大数换成万或亿；原单位已经带“万”时先还原，避免出现“3.2万万股”。 */
+function withUnit(value: unknown, unit: '元' | '股' | '万元' | '万股'): string {
+  const number = parseNumber(value);
+  if (number === undefined) return 'N/A';
+  const base = unit.endsWith('元') ? '元' : '股';
+  return `${formatNumber(convertUnit(number, unit, base))}${base}`;
+}
+
+function formatNumber(value: unknown): string {
+  const number = parseNumber(value);
+  if (number === undefined) return 'N/A';
+  if (Math.abs(number) >= 1e8) return `${Number((number / 1e8).toFixed(2))}亿`;
+  if (Math.abs(number) >= 1e4) return `${Number((number / 1e4).toFixed(2))}万`;
+  return number.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
 }

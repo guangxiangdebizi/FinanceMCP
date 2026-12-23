@@ -1,3 +1,4 @@
+import { convertUnit, parseNumber, type Unit } from '../../../utils/units.js';
 import { TUSHARE_CONFIG } from '../config.js';
 import { callTushare } from '../client.js';
 
@@ -179,18 +180,22 @@ async function fetchStockMoneyFlow(
   //   buy_md_amount        = 中单净额   = buy_md_amount  - sell_md_amount
   //   buy_sm_amount        = 小单净额   = buy_sm_amount  - sell_sm_amount
   // moneyflow 接口不返回 close / pct_change / *_rate 占比字段，置空由格式化层显示 N/A。
-  const WAN = 10000; // DC 接口单位为元，moneyflow 单位为万元，这里统一成"元"
-  const toNum = (v: any) => {
-    const n = parseFloat(v);
-    return isNaN(n) ? 0 : n;
+  // moneyflow_mkt_dc / moneyflow_ind_dc 单位为元，moneyflow 为万元，这里统一成元。缺值保持缺失，不当作 0
+  const yuan = (value: unknown) => {
+    const amount = parseNumber(value);
+    return amount === undefined ? undefined : convertUnit(amount, '万元', '元');
+  };
+  const minus = (buy: unknown, sell: unknown) => {
+    const [bought, sold] = [yuan(buy), yuan(sell)];
+    return bought === undefined || sold === undefined ? undefined : bought - sold;
   };
   const mapped = result.data.map((row: any) => {
-    const elgNet = (toNum(row.buy_elg_amount) - toNum(row.sell_elg_amount)) * WAN;
-    const lgNet  = (toNum(row.buy_lg_amount)  - toNum(row.sell_lg_amount))  * WAN;
-    const mdNet  = (toNum(row.buy_md_amount)  - toNum(row.sell_md_amount))  * WAN;
-    const smNet  = (toNum(row.buy_sm_amount)  - toNum(row.sell_sm_amount))  * WAN;
-    const netAmt = elgNet + lgNet;
-    const totalNetAmt = toNum(row.net_mf_amount) * WAN;
+    const elgNet = minus(row.buy_elg_amount, row.sell_elg_amount);
+    const lgNet = minus(row.buy_lg_amount, row.sell_lg_amount);
+    const mdNet = minus(row.buy_md_amount, row.sell_md_amount);
+    const smNet = minus(row.buy_sm_amount, row.sell_sm_amount);
+    const netAmt = elgNet === undefined || lgNet === undefined ? undefined : elgNet + lgNet;
+    const totalNetAmt = yuan(row.net_mf_amount);
     return {
       ts_code: row.ts_code,
       trade_date: row.trade_date,
@@ -310,11 +315,11 @@ function formatNorthboundData(data: Record<string, any>[], apiUsed: string, tsCo
     });
   } else {
     out += `**查询方式**: 沪深港通十大成交股 (hsgt_top10)  日期: ${sorted[0]?.trade_date || ''}\n\n`;
-    out += `| 排名 | 代码 | 名称 | 收盘价 | 涨跌% | 市场 | 成交额(万) | 净买入(万) | 买入(万) | 卖出(万) |\n`;
+    out += `| 排名 | 代码 | 名称 | 收盘价 | 涨跌 | 市场 | 成交额(万元) | 净买入(万元) | 买入(万元) | 卖出(万元) |\n`;
     out += `|------|------|------|--------|------|------|-----------|-----------|---------|--------|\n`;
     sorted.forEach(r => {
       const n = (v: any) => v != null ? String(v) : 'N/A';
-      out += `| ${n(r.rank)} | ${n(r.ts_code)} | ${n(r.name)} | ${n(r.close)} | ${n(r.change)} | ${n(r.market_type)} | ${n(r.amount)} | ${n(r.net_amount)} | ${n(r.buy)} | ${n(r.sell)} |\n`;
+      out += `| ${n(r.rank)} | ${n(r.ts_code)} | ${n(r.name)} | ${n(r.close)} | ${n(r.change)} | ${n(r.market_type)} | ${inUnit(r.amount, '元', '万元')} | ${inUnit(r.net_amount, '元', '万元')} | ${inUnit(r.buy, '元', '万元')} | ${inUnit(r.sell, '元', '万元')} |\n`;
     });
   }
   out += `\n---\n*数据来源: Tushare ${apiUsed}*`;
@@ -390,7 +395,7 @@ function formatHsgtMoneyFlow(data: Record<string, any>[]): string {
   out += `| 日期 | 港股通沪(亿) | 港股通深(亿) | 沪股通(亿) | 深股通(亿) | 北向资金(亿) | 南向资金(亿) |\n`;
   out += `|------|-------------|-------------|-----------|-----------|-------------|-------------|\n`;
   sorted.forEach(r => {
-    out += `| ${r.trade_date || 'N/A'} | ${formatMoneyWan(r.ggt_ss)} | ${formatMoneyWan(r.ggt_sz)} | ${formatMoneyWan(r.hgt)} | ${formatMoneyWan(r.sgt)} | ${formatMoneyWan(r.north_money)} | ${formatMoneyWan(r.south_money)} |\n`;
+    out += `| ${[r.trade_date || 'N/A', ...[r.ggt_ss, r.ggt_sz, r.hgt, r.sgt, r.north_money, r.south_money].map(value => inUnit(value, '百万元', '亿元'))].join(' | ')} |\n`;
   });
   out += `\n---\n*数据来源: Tushare moneyflow_hsgt*`;
   return out;
@@ -413,7 +418,7 @@ function formatThsConceptMoneyFlow(data: Record<string, any>[], tsCode?: string)
   const sorted = [...data].sort((a, b) => (b.trade_date || '').localeCompare(a.trade_date || ''));
   const title = tsCode ? `同花顺概念资金流 — ${tsCode}` : '同花顺概念资金流';
   let out = `# ${title}\n\n`;
-  out += `| 日期 | 概念代码 | 概念 | 领涨股 | 收盘价 | 涨跌幅% | 公司数 | 上涨家数% | 净买入(万) | 净卖出(万) | 净额(万) |\n`;
+  out += `| 日期 | 概念代码 | 概念 | 领涨股 | 领涨股最新价 | 板块涨跌幅% | 公司数 | 领涨股涨跌幅% | 流入资金(亿元) | 流出资金(亿元) | 净额(亿元) |\n`;
   out += `|------|----------|------|--------|--------|---------|--------|----------|------------|------------|----------|\n`;
   sorted.forEach(r => {
     out += `| ${r.trade_date || 'N/A'} | ${r.ts_code || 'N/A'} | ${r.name || 'N/A'} | ${r.lead_stock || 'N/A'} | ${formatNumber(r.close_price)} | ${formatPercent(r.pct_change)} | ${r.company_num || 'N/A'} | ${formatPercent(r.pct_change_stock)} | ${formatNumber(r.net_buy_amount)} | ${formatNumber(r.net_sell_amount)} | ${formatNumber(r.net_amount)} |\n`;
@@ -496,7 +501,7 @@ function formatMoneyFlowData(data: any[], fields: string[], queryType: string, t
   if (queryType === 'market') {
     target = '大盘';
   } else if (queryType === 'sector') {
-    target = sortedData[0]?.name ? `板块【${sortedData[0].name}】` : `板块 ${tsCode || ''}`;
+    target = tsCode ? `板块【${sortedData[0]?.name || tsCode}】` : '各板块';
   } else {
     target = `个股 ${tsCode}`;
   }
@@ -504,7 +509,8 @@ function formatMoneyFlowData(data: any[], fields: string[], queryType: string, t
   let output = `# 💰 ${target}资金流向数据\n\n`;
   
   // 板块查询显示特殊信息
-  if (queryType === 'sector' && sortedData[0]) {
+  const singleSector = new Set(sortedData.map(item => item.ts_code)).size === 1;
+  if (queryType === 'sector' && singleSector) {
     output += `## 📋 板块基本信息\n\n`;
     output += `- 板块代码: ${sortedData[0].ts_code || 'N/A'}\n`;
     output += `- 板块名称: ${sortedData[0].name || 'N/A'}\n`;
@@ -515,20 +521,18 @@ function formatMoneyFlowData(data: any[], fields: string[], queryType: string, t
     output += `\n`;
   }
   
-  // 数据统计摘要
-  const totalDays = sortedData.length;
-  const netInflowDays = sortedData.filter(item => (parseFloat(item.net_amount) || 0) > 0).length;
-  const netOutflowDays = totalDays - netInflowDays;
-  
-  // 计算累计净流入金额
-  const totalNetAmount = sortedData.reduce((sum, item) => sum + (parseFloat(item.net_amount) || 0), 0);
-  
-  output += `## 📊 统计摘要\n\n`;
-  output += `- 查询时间范围: ${sortedData[sortedData.length - 1]?.trade_date} 至 ${sortedData[0]?.trade_date}\n`;
-  output += `- 交易天数: ${totalDays} 天\n`;
-  output += `- 净流入天数: ${netInflowDays} 天 (${((netInflowDays/totalDays)*100).toFixed(1)}%)\n`;
-  output += `- 净流出天数: ${netOutflowDays} 天 (${((netOutflowDays/totalDays)*100).toFixed(1)}%)\n`;
-  output += `- 累计净流入: ${formatMoney(totalNetAmount)}\n\n`;
+  // 数据统计摘要：只对单一标的有意义，不同板块互相重叠，不能相加
+  const amounts = sortedData.map(item => parseNumber(item.net_amount)).filter(value => value !== undefined);
+  const dates = new Set(sortedData.map(item => item.trade_date));
+  if (dates.size === sortedData.length && amounts.length > 0) {
+    const share = (count: number) => `${count} 天 (${((count / amounts.length) * 100).toFixed(1)}%)`;
+    output += `## 📊 统计摘要\n\n`;
+    output += `- 查询时间范围: ${sortedData[sortedData.length - 1]?.trade_date} 至 ${sortedData[0]?.trade_date}\n`;
+    output += `- 交易天数: ${dates.size} 天${amounts.length < dates.size ? `，其中 ${dates.size - amounts.length} 天没有主力净流入数据` : ''}\n`;
+    output += `- 净流入天数: ${share(amounts.filter(amount => amount > 0).length)}\n`;
+    output += `- 净流出天数: ${share(amounts.filter(amount => amount < 0).length)}\n`;
+    output += `- 累计净流入: ${formatMoney(amounts.reduce((sum, amount) => sum + amount, 0))}\n\n`;
+  }
 
   // 构建数据表格
   if (queryType === 'market') {
@@ -540,19 +544,17 @@ function formatMoneyFlowData(data: any[], fields: string[], queryType: string, t
   }
   
   // 最近5个交易日资金流向趋势
-  const recentData = sortedData.slice(0, Math.min(5, sortedData.length));
-  output += `\n## 📈 最近资金流向趋势\n\n`;
-  
-  recentData.forEach(item => {
-    const netAmount = parseFloat(item.net_amount) || 0;
-    const rateRaw = item.net_amount_rate;
-    const hasRate = rateRaw !== '' && rateRaw !== null && rateRaw !== undefined && !isNaN(parseFloat(rateRaw));
-    const trend = netAmount > 0 ? '🟢' : '🔴';
-    const direction = netAmount > 0 ? '净流入' : '净流出';
-    const rateSuffix = hasRate ? ` (${Math.abs(parseFloat(rateRaw)).toFixed(2)}%)` : '';
-    output += `${item.trade_date} ${trend} 主力${direction} ${formatMoney(Math.abs(netAmount))}${rateSuffix}\n`;
-  });
-  
+  if (dates.size === sortedData.length) {
+    output += `\n## 📈 最近资金流向趋势\n\n`;
+    for (const item of sortedData.slice(0, 5)) {
+      const amount = parseNumber(item.net_amount);
+      const rate = parseNumber(item.net_amount_rate);
+      output += amount === undefined
+        ? `${item.trade_date} 主力净流入 N/A\n`
+        : `${item.trade_date} ${flowIcon(amount)} 主力${amount >= 0 ? '净流入' : '净流出'} ${formatMoney(Math.abs(amount))}${rate === undefined ? '' : ` (${Math.abs(rate).toFixed(2)}%)`}\n`;
+    }
+  }
+
   const sourceLabel =
     queryType === 'market' ? 'Tushare · 东方财富 (moneyflow_mkt_dc)'
     : queryType === 'sector' ? 'Tushare · 东方财富 (moneyflow_ind_dc)'
@@ -570,22 +572,16 @@ function formatMarketFlowTable(data: any[]): string {
   output += `|---------|---------|---------|---------|---------|------------|--------|------------|----------|\n`;
   
   data.forEach(item => {
-    const netAmount = parseFloat(item.net_amount) || 0;
-    const netAmountRate = parseFloat(item.net_amount_rate) || 0;
-    const elgAmount = parseFloat(item.buy_elg_amount) || 0;
-    const lgAmount = parseFloat(item.buy_lg_amount) || 0;
-    
-    const netFlowIcon = netAmount > 0 ? '🟢' : '🔴';
     
     output += `| ${item.trade_date} `;
     output += `| ${formatNumber(item.close_sh)} `;
     output += `| ${formatPercent(item.pct_change_sh)} `;
     output += `| ${formatNumber(item.close_sz)} `;
     output += `| ${formatPercent(item.pct_change_sz)} `;
-    output += `| ${netFlowIcon} ${formatMoney(netAmount)} `;
-    output += `| ${formatPercent(netAmountRate)} `;
-    output += `| ${formatMoney(elgAmount)} `;
-    output += `| ${formatMoney(lgAmount)} |\n`;
+    output += `| ${flowIcon(item.net_amount)} ${formatMoney(item.net_amount)} `;
+    output += `| ${formatPercent(item.net_amount_rate)} `;
+    output += `| ${formatMoney(item.buy_elg_amount)} `;
+    output += `| ${formatMoney(item.buy_lg_amount)} |\n`;
   });
   
   return output;
@@ -599,26 +595,17 @@ function formatStockFlowTable(data: any[]): string {
   output += `|---------|--------|------|------------|------------------|--------|------------|------------|------------|------------|\n`;
   
   data.forEach(item => {
-    const netAmount = parseFloat(item.net_amount) || 0;
-    const totalNetAmount = parseFloat(item.total_net_amount) || 0;
-    const netAmountRate = parseFloat(item.net_amount_rate) || 0;
-    const elgAmount = parseFloat(item.buy_elg_amount) || 0;
-    const lgAmount = parseFloat(item.buy_lg_amount) || 0;
-    const mdAmount = parseFloat(item.buy_md_amount) || 0;
-    const smAmount = parseFloat(item.buy_sm_amount) || 0;
-    
-    const netFlowIcon = netAmount > 0 ? '🟢' : '🔴';
     
     output += `| ${item.trade_date} `;
     output += `| ${formatNumber(item.close)} `;
     output += `| ${formatPercent(item.pct_change)} `;
-    output += `| ${netFlowIcon} ${formatMoney(netAmount)} `;
-    output += `| ${formatMoney(totalNetAmount)} `;
-    output += `| ${formatPercent(netAmountRate)} `;
-    output += `| ${formatMoney(elgAmount)} `;
-    output += `| ${formatMoney(lgAmount)} `;
-    output += `| ${formatMoney(mdAmount)} `;
-    output += `| ${formatMoney(smAmount)} |\n`;
+    output += `| ${flowIcon(item.net_amount)} ${formatMoney(item.net_amount)} `;
+    output += `| ${formatMoney(item.total_net_amount)} `;
+    output += `| ${formatPercent(item.net_amount_rate)} `;
+    output += `| ${formatMoney(item.buy_elg_amount)} `;
+    output += `| ${formatMoney(item.buy_lg_amount)} `;
+    output += `| ${formatMoney(item.buy_md_amount)} `;
+    output += `| ${formatMoney(item.buy_sm_amount)} |\n`;
   });
   
   return output;
@@ -632,45 +619,37 @@ function formatSectorFlowTable(data: any[]): string {
   output += `|---------|----------|---------|------------|--------|------------|------------|------------|------------|------|\n`;
   
   data.forEach(item => {
-    const netAmount = parseFloat(item.net_amount) || 0;
-    const netAmountRate = parseFloat(item.net_amount_rate) || 0;
-    const elgAmount = parseFloat(item.buy_elg_amount) || 0;
-    const lgAmount = parseFloat(item.buy_lg_amount) || 0;
-    const mdAmount = parseFloat(item.buy_md_amount) || 0;
-    const smAmount = parseFloat(item.buy_sm_amount) || 0;
-    
-    const netFlowIcon = netAmount > 0 ? '🟢' : '🔴';
     
     output += `| ${item.trade_date} `;
     output += `| ${formatPercent(item.pct_change)} `;
     output += `| ${formatNumber(item.close)} `;
-    output += `| ${netFlowIcon} ${formatMoney(netAmount)} `;
-    output += `| ${formatPercent(netAmountRate)} `;
-    output += `| ${formatMoney(elgAmount)} `;
-    output += `| ${formatMoney(lgAmount)} `;
-    output += `| ${formatMoney(mdAmount)} `;
-    output += `| ${formatMoney(smAmount)} `;
+    output += `| ${flowIcon(item.net_amount)} ${formatMoney(item.net_amount)} `;
+    output += `| ${formatPercent(item.net_amount_rate)} `;
+    output += `| ${formatMoney(item.buy_elg_amount)} `;
+    output += `| ${formatMoney(item.buy_lg_amount)} `;
+    output += `| ${formatMoney(item.buy_md_amount)} `;
+    output += `| ${formatMoney(item.buy_sm_amount)} `;
     output += `| ${item.rank || 'N/A'} |\n`;
   });
   
   return output;
 }
 
-// 格式化金额（万元）
-function formatMoney(amount: number): string {
-  if (amount === 0) return '0.00万';
-  const amountInWan = amount / 10000;
-  if (Math.abs(amountInWan) >= 100000) {
-    return (amountInWan / 10000).toFixed(2) + '亿';
-  }
-  return amountInWan.toFixed(2) + '万';
+/** 输入为元。表头写明万元时，超过十亿的数值改用亿并带单位。 */
+function formatMoney(value: unknown): string {
+  const yuan = parseNumber(value);
+  if (yuan === undefined) return 'N/A';
+  return Math.abs(yuan) >= 1e9 ? `${convertUnit(yuan, '元', '亿元').toFixed(2)}亿` : `${convertUnit(yuan, '元', '万元').toFixed(2)}万`;
 }
 
-function formatMoneyWan(num: any): string {
-  if (num === null || num === undefined || num === '' || isNaN(parseFloat(num))) {
-    return 'N/A';
-  }
-  return parseFloat(num).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+function flowIcon(value: unknown): string {
+  const amount = parseNumber(value);
+  return amount === undefined ? '' : amount >= 0 ? '🟢' : '🔴';
+}
+
+function inUnit(value: unknown, from: Unit, to: Unit): string {
+  const number = parseNumber(value);
+  return number === undefined ? 'N/A' : convertUnit(number, from, to).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
 }
 
 // 格式化数字

@@ -32,7 +32,7 @@ export function formatHkIncomeData(data: HkIncomeItem[], ts_code: string, dataTy
   // 按报告期展示数据
   for (const [period, items] of Object.entries(groupedByPeriod)) {
     content += `## 📊 ${formatPeriod(period)} 利润表\n\n`;
-    content += `| 财务科目 | 金额(港币) | 备注 |\n`;
+    content += `| 财务科目 | 金额(人民币) | 备注 |\n`;
     content += `|---------|-----------|------|\n`;
     
     // 按重要性排序财务科目
@@ -59,7 +59,7 @@ export function formatHkIncomeData(data: HkIncomeItem[], ts_code: string, dataTy
   // 添加数据说明
   content += `\n## 📋 数据说明\n\n`;
   content += `- **数据来源**: Tushare港股财务数据\n`;
-  content += `- **货币单位**: 港币\n`;
+  content += `- **货币单位**: 人民币\n`;
   content += `- **更新时间**: ${new Date().toLocaleDateString('zh-CN')}\n`;
   content += `- **数据条数**: ${data.length} 条财务科目数据\n`;
 
@@ -224,7 +224,7 @@ function generateKeyMetricsAnalysis(items: HkIncomeItem[], period: string): stri
   
   // 每股指标
   if (metrics['每股基本盈利']) {
-    analysis += `- **每股基本盈利**: ${metrics['每股基本盈利']!.toFixed(4)} 港币\n`;
+    analysis += `- **每股基本盈利**: ${metrics['每股基本盈利']!.toFixed(4)} 人民币\n`;
   }
   
   return analysis;

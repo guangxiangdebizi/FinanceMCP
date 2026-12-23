@@ -1,5 +1,26 @@
+import { parseNumber } from '../../../utils/units.js';
 import { TUSHARE_CONFIG } from '../config.js';
 import { resolveStockCodes, extractStockCodes } from '../stockCodeResolver.js';
+
+type Listing = { code: string; reason: string; buy: number; sell: number };
+
+/** Tushare lists the top five buyers and the top five sellers separately, so one seat can appear twice. */
+export function totalsByListing(rows: readonly Record<string, unknown>[]): Listing[] {
+  const seen = new Set<string>();
+  const listings = new Map<string, Listing>();
+  for (const row of rows) {
+    const [code, reason] = [String(row.ts_code ?? 'N/A'), String(row.reason ?? 'N/A')];
+    const seat = JSON.stringify([code, reason, row.exalter, row.buy, row.sell]);
+    if (seen.has(seat)) continue;
+    seen.add(seat);
+    const key = JSON.stringify([code, reason]);
+    const listing = listings.get(key) ?? { code, reason, buy: 0, sell: 0 };
+    listing.buy += parseNumber(row.buy) ?? 0;
+    listing.sell += parseNumber(row.sell) ?? 0;
+    listings.set(key, listing);
+  }
+  return [...listings.values()];
+}
 
 export const dragonTigerInst = {
   async run(args: { trade_date: string; ts_code?: string }) {
@@ -50,9 +71,6 @@ export const dragonTigerInst = {
 
         let table = `| ${headers.join(' | ')} |\n`;
         table += `|${headers.map(() => '--------').join('|')}|\n`;
-        let totalBuy = 0;
-        let totalSell = 0;
-        let totalNet = 0;
         for (const row of items) {
           const obj: Record<string, any> = {};
           fields.forEach((f: string, idx: number) => obj[f] = row[idx]);
@@ -61,18 +79,15 @@ export const dragonTigerInst = {
             return (v === null || v === undefined || v === '') ? 'N/A' : String(v);
           });
           table += `| ${line.join(' | ')} |\n`;
-          const buyVal = Number(obj.buy);
-          const sellVal = Number(obj.sell);
-          const netVal = Number(obj.net_buy);
-          if (!isNaN(buyVal)) totalBuy += buyVal;
-          if (!isNaN(sellVal)) totalSell += sellVal;
-          if (!isNaN(netVal)) totalNet += netVal;
         }
 
         const title = `# 龙虎榜机构明细 ${args.trade_date}${args.ts_code ? ` - ${args.ts_code}` : ''}`;
         const fmt = (n: number) => n.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
-        const summary = `\n\n## 当日资金统计\n- 买入额合计: ${fmt(totalBuy)} 元\n- 卖出额合计: ${fmt(totalSell)} 元\n- 净流入: ${fmt(totalNet)} 元`;
-        
+        const totals = totalsByListing(items.map(row => Object.fromEntries(fields.map((field, index) => [field, row[index]]))));
+        const summary = `\n\n## 资金统计（元）\n\n| 代码 | 上榜原因 | 买入额 | 卖出额 | 净买入 |\n|---|---|---|---|---|\n${totals
+          .map(item => `| ${item.code} | ${item.reason} | ${fmt(item.buy)} | ${fmt(item.sell)} | ${fmt(item.buy - item.sell)} |`).join('\n')
+        }\n\n同一席位同时进入买入和卖出前五时只计一次。不同上榜原因的统计天数不同，不能相加。`;
+
         // 收集所有股票代码并生成说明
         const stockCodes: string[] = [];
         for (const row of items) {

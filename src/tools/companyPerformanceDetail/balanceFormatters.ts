@@ -115,7 +115,7 @@ export function formatAllBalance(data: any[]): string {
     'oth_payable': '其他应付款',
     'bond_payable': '应付债券',
     'lt_payable': '长期应付款',
-    'total_share': '股本',
+    'total_share': '期末总股本(万股)',
     'cap_rese': '资本公积',
     'surplus_rese': '盈余公积',
     'undistr_porfit': '未分配利润',

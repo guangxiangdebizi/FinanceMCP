@@ -84,7 +84,7 @@ export function formatUsIndicatorData(data: UsIndicatorItem[], ts_code: string, 
   // 添加数据说明
   content += `\n## 📋 数据说明\n\n`;
   content += `- **数据来源**: Tushare美股财务数据\n`;
-  content += `- **货币单位**: ${data[0]?.currency || '美元'}(USD)\n`;
+  content += `- **货币单位**: ${[...new Set(data.map(item => item.currency).filter(Boolean))].join('、') || '接口未提供'}（所有金额均为该币种）\n`;
   content += `- **会计准则**: ${data[0]?.accounting_standards || '美国会计准则'}\n`;
   content += `- **更新时间**: ${new Date().toLocaleDateString('zh-CN')}\n`;
   content += `- **数据条数**: ${data.length} 条财务指标数据\n`;
@@ -168,7 +168,7 @@ function formatCurrency(value: number): string {
     unit = '';
   }
   
-  return `$${formatted}${unit}`;
+  return `${formatted}${unit}`;
 }
 
 // 格式化百分比
@@ -190,7 +190,7 @@ function generateCoreMetrics(item: UsIndicatorItem): string {
   
   // 可能的其他核心指标
   const coreFields = [
-    { key: 'net_profit', name: '净利润', yoyKey: 'net_profit_yoy' },
+    { key: 'parent_holder_netprofit', name: '归母净利润', yoyKey: 'parent_holder_netprofit_yoy' },
     { key: 'total_assets', name: '总资产', yoyKey: 'total_assets_yoy' },
     { key: 'total_hldr_eqy_exc_min_int', name: '股东权益', yoyKey: 'equity_yoy' }
   ];
@@ -212,10 +212,10 @@ function generateProfitabilityMetrics(item: UsIndicatorItem): string {
   content += `|------|------|\n`;
   
   const profitFields = [
-    { key: 'roe', name: '净资产收益率(ROE)' },
+    { key: 'roe_avg', name: '净资产收益率(ROE)' },
     { key: 'roa', name: '总资产收益率(ROA)' },
-    { key: 'gross_margin', name: '毛利率' },
-    { key: 'netprofit_margin', name: '净利率' },
+    { key: 'gross_profit_ratio', name: '毛利率' },
+    { key: 'net_profit_ratio', name: '净利率' },
     { key: 'op_income_margin', name: '营业利润率' }
   ];
   
@@ -236,7 +236,7 @@ function generateGrowthMetrics(item: UsIndicatorItem): string {
   
   const growthFields = [
     { key: 'operate_income_yoy', name: '营业收入同比增长' },
-    { key: 'net_profit_yoy', name: '净利润同比增长' },
+    { key: 'parent_holder_netprofit_yoy', name: '归母净利润同比增长' },
     { key: 'total_assets_yoy', name: '总资产同比增长' },
     { key: 'equity_yoy', name: '净资产同比增长' }
   ];
@@ -257,18 +257,14 @@ function generateSolvencyMetrics(item: UsIndicatorItem): string {
   content += `|------|------|\n`;
   
   const solvencyFields = [
-    { key: 'debt_to_assets', name: '资产负债率' },
-    { key: 'assets_to_eqt', name: '权益乘数' },
-    { key: 'current_ratio', name: '流动比率' },
-    { key: 'quick_ratio', name: '速动比率' }
+    { key: 'debt_asset_ratio', name: '资产负债率', unit: '%' },
+    { key: 'current_ratio', name: '流动比率', unit: '倍' },
+    { key: 'speed_ratio', name: '速动比率', unit: '倍' }
   ];
   
   for (const field of solvencyFields) {
     if (item[field.key] !== undefined && item[field.key] !== null) {
-      const value = field.key.includes('ratio') || field.key.includes('debt') ? 
-        formatPercentage(item[field.key]) : 
-        item[field.key].toFixed(2);
-      content += `| **${field.name}** | ${value} |\n`;
+      content += `| **${field.name}** | ${item[field.key].toFixed(2)}${field.unit} |\n`;
     }
   }
   
@@ -282,10 +278,9 @@ function generateEfficiencyMetrics(item: UsIndicatorItem): string {
   content += `|------|------|\n`;
   
   const efficiencyFields = [
-    { key: 'inv_turn', name: '存货周转率' },
-    { key: 'ar_turn', name: '应收账款周转率' },
-    { key: 'assets_turn', name: '总资产周转率' },
-    { key: 'ca_turn', name: '流动资产周转率' }
+    { key: 'inventory_tr', name: '存货周转率' },
+    { key: 'accounts_rece_tr', name: '应收账款周转率' },
+    { key: 'total_assets_tr', name: '总资产周转率' },
   ];
   
   for (const field of efficiencyFields) {
@@ -313,7 +308,7 @@ function generateMarketMetrics(item: UsIndicatorItem): string {
   for (const field of marketFields) {
     if (item[field.key] !== undefined && item[field.key] !== null) {
       const value = field.isCurrency ? 
-        `$${item[field.key].toFixed(4)}` : 
+        item[field.key].toFixed(4) : 
         item[field.key].toFixed(2);
       content += `| **${field.name}** | ${value} |\n`;
     }
@@ -334,9 +329,9 @@ function generatePeriodComparison(groupedData: { [period: string]: UsIndicatorIt
   // 重要指标对比
   const importantFields = [
     { key: 'operate_income', name: '营业收入', formatter: formatCurrency },
-    { key: 'net_profit', name: '净利润', formatter: formatCurrency },
-    { key: 'basic_eps', name: '每股基本收益', formatter: (v: number) => `$${v.toFixed(4)}` },
-    { key: 'roe', name: '净资产收益率', formatter: formatPercentage },
+    { key: 'parent_holder_netprofit', name: '归母净利润', formatter: formatCurrency },
+    { key: 'basic_eps', name: '每股基本收益', formatter: (v: number) => v.toFixed(4) },
+    { key: 'roe_avg', name: '净资产收益率', formatter: formatPercentage },
     { key: 'roa', name: '总资产收益率', formatter: formatPercentage }
   ];
   
@@ -345,7 +340,7 @@ function generatePeriodComparison(groupedData: { [period: string]: UsIndicatorIt
     
     for (const period of periods) {
       const item = groupedData[period][0];
-      values.push(item[field.key] || null);
+      values.push(item[field.key] ?? null);
     }
     
     // 计算趋势
@@ -366,6 +361,7 @@ function calculateTrend(values: (number | null)[]): string {
   const first = validValues[0];
   const last = validValues[validValues.length - 1];
   
+  if (first <= 0) return last > first ? '📈 上升' : last < first ? '📉 下降' : '➡️ 平稳'; // 基数为负时比例没有意义
   if (last > first * 1.1) return '📈 上升';
   if (last < first * 0.9) return '📉 下降';
   return '➡️ 平稳';

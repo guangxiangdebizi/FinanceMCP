@@ -1,3 +1,5 @@
+import { findMetric } from '../statementMetrics.js';
+
 // 美股现金流量表数据格式化器
 
 export interface UsCashflowItem {
@@ -247,8 +249,8 @@ function generateCashflowKeyMetrics(items: UsCashflowItem[], period: string): st
   let analysis = `### 📈 ${formatPeriod(period)} 现金流关键指标\n\n`;
   
   // 经营活动现金流净额
-  const operatingCashFlow = findMetricByKeywords(metrics, [
-    '经营活动产生的现金流量净额', '经营活动现金流净额', '营运资金变动',
+  const operatingCashFlow = findMetric(metrics, [
+    '经营活动产生的现金流量净额', '经营活动现金流净额',
     'Operating Cash Flow', 'Cash from Operating'
   ]);
   if (operatingCashFlow) {
@@ -256,7 +258,7 @@ function generateCashflowKeyMetrics(items: UsCashflowItem[], period: string): st
   }
   
   // 投资活动现金流净额
-  const investingCashFlow = findMetricByKeywords(metrics, [
+  const investingCashFlow = findMetric(metrics, [
     '投资活动产生的现金流量净额', '投资活动现金流净额',
     'Investing Cash Flow', 'Cash from Investing'
   ]);
@@ -265,7 +267,7 @@ function generateCashflowKeyMetrics(items: UsCashflowItem[], period: string): st
   }
   
   // 筹资活动现金流净额
-  const financingCashFlow = findMetricByKeywords(metrics, [
+  const financingCashFlow = findMetric(metrics, [
     '筹资活动产生的现金流量净额', '筹资活动现金流净额',
     'Financing Cash Flow', 'Cash from Financing'
   ]);
@@ -274,7 +276,7 @@ function generateCashflowKeyMetrics(items: UsCashflowItem[], period: string): st
   }
   
   // 现金及现金等价物净增加额
-  const netCashChange = findMetricByKeywords(metrics, [
+  const netCashChange = findMetric(metrics, [
     '现金及现金等价物净增加额', '现金净增加额', '现金变动净额',
     'Net Change in Cash', 'Cash Increase'
   ]);
@@ -283,7 +285,7 @@ function generateCashflowKeyMetrics(items: UsCashflowItem[], period: string): st
   }
   
   // 期末现金余额
-  const endingCash = findMetricByKeywords(metrics, [
+  const endingCash = findMetric(metrics, [
     '现金及现金等价物期末余额', '期末现金余额',
     'Ending Cash Balance', 'Cash at End'
   ]);
@@ -292,25 +294,13 @@ function generateCashflowKeyMetrics(items: UsCashflowItem[], period: string): st
   }
   
   // 自由现金流（经营现金流 - 资本支出）
-  const capex = findMetricByKeywords(metrics, [
+  const capex = findMetric(metrics, [
     '资本支出', '购买物业、设备', 'Capital Expenditure', 'Purchase of Property'
   ]);
   if (operatingCashFlow && capex) {
-    const freeCashFlow = operatingCashFlow + capex; // capex通常为负数
+    const freeCashFlow = operatingCashFlow - Math.abs(capex); // 流出可能记为正数或负数
     analysis += `- **自由现金流**: ${formatCurrency(freeCashFlow)}\n`;
   }
   
   return analysis;
-}
-
-// 根据关键词查找指标值
-function findMetricByKeywords(metrics: { [key: string]: number | null }, keywords: string[]): number | null {
-  for (const [key, value] of Object.entries(metrics)) {
-    for (const keyword of keywords) {
-      if (key.includes(keyword)) {
-        return value;
-      }
-    }
-  }
-  return null;
 }

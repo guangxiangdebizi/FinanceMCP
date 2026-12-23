@@ -1,3 +1,4 @@
+import { convertUnit, parseNumber } from '../../../utils/units.js';
 import { TUSHARE_CONFIG } from '../config.js';
 
 export const fundData = {
@@ -511,14 +512,14 @@ function formatNavData(data: any[]): string {
     
     sortedData.forEach(item => {
       const shareFormatted = item.fd_share ? formatNumber(item.fd_share) : 'N/A';
-      output += `| ${item.nav_date || 'N/A'} | ${formatNumber(item.unit_nav)} | ${formatNumber(item.accum_nav)} | ${formatNumber(item.adj_nav)} | ${formatNumber(item.net_asset)} | ${shareFormatted} |\n`;
+      output += `| ${item.nav_date || 'N/A'} | ${formatPrecise(item.unit_nav)} | ${formatPrecise(item.accum_nav)} | ${formatPrecise(item.adj_nav)} | ${formatNumber(item.net_asset)} | ${shareFormatted} |\n`;
     });
   } else {
     output += '| 净值日期 | 单位净值 | 累计净值 | 复权净值 | 资产净值 |\n';
     output += '|---------|----------|----------|----------|----------|\n';
     
     sortedData.forEach(item => {
-      output += `| ${item.nav_date || 'N/A'} | ${formatNumber(item.unit_nav)} | ${formatNumber(item.accum_nav)} | ${formatNumber(item.adj_nav)} | ${formatNumber(item.net_asset)} |\n`;
+      output += `| ${item.nav_date || 'N/A'} | ${formatPrecise(item.unit_nav)} | ${formatPrecise(item.accum_nav)} | ${formatPrecise(item.adj_nav)} | ${formatNumber(item.net_asset)} |\n`;
     });
   }
   
@@ -535,11 +536,11 @@ function formatDividendData(data: any[]): string {
     return dateB.localeCompare(dateA);
   });
   
-  output += '| 公告日期 | 基准日期 | 分红方案 | 每股派息(元) | 除息日 | 派息日 | 权益登记日 |\n';
+  output += '| 公告日期 | 基准日期 | 分红方案 | 每份派息(元) | 除息日 | 派息日 | 权益登记日 |\n';
   output += '|---------|----------|----------|-------------|-------|-------|----------|\n';
   
   sortedData.forEach(item => {
-    output += `| ${item.ann_date || 'N/A'} | ${item.base_date || 'N/A'} | ${item.div_proc || 'N/A'} | ${formatNumber(item.div_cash)} | ${item.ex_date || 'N/A'} | ${item.pay_date || 'N/A'} | ${item.record_date || 'N/A'} |\n`;
+    output += `| ${item.ann_date || 'N/A'} | ${item.base_date || 'N/A'} | ${item.div_proc || 'N/A'} | ${formatPrecise(item.div_cash)} | ${item.ex_date || 'N/A'} | ${item.pay_date || 'N/A'} | ${item.record_date || 'N/A'} |\n`;
   });
   
   return output;
@@ -580,12 +581,12 @@ function formatPortfolioData(data: any[]): string {
       return mvkB - mvkA;
     });
     
-    output += '| 股票代码 | 持有市值(万元) | 持有数量(股) | 占基金净值比(%) | 占流通股本比(%) |\n';
+    output += '| 股票代码 | 持有市值(万元) | 持有数量(股) | 占股票市值比(%) | 占流通股本比(%) |\n';
     output += '|---------|---------------|-------------|----------------|----------------|\n';
     
     // 只显示前20大重仓股
     sortedHoldings.slice(0, 20).forEach((item: any) => {
-      const mkv = formatNumber(parseFloat(item.mkv) / 10000); // 转换为万元
+      const mkv = inWan(item.mkv);
       const amount = formatNumber(item.amount);
       const mkvRatio = formatPercent(item.stk_mkv_ratio);
       const floatRatio = formatPercent(item.stk_float_ratio);
@@ -617,7 +618,7 @@ function formatFundAdjustmentData(data: any[]): string {
   let output = '| 交易日期 | 基金代码 | 复权因子 |\n';
   output += '|----------|----------|----------|\n';
   sorted.forEach(item => {
-    output += `| ${item.trade_date || 'N/A'} | ${item.ts_code || 'N/A'} | ${formatNumber(item.adj_factor)} |\n`;
+    output += `| ${item.trade_date || 'N/A'} | ${item.ts_code || 'N/A'} | ${formatPrecise(item.adj_factor)} |\n`;
   });
   return output;
 }
@@ -630,10 +631,10 @@ function formatFundSalesVolumeData(data: any[]): string {
     if (periodCmp !== 0) return periodCmp;
     return (parseFloat(a.rank) || 9999) - (parseFloat(b.rank) || 9999);
   });
-  let output = '| 年度 | 季度 | 排名 | 机构 | 股票+混合基金保有规模 | 非货基金保有规模 |\n';
+  let output = '| 年度 | 季度 | 排名 | 机构 | 股票+混合基金保有规模(亿元) | 非货基金保有规模(亿元) |\n';
   output += '|------|------|------|------|----------------------|----------------|\n';
   sorted.forEach(item => {
-    output += `| ${item.year || 'N/A'} | ${item.quarter || 'N/A'} | ${item.rank || 'N/A'} | ${item.inst_name || 'N/A'} | ${formatNumber(item.fund_scale)} | ${formatNumber(item.scale)} |\n`;
+    output += `| ${item.year || 'N/A'} | ${item.quarter || 'N/A'} | ${item.rank || 'N/A'} | ${item.inst_name || 'N/A'} | ${formatPercent(item.fund_scale)} | ${formatPercent(item.scale)} |\n`;
   });
   return output;
 }
@@ -685,6 +686,18 @@ function formatNumber(num: any): string {
   } else {
     return value.toFixed(2);
   }
+}
+
+/** 净值、每份派息和复权因子的有效位在小数点后四位以上，不能截成两位。 */
+function formatPrecise(value: unknown): string {
+  const number = parseNumber(value);
+  return number === undefined ? 'N/A' : number.toFixed(Math.max(4, String(number).split('.')[1]?.length ?? 0));
+}
+
+/** 表头已写明万元，所以不再加“万”“亿”后缀。 */
+function inWan(value: unknown): string {
+  const yuan = parseNumber(value);
+  return yuan === undefined ? 'N/A' : convertUnit(yuan, '元', '万元').toFixed(2);
 }
 
 function formatPercent(num: any): string {

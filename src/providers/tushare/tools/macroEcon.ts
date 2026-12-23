@@ -293,7 +293,7 @@ export const macroEcon = {
         } else if (args.indicator === 'cpi') {
           // CPI数据展示
           formattedData = econData.map((data: Record<string, any>) => {
-            return ` ${formatMonth(data.month)}\n全国CPI: ${data.nt_val}  同比: ${data.nt_yoy}%  环比: ${data.nt_mom}%  累计: ${data.nt_accu}%\n城市CPI: ${data.town_val}  同比: ${data.town_yoy}%  环比: ${data.town_mom}%  累计: ${data.town_accu}%\n农村CPI: ${data.cnt_val}  同比: ${data.cnt_yoy}%  环比: ${data.cnt_mom}%  累计: ${data.cnt_accu}%\n`;
+            return ` ${formatMonth(data.month)}\n全国CPI: ${data.nt_val}  同比: ${data.nt_yoy}%  环比: ${data.nt_mom}%  累计(上年同期=100): ${data.nt_accu}\n城市CPI: ${data.town_val}  同比: ${data.town_yoy}%  环比: ${data.town_mom}%  累计(上年同期=100): ${data.town_accu}\n农村CPI: ${data.cnt_val}  同比: ${data.cnt_yoy}%  环比: ${data.cnt_mom}%  累计(上年同期=100): ${data.cnt_accu}\n`;
           }).join('\n---\n\n');
                   } else if (args.indicator === 'ppi') {
           // PPI数据展示 - 完整30个字段的详细展示
@@ -328,26 +328,26 @@ export const macroEcon = {
           // PMI指标定义
           const pmiIndicators = [
             { name: '制造业PMI', field: 'pmi010000' },
-            { name: '生产指数', field: 'pmi010100' },
-            { name: '新订单指数', field: 'pmi010200' },
-            { name: '新出口订单指数', field: 'pmi010300' },
-            { name: '在手订单指数', field: 'pmi010400' },
-            { name: '产成品库存指数', field: 'pmi010500' },
-            { name: '采购量指数', field: 'pmi010600' },
-            { name: '进口指数', field: 'pmi010700' },
-            { name: '购进价格指数', field: 'pmi010800' },
-            { name: '原材料库存指数', field: 'pmi010900' },
-            { name: '从业人员指数', field: 'pmi011000' },
-            { name: '供应商配送时间指数', field: 'pmi011100' },
-            { name: '生产经营活动预期指数', field: 'pmi011200' },
-            { name: '基础原材料制造业PMI', field: 'pmi011300' },
-            { name: '消费品制造业PMI', field: 'pmi011400' },
-            { name: '装备制造业PMI', field: 'pmi011500' },
-            { name: '高技术制造业PMI', field: 'pmi011600' },
-            { name: '大型企业PMI', field: 'pmi011700' },
-            { name: '中型企业PMI', field: 'pmi011800' },
-            { name: '小型企业PMI', field: 'pmi011900' },
-            { name: '消费品制造业PMI(分类)', field: 'pmi012000' },
+            { name: '大型企业PMI', field: 'pmi010100' },
+            { name: '中型企业PMI', field: 'pmi010200' },
+            { name: '小型企业PMI', field: 'pmi010300' },
+            { name: '生产指数', field: 'pmi010400' },
+            { name: '新订单指数', field: 'pmi010500' },
+            { name: '供应商配送时间指数', field: 'pmi010600' },
+            { name: '原材料库存指数', field: 'pmi010700' },
+            { name: '从业人员指数', field: 'pmi010800' },
+            { name: '新出口订单指数', field: 'pmi010900' },
+            { name: '进口指数', field: 'pmi011000' },
+            { name: '采购量指数', field: 'pmi011100' },
+            { name: '主要原材料购进价格指数', field: 'pmi011200' },
+            { name: '出厂价格指数', field: 'pmi011300' },
+            { name: '产成品库存指数', field: 'pmi011400' },
+            { name: '在手订单指数', field: 'pmi011500' },
+            { name: '生产经营活动预期指数', field: 'pmi011600' },
+            { name: '装备制造业PMI', field: 'pmi011700' },
+            { name: '高技术制造业PMI', field: 'pmi011800' },
+            { name: '基础原材料制造业PMI', field: 'pmi011900' },
+            { name: '消费品制造业PMI', field: 'pmi012000' },
             { name: '非制造业商务活动指数', field: 'pmi020100' },
             { name: '建筑业商务活动指数', field: 'pmi020101' },
             { name: '服务业商务活动指数', field: 'pmi020102' },

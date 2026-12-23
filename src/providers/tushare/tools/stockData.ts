@@ -1,6 +1,6 @@
 import { TUSHARE_CONFIG } from '../config.js';
 import { resolveStockCodes } from '../stockCodeResolver.js';
-import { formatTushareAmountWan } from '../units.js';
+import { formatTushareAmountWan, normalizeStockBar } from '../units.js';
 import { prepareStockDataRequest, stockDataFailure, type StockDataArgs } from '../../../tools/stockDataDetail/request.js';
 
 import { buildIndicators, filterDataToUserRange } from '../../../tools/stockDataDetail/index.js';
@@ -295,10 +295,13 @@ export const stockData = {
           ? (args.timeframe === 'weekly' ? '（周线）' : args.timeframe === 'monthly' ? '（月线）' : adjusted ? '（前复权）' : '（未复权：复权因子不完整）')
           : '';
         const tableColumns = columnsFor(marketType, args.timeframe);
-        const cell = (row: Record<string, any>, field: string) => (
-          // 0 是有效数值，只有缺失才显示 N/A
-          field === 'amount' ? formatAmountWan(row.amount) : (row[field] ?? '') === '' ? 'N/A' : row[field]
-        );
+        const documented = !['weekly', 'monthly'].includes(params.api_name);
+        const cell = (row: Record<string, any>, field: string) => {
+          if (!documented && field === 'vol') return normalizeStockBar(row).shares ?? 'N/A';
+          if (!documented && field === 'amount') return normalizeStockBar(row).amountWan?.toFixed(2) ?? 'N/A';
+          if (field === 'amount') return formatAmountWan(row.amount);
+          return (row[field] ?? '') === '' ? 'N/A' : row[field]; // 0 是有效数值，只有缺失才显示 N/A
+        };
         const headers = [...tableColumns.map(([, label]) => label), ...indicators.headers];
         const formattedData = [
           headers,

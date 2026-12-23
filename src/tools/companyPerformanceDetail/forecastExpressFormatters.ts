@@ -71,7 +71,8 @@ export function formatExpress(data: any[]): string {
     if (item.diluted_roe) output += `净资产收益率: ${item.diluted_roe}%\n`;
     
     // 同比增长率
-    if (item.yoy_net_profit) output += `净利润同比增长: ${item.yoy_net_profit}%\n`;
+    if (item.yoy_dedu_np) output += `归母净利润同比增长: ${item.yoy_dedu_np}%\n`;
+    if (item.yoy_net_profit) output += `去年同期修正后净利润: ${formatYuanAsWan(item.yoy_net_profit)} 万元\n`;
     if (item.yoy_sales) output += `营收同比增长: ${item.yoy_sales}%\n`;
     
     output += '\n';

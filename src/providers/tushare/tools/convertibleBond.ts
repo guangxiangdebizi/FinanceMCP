@@ -457,7 +457,7 @@ function formatCbHolders(data: Record<string, any>[], tsCode: string): string {
     return (parseFloat(a.holder_rank) || 99) - (parseFloat(b.holder_rank) || 99);
   });
   let out = `# 可转债前十大持有人 — ${tsCode}\n\n`;
-  out += `| 报告期 | 排名 | 持有人 | 持有数量 | 持有比例% |\n`;
+  out += `| 报告期 | 排名 | 持有人 | 持有数量(万张) | 持有比例% |\n`;
   out += `|--------|------|--------|----------|----------|\n`;
   sorted.forEach(r => {
     out += `| ${formatDate(r.end_date) || 'N/A'} | ${r.holder_rank || 'N/A'} | ${r.holder_name || 'N/A'} | ${formatNumber(r.hold_amount)} | ${formatPercent(r.hold_ratio)} |\n`;

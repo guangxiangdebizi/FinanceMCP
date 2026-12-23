@@ -1,3 +1,4 @@
+import { parseNumber } from '../../../utils/units.js';
 import { TUSHARE_CONFIG } from '../config.js';
 import { resolveStockCodes } from '../stockCodeResolver.js';
 
@@ -31,7 +32,7 @@ type FinaSnapshot = {
   assets_turn: number | null; // 总资产周转率(次)，来自 fina_indicator.assets_turn
   grossprofit_margin_pct: number | null; // 销售毛利率(%)，来自 fina_indicator.grossprofit_margin
   three_expense_ratio_pct: number | null; // 三费比率(%)
-  eps: number | null; // 每股收益(元)
+  annual_eps: { year: string; eps: number } | null; // 每股收益(元)
 };
 
 function normalizeIndexCode(input: string): string {
@@ -156,16 +157,26 @@ function summarizePrices(rows: Record<string, any>[]): PriceSummary {
   };
 }
 
-function calcReturn(openStart: number | null, closeEnd: number | null): number | null {
-  if (openStart == null || closeEnd == null || openStart === 0) return null;
-  return (closeEnd - openStart) / openStart;
+/**
+ * 区间涨跌幅由每日涨跌幅连乘得到。pct_chg 以除权后的昨收为基准，送转和分红不会被算成下跌；
+ * 直接用首末原始价格相除则会。缺任何一天就不给结果。
+ */
+export function compoundReturn(rows: readonly Record<string, unknown>[]): number | null {
+  if (rows.length === 0) return null;
+  let growth = 1;
+  for (const row of rows) {
+    const change = parseNumber(row.pct_chg);
+    if (change === undefined) return null;
+    growth *= 1 + change / 100;
+  }
+  return growth - 1;
 }
 
 async function getIndexDaily(ts_code: string, start: string, end: string) {
   const rows = await callTushare(
     'index_daily',
     { ts_code, start_date: start, end_date: end },
-    'trade_date,open,high,low,close'
+    'trade_date,open,high,low,close,pct_chg'
   );
   return rows;
 }
@@ -174,7 +185,7 @@ async function getStockDaily(ts_code: string, start: string, end: string) {
   const rows = await callTushare(
     'daily',
     { ts_code, start_date: start, end_date: end },
-    'trade_date,open,high,low,close'
+    'trade_date,open,high,low,close,pct_chg'
   );
   return rows;
 }
@@ -244,9 +255,9 @@ async function getFinaIndicatorLatest(ts_code: string, end: string): Promise<Fin
     const saleToGr = top.saleexp_to_gr != null ? Number(top.saleexp_to_gr) : null; // 百分比
     const adminToGr = top.adminexp_of_gr != null ? Number(top.adminexp_of_gr) : null; // 百分比
     const finaToGr = top.finaexp_of_gr != null ? Number(top.finaexp_of_gr) : null; // 百分比
-    const eps = top.eps != null ? Number(top.eps) : null; // 元
-    const threeArr = [saleToGr, adminToGr, finaToGr].map(v => (v != null && isFinite(Number(v)) ? Number(v) : 0));
-    const threeExpense = threeArr.reduce((acc, v) => acc + v, 0);
+    const expenses = [saleToGr, adminToGr, finaToGr];
+    const threeExpense = expenses.every(v => v != null && isFinite(v)) ? expenses.reduce<number>((acc, v) => acc + v!, 0) : null;
+    const annual = sorted.find(row => String(row.end_date).endsWith('1231') && parseNumber(row.eps) !== undefined);
     return {
       roe_pct: isFinite(Number(roe)) ? roe : null,
       roa_pct: isFinite(Number(roa)) ? roa : null,
@@ -256,8 +267,8 @@ async function getFinaIndicatorLatest(ts_code: string, end: string): Promise<Fin
       revenue_yoy_pct: isFinite(Number(orYoy)) ? orYoy : null,
       assets_turn: isFinite(Number(assetsTurn)) ? assetsTurn : null,
       grossprofit_margin_pct: isFinite(Number(grossMargin)) ? grossMargin : null,
-      three_expense_ratio_pct: isFinite(Number(threeExpense)) ? threeExpense : null,
-      eps: isFinite(Number(eps)) ? eps : null
+      three_expense_ratio_pct: threeExpense,
+      annual_eps: annual ? { year: String(annual.end_date).slice(0, 4), eps: parseNumber(annual.eps)! } : null
     };
   } catch {
     return null;
@@ -270,24 +281,25 @@ export function parseCashDividendPerShare(value: unknown): number | null {
   return Number.isFinite(cashDivPerShare) && cashDivPerShare > 0 ? cashDivPerShare : null;
 }
 
-async function getLatestCashDividendPerShare(ts_code: string, end: string): Promise<number | null> {
-  const start = addDaysYYYYMMDD(end, -365 * 5);
-  try {
-    const rows = await callTushare(
-      'dividend',
-      { ts_code, start_date: start, end_date: end },
-      'ts_code,ann_date,end_date,cash_div,cash_div_tax'
-    );
-    if (!rows || rows.length === 0) return null;
-    const sorted = [...rows].sort((a, b) => String(b.end_date || b.ann_date || '').localeCompare(String(a.end_date || a.ann_date || '')));
-    for (const r of sorted) {
-      const cashDivPerShare = parseCashDividendPerShare(r.cash_div);
-      if (cashDivPerShare !== null) return cashDivPerShare;
-    }
-    return null;
-  } catch {
-    return null;
+type DividendRow = Readonly<Record<string, unknown>>;
+
+/** 每个会计年度的税前每股派息合计。同一报告期有多条进度记录，只取最后一条公告。 */
+export function cashDividendsByYear(rows: readonly DividendRow[]): Map<string, number> {
+  const latest = new Map<string, DividendRow>();
+  for (const row of [...rows].sort((left, right) => String(left.ann_date ?? '').localeCompare(String(right.ann_date ?? '')))) {
+    if (row.end_date && parseCashDividendPerShare(row.cash_div_tax) !== null) latest.set(String(row.end_date), row);
   }
+  const totals = new Map<string, number>();
+  for (const [period, row] of latest) {
+    const year = period.slice(0, 4);
+    totals.set(year, (totals.get(year) ?? 0) + Number(row.cash_div_tax));
+  }
+  return totals;
+}
+
+async function getCashDividendsByYear(ts_code: string): Promise<Map<string, number>> {
+  // dividend 接口不支持日期区间，按代码取全部后在本地归年
+  return cashDividendsByYear(await callTushare('dividend', { ts_code }, 'ts_code,ann_date,end_date,div_proc,cash_div,cash_div_tax'));
 }
 
 async function getIndexWeights(index_code: string, end: string): Promise<Constituent[]> {
@@ -326,7 +338,7 @@ export const csiIndexConstituents = {
       // 指数行情
       const indexDaily = await getIndexDaily(normIndex, start, end);
       const indexSummary = summarizePrices(indexDaily);
-      const indexRet = calcReturn(indexSummary.open_at_start, indexSummary.close_at_end);
+      const indexRet = compoundReturn(indexDaily);
 
       // 成分权重（以end为基准回退查找）
       const weights = await getIndexWeights(normIndex, end);
@@ -353,9 +365,9 @@ export const csiIndexConstituents = {
         allConstituents.map(c => getFinaIndicatorLatest(normalizeIndexCode(c.ts_code), end).catch(() => null))
       );
 
-      // 现金分红率：获取最近每股分红，结合 EPS 估算 分红率 = 每股分红 / 每股收益 * 100%
-      const latestDpsList = await Promise.all(
-        allConstituents.map(c => getLatestCashDividendPerShare(normalizeIndexCode(c.ts_code), end).catch(() => null))
+      // 现金分红率 = 同一会计年度的税前每股派息合计 / 该年度每股收益
+      const dividends = await Promise.all(
+        allConstituents.map(c => getCashDividendsByYear(normalizeIndexCode(c.ts_code)).catch(() => null))
       );
 
       // 组装输出
@@ -376,14 +388,15 @@ export const csiIndexConstituents = {
       out += `|-----|---------|-----------|-----------|-----------|-----------|-----------|---------|----|-----------|--------|--------|-----------|--------------|--------------|-----------|------------|-----------|------------|--------------|\n`;
       allConstituents.forEach((c, i) => {
         const s = stockSummaries[i];
-        const r = calcReturn(s.open_at_start, s.close_at_end);
+        const r = compoundReturn(stockRows[i]);
         const code = normalizeIndexCode(c.ts_code);
         const val = basicMap[code] || basicMap[c.ts_code] || null;
         const fmt = (v: number | null | undefined, digits = 4) => v == null ? 'N/A' : String(Number(v.toFixed(digits)));
         const f = finaSnapshots[i];
         const fmtPct = (v: number | null | undefined, digits = 2) => v == null ? 'N/A' : String(Number(v.toFixed(digits)));
-        const dps = latestDpsList[i];
-        const payoutPct = (dps != null && f?.eps != null && f.eps !== 0) ? Number(((dps / f.eps) * 100).toFixed(2)) : null;
+        const annual = f?.annual_eps;
+        const dps = annual ? dividends[i]?.get(annual.year) : undefined;
+        const payoutPct = annual && annual.eps > 0 && dps !== undefined ? Number(((dps / annual.eps) * 100).toFixed(2)) : null;
         out += `| ${code} | ${num(c.weight)} | ${num(s.open_at_start)} | ${num(s.low_min)} | ${num(s.high_max)} | ${num(s.close_at_end)} | ${pct(r)} | ${fmt(val?.pe_ttm)} | ${fmt(val?.pb)} | ${val?.dividend_yield_pct == null ? 'N/A' : Number(val.dividend_yield_pct.toFixed(2))} | ${fmtPct(f?.roe_pct)} | ${fmtPct(f?.roa_pct)} | ${fmtPct(f?.netprofit_margin_pct)} | ${fmt(f?.ocfps)} | ${fmtPct(f?.debt_to_assets_pct)} | ${fmtPct(f?.revenue_yoy_pct)} | ${fmt(f?.assets_turn, 3)} | ${fmtPct(f?.grossprofit_margin_pct)} | ${fmtPct(f?.three_expense_ratio_pct)} | ${payoutPct == null ? 'N/A' : payoutPct} |\n`;
       });
 

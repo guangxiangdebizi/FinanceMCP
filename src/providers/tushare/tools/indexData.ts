@@ -1,3 +1,4 @@
+import { parseNumber } from '../../../utils/units.js';
 import { TUSHARE_CONFIG } from '../config.js';
 import { callTushare } from '../client.js';
 import {
@@ -196,24 +197,16 @@ export const indexData = {
           return result;
         });
         
-        // 收集涨跌数据用于生成趋势分析
-        const closePrices = indexData.map((item: Record<string, any>) => parseFloat(item.close));
-        let trend = "持平";
-        let trendAnalysis = "";
-        
-        if (closePrices.length > 1) {
-          const firstPrice = closePrices[closePrices.length - 1]; // 最早的收盘价
-          const lastPrice = closePrices[0]; // 最近的收盘价
-          const change = ((lastPrice - firstPrice) / firstPrice * 100).toFixed(2);
-          
-          if (lastPrice > firstPrice) {
-            trend = `上涨 ${change}%`;
-            trendAnalysis = `在此期间，${args.code}整体呈上涨趋势，累计涨幅达${change}%。`;
-          } else if (lastPrice < firstPrice) {
-            trend = `下跌 ${Math.abs(parseFloat(change))}%`;
-            trendAnalysis = `在此期间，${args.code}整体呈下跌趋势，累计跌幅达${Math.abs(parseFloat(change))}%。`;
-          }
-        }
+        indexData.sort((left: any, right: any) => String(right.trade_date).localeCompare(String(left.trade_date)));
+
+        // 区间涨跌幅 = 最后收盘 / 首日的昨收 − 1，这样首日的涨跌也计入
+        const base = parseNumber(indexData[indexData.length - 1]?.pre_close);
+        const last = parseNumber(indexData[0]?.close);
+        const change = base && last !== undefined ? (last / base - 1) * 100 : undefined;
+        const size = change === undefined ? '' : `${Math.abs(change).toFixed(2)}%`;
+        const direction = change === undefined ? '' : change > 0 ? '上涨' : change < 0 ? '下跌' : '持平';
+        const trend = change === undefined ? '缺少昨收，无法计算' : change === 0 ? '持平' : `${direction} ${size}`;
+        const trendAnalysis = change ? `在此期间，${args.code}整体呈${direction}趋势，累计${change > 0 ? '涨' : '跌'}幅达${size}（以首日昨收为基准）。` : '';
         
         // 格式化输出日期范围
         const startDate = indexData[indexData.length - 1]?.trade_date || args.start_date || defaultStartDate;

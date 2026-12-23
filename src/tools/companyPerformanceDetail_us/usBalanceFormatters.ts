@@ -1,3 +1,5 @@
+import { findMetric } from '../statementMetrics.js';
+
 // 美股资产负债表数据格式化器
 
 export interface UsBalanceItem {
@@ -226,20 +228,20 @@ function generateBalanceKeyMetrics(items: UsBalanceItem[], period: string): stri
   let analysis = `### 📈 ${formatPeriod(period)} 关键财务指标\n\n`;
   
   // 总资产
-  const totalAssets = findMetricByKeywords(metrics, ['总资产', '资产总额', 'Total Assets']);
+  const totalAssets = findMetric(metrics, ['总资产', '资产合计', '资产总计', '资产总额']);
   if (totalAssets) {
     analysis += `- **总资产**: ${formatCurrency(totalAssets)}\n`;
   }
   
   // 总负债
-  const totalLiabilities = findMetricByKeywords(metrics, ['总负债', '负债总额', 'Total Liabilities']);
+  const totalLiabilities = findMetric(metrics, ['总负债', '负债合计', '负债总计', '负债总额']);
   if (totalLiabilities) {
     analysis += `- **总负债**: ${formatCurrency(totalLiabilities)}\n`;
   }
   
   // 净资产/股东权益
-  const equity = findMetricByKeywords(metrics, [
-    '股东权益', '净资产', '权益总额', 'Total Equity', 'Stockholder Equity'
+  const equity = findMetric(metrics, [
+    '股东权益合计', '归属于母公司股东权益', '股东权益'
   ]);
   if (equity) {
     analysis += `- **股东权益**: ${formatCurrency(equity)}\n`;
@@ -252,30 +254,18 @@ function generateBalanceKeyMetrics(items: UsBalanceItem[], period: string): stri
   }
   
   // 流动资产
-  const currentAssets = findMetricByKeywords(metrics, ['流动资产', 'Current Assets']);
+  const currentAssets = findMetric(metrics, ['流动资产合计']);
   if (currentAssets) {
     analysis += `- **流动资产**: ${formatCurrency(currentAssets)}\n`;
   }
   
   // 现金及现金等价物
-  const cash = findMetricByKeywords(metrics, [
-    '现金及现金等价物', 'Cash and Cash Equivalents'
+  const cash = findMetric(metrics, [
+    '现金及现金等价物'
   ]);
   if (cash) {
     analysis += `- **现金及现金等价物**: ${formatCurrency(cash)}\n`;
   }
   
   return analysis;
-}
-
-// 根据关键词查找指标值
-function findMetricByKeywords(metrics: { [key: string]: number | null }, keywords: string[]): number | null {
-  for (const [key, value] of Object.entries(metrics)) {
-    for (const keyword of keywords) {
-      if (key.includes(keyword)) {
-        return value;
-      }
-    }
-  }
-  return null;
 }

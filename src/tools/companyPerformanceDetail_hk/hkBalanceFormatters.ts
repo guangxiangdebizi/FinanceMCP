@@ -1,3 +1,5 @@
+import { findMetric } from '../statementMetrics.js';
+
 // 港股资产负债表数据格式化器
 
 export interface HkBalanceItem {
@@ -39,7 +41,7 @@ export function formatHkBalanceData(data: HkBalanceItem[], ts_code: string, data
     // 资产部分
     if (categorizedData.assets.length > 0) {
       content += `### 💰 资产部分\n\n`;
-      content += `| 资产科目 | 金额(港币) | 备注 |\n`;
+      content += `| 资产科目 | 金额(人民币) | 备注 |\n`;
       content += `|---------|-----------|------|\n`;
       
       for (const item of categorizedData.assets) {
@@ -52,7 +54,7 @@ export function formatHkBalanceData(data: HkBalanceItem[], ts_code: string, data
     // 负债部分
     if (categorizedData.liabilities.length > 0) {
       content += `### 📊 负债部分\n\n`;
-      content += `| 负债科目 | 金额(港币) | 备注 |\n`;
+      content += `| 负债科目 | 金额(人民币) | 备注 |\n`;
       content += `|---------|-----------|------|\n`;
       
       for (const item of categorizedData.liabilities) {
@@ -65,7 +67,7 @@ export function formatHkBalanceData(data: HkBalanceItem[], ts_code: string, data
     // 权益部分
     if (categorizedData.equity.length > 0) {
       content += `### 🏛️ 所有者权益部分\n\n`;
-      content += `| 权益科目 | 金额(港币) | 备注 |\n`;
+      content += `| 权益科目 | 金额(人民币) | 备注 |\n`;
       content += `|---------|-----------|------|\n`;
       
       for (const item of categorizedData.equity) {
@@ -83,7 +85,7 @@ export function formatHkBalanceData(data: HkBalanceItem[], ts_code: string, data
   // 添加数据说明
   content += `\n## 📋 数据说明\n\n`;
   content += `- **数据来源**: Tushare港股财务数据\n`;
-  content += `- **货币单位**: 港币\n`;
+  content += `- **货币单位**: 人民币\n`;
   content += `- **更新时间**: ${new Date().toLocaleDateString('zh-CN')}\n`;
   content += `- **数据条数**: ${data.length} 条财务科目数据\n`;
 
@@ -208,19 +210,19 @@ function generateBalanceKeyMetrics(items: HkBalanceItem[], period: string): stri
   let analysis = `### 📈 ${formatPeriod(period)} 关键财务指标\n\n`;
   
   // 总资产
-  const totalAssets = findMetricByKeywords(metrics, ['总资产', '资产总额']);
+  const totalAssets = findMetric(metrics, ['总资产', '资产总额', '资产总计']);
   if (totalAssets) {
     analysis += `- **总资产**: ${formatCurrency(totalAssets)}\n`;
   }
   
   // 总负债
-  const totalLiabilities = findMetricByKeywords(metrics, ['总负债', '负债总额']);
+  const totalLiabilities = findMetric(metrics, ['总负债', '负债总额', '负债合计']);
   if (totalLiabilities) {
     analysis += `- **总负债**: ${formatCurrency(totalLiabilities)}\n`;
   }
   
   // 净资产/股东权益
-  const equity = findMetricByKeywords(metrics, ['股东权益', '净资产', '权益总额']);
+  const equity = findMetric(metrics, ['股东权益']);
   if (equity) {
     analysis += `- **股东权益**: ${formatCurrency(equity)}\n`;
   }
@@ -233,15 +235,3 @@ function generateBalanceKeyMetrics(items: HkBalanceItem[], period: string): stri
   
   return analysis;
 }
-
-// 根据关键词查找指标值
-function findMetricByKeywords(metrics: { [key: string]: number | null }, keywords: string[]): number | null {
-  for (const [key, value] of Object.entries(metrics)) {
-    for (const keyword of keywords) {
-      if (key.includes(keyword)) {
-        return value;
-      }
-    }
-  }
-  return null;
-} 

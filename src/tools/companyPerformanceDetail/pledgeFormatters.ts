@@ -1,3 +1,5 @@
+import { convertUnit, parseNumber } from '../../utils/units.js';
+
 // 股权质押数据格式化器
 
 // 格式化股权质押统计数据
@@ -19,43 +21,42 @@ export function formatPledgeStat(data: any[]): string {
   const latestData = sortedData[0];
   output += `### 📊 最新质押概况\n\n`;
   output += `**截止日期**: ${formatDate(latestData.end_date)}\n`;
-  output += `**质押次数**: ${latestData.pledge_count || 0} 次\n`;
-  output += `**质押比例**: ${(parseFloat(latestData.pledge_ratio) || 0).toFixed(2)}%\n`;
-  output += `**总股本**: ${formatNumber((parseFloat(latestData.total_share) || 0) * 10000)} 股\n\n`;
+  output += `**质押次数**: ${latestData.pledge_count ?? 'N/A'} 次\n`;
+  output += `**质押比例**: ${percentOf(latestData.pledge_ratio)}\n`;
+  output += `**总股本**: ${sharesOf(latestData.total_share)}\n\n`;
 
-  const unrestPledge = parseFloat(latestData.unrest_pledge) || 0;
-  const restPledge = parseFloat(latestData.rest_pledge) || 0;
-  const totalPledge = unrestPledge + restPledge;
-
+  const unrested = parseNumber(latestData.unrest_pledge);
+  const rested = parseNumber(latestData.rest_pledge);
   output += `**质押股份详情**:\n`;
-  output += `- 无限售股质押: ${formatNumber(unrestPledge * 10000)} 股\n`;
-  output += `- 限售股质押: ${formatNumber(restPledge * 10000)} 股\n`;
-  output += `- 质押股份合计: ${formatNumber(totalPledge * 10000)} 股\n\n`;
+  output += `- 无限售股质押: ${sharesOf(unrested)}\n`;
+  output += `- 限售股质押: ${sharesOf(rested)}\n`;
+  output += `- 质押股份合计: ${sharesOf(unrested === undefined || rested === undefined ? undefined : unrested + rested)}\n\n`;
 
   // 历史趋势分析
   output += `### 📈 质押趋势分析\n\n`;
 
   // 计算统计指标
-  const pledgeRatios = sortedData.map(item => parseFloat(item.pledge_ratio) || 0);
-  const pledgeCounts = sortedData.map(item => parseInt(item.pledge_count) || 0);
-  
-  const maxRatio = Math.max(...pledgeRatios);
-  const minRatio = Math.min(...pledgeRatios);
-  const avgRatio = pledgeRatios.reduce((sum: number, ratio: number) => sum + ratio, 0) / pledgeRatios.length;
-  
-  const maxCount = Math.max(...pledgeCounts);
-  const minCount = Math.min(...pledgeCounts);
-  const avgCount = pledgeCounts.reduce((sum: number, count: number) => sum + count, 0) / pledgeCounts.length;
+  const statistics = (field: string, digits: number, unit: string) => {
+    const values = sortedData.map(item => parseNumber(item[field])).filter(value => value !== undefined);
+    const show = (value: number, decimals = digits) => (values.length ? `${value.toFixed(decimals)}${unit}` : 'N/A');
+    return {
+      max: show(Math.max(...values)),
+      min: show(Math.min(...values)),
+      average: show(values.reduce((sum, value) => sum + value, 0) / values.length, Math.max(digits, 1)),
+    };
+  };
+  const ratios = statistics('pledge_ratio', 2, '%');
+  const counts = statistics('pledge_count', 0, ' 次');
 
   output += `**质押比例统计**:\n`;
-  output += `- 最高质押比例: ${maxRatio.toFixed(2)}%\n`;
-  output += `- 最低质押比例: ${minRatio.toFixed(2)}%\n`;
-  output += `- 平均质押比例: ${avgRatio.toFixed(2)}%\n\n`;
+  output += `- 最高质押比例: ${ratios.max}\n`;
+  output += `- 最低质押比例: ${ratios.min}\n`;
+  output += `- 平均质押比例: ${ratios.average}\n\n`;
 
   output += `**质押次数统计**:\n`;
-  output += `- 最多质押次数: ${maxCount} 次\n`;
-  output += `- 最少质押次数: ${minCount} 次\n`;
-  output += `- 平均质押次数: ${avgCount.toFixed(1)} 次\n\n`;
+  output += `- 最多质押次数: ${counts.max}\n`;
+  output += `- 最少质押次数: ${counts.min}\n`;
+  output += `- 平均质押次数: ${counts.average}\n\n`;
 
   // 详细历史记录表格
   output += `### 📋 历史质押记录\n\n`;
@@ -64,11 +65,11 @@ export function formatPledgeStat(data: any[]): string {
 
   for (const item of sortedData.slice(0, 15)) { // 显示最近15条记录
     const endDate = formatDate(item.end_date);
-    const pledgeCount = item.pledge_count || 0;
-    const pledgeRatio = (parseFloat(item.pledge_ratio) || 0).toFixed(2);
-    const unrestPledge = formatNumber((parseFloat(item.unrest_pledge) || 0) * 10000) + ' 股';
-    const restPledge = formatNumber((parseFloat(item.rest_pledge) || 0) * 10000) + ' 股';
-    const totalShare = formatNumber((parseFloat(item.total_share) || 0) * 10000) + ' 股';
+    const pledgeCount = item.pledge_count ?? 'N/A';
+    const pledgeRatio = parseNumber(item.pledge_ratio)?.toFixed(2) ?? 'N/A';
+    const unrestPledge = sharesOf(item.unrest_pledge);
+    const restPledge = sharesOf(item.rest_pledge);
+    const totalShare = sharesOf(item.total_share);
 
     output += `| ${endDate} | ${pledgeCount} | ${pledgeRatio} | ${unrestPledge} | ${restPledge} | ${totalShare} |\n`;
   }
@@ -77,9 +78,10 @@ export function formatPledgeStat(data: any[]): string {
     output += `\n*注: 仅显示最近15条记录，共${sortedData.length}条记录*\n`;
   }
 
-  // 风险评估
+  // 风险评估：没有质押比例就不评级
+  const currentRatio = parseNumber(latestData.pledge_ratio);
+  if (currentRatio === undefined) return `${output}\n`;
   output += `\n### ⚠️ 质押风险评估\n\n`;
-  const currentRatio = parseFloat(latestData.pledge_ratio) || 0;
   
   let riskLevel = '';
   let riskColor = '';
@@ -142,48 +144,29 @@ export function formatPledgeDetail(data: any[]): string {
   output += `- 未解押记录: ${unreleased.length} 条\n`;
   output += `- 已解押记录: ${released.length} 条\n\n`;
 
-  // 按股东分组统计
-  const holderStats = new Map<string, {
-    totalPledge: number;
-    totalHolding: number;
-    count: number;
-    unreleased: number;
-  }>();
+  // 按股东取最近一次公告：pledged_amount 是该股东当时的质押总数，各笔 pledge_amount 相加会重复计入已解押部分
+  const holders = new Map<string, any[]>();
+  for (const item of sortedData) {
+    const name = item.holder_name || '未知股东';
+    holders.set(name, [...(holders.get(name) ?? []), item]);
+  }
+  const ranked = [...holders].map(([name, records]) => {
+    const latest = records.find(record => parseNumber(record.pledged_amount) !== undefined) ?? records[0];
+    return {
+      name,
+      count: records.length,
+      open: records.filter(record => record.is_release !== 'Y' && record.is_release !== '是').length,
+      pledged: parseNumber(latest.pledged_amount),
+      holding: parseNumber(latest.holding_amount),
+    };
+  }).sort((left, right) => (right.pledged ?? -1) - (left.pledged ?? -1)).slice(0, 10);
 
-  sortedData.forEach(item => {
-    const holderName = item.holder_name || '未知股东';
-    if (!holderStats.has(holderName)) {
-      holderStats.set(holderName, {
-        totalPledge: 0,
-        totalHolding: parseFloat(item.holding_amount) || 0,
-        count: 0,
-        unreleased: 0
-      });
-    }
-    
-    const stats = holderStats.get(holderName)!;
-    stats.totalPledge += parseFloat(item.pledge_amount) || 0;
-    stats.count++;
-    if (item.is_release !== 'Y' && item.is_release !== '是') {
-      stats.unreleased++;
-    }
-  });
-
-  // 股东质押排名
   output += `### 👥 主要质押股东\n\n`;
-  output += `| 股东名称 | 质押次数 | 未解押次数 | 累计质押数量 | 持股总数 | 质押比例(%) |\n`;
+  output += `| 股东名称 | 质押次数 | 未解押次数 | 当前质押总数 | 持股总数 | 质押比例(%) |\n`;
   output += `|---------|---------|-----------|------------|---------|------------|\n`;
-
-  const sortedHolders = Array.from(holderStats.entries())
-    .sort((a, b) => b[1].totalPledge - a[1].totalPledge)
-    .slice(0, 10);
-
-  for (const [holderName, stats] of sortedHolders) {
-    const pledgeRatio = stats.totalHolding > 0 
-      ? ((stats.totalPledge / stats.totalHolding) * 100).toFixed(2)
-      : '-';
-    
-    output += `| ${holderName} | ${stats.count} | ${stats.unreleased} | ${formatNumber(stats.totalPledge * 10000)} 股 | ${formatNumber(stats.totalHolding * 10000)} 股 | ${pledgeRatio} |\n`;
+  for (const { name, count, open, pledged, holding } of ranked) {
+    const ratio = pledged !== undefined && holding ? ((pledged / holding) * 100).toFixed(2) : 'N/A';
+    output += `| ${name} | ${count} | ${open} | ${sharesOf(pledged)} | ${sharesOf(holding)} | ${ratio} |\n`;
   }
 
   output += '\n';
@@ -197,10 +180,10 @@ export function formatPledgeDetail(data: any[]): string {
     for (const item of unreleased.slice(0, 10)) {
       const annDate = formatDate(item.ann_date);
       const holderName = item.holder_name || '未知';
-      const pledgeAmount = formatNumber((parseFloat(item.pledge_amount) || 0) * 10000) + ' 股';
+      const pledgeAmount = sharesOf(item.pledge_amount);
       const startDate = formatDate(item.start_date);
       const endDate = formatDate(item.end_date);
-      const totalRatio = (parseFloat(item.p_total_ratio) || 0).toFixed(4);
+      const totalRatio = parseNumber(item.p_total_ratio)?.toFixed(4) ?? 'N/A';
       const pledgor = item.pledgor || '-';
 
       output += `| ${annDate} | ${holderName} | ${pledgeAmount} | ${startDate} | ${endDate} | ${totalRatio} | ${pledgor} |\n`;
@@ -223,7 +206,7 @@ export function formatPledgeDetail(data: any[]): string {
     for (const item of recentReleased) {
       const releaseDate = formatDate(item.release_date);
       const holderName = item.holder_name || '未知';
-      const pledgeAmount = formatNumber((parseFloat(item.pledge_amount) || 0) * 10000) + ' 股';
+      const pledgeAmount = sharesOf(item.pledge_amount);
       const period = `${formatDate(item.start_date)} 至 ${formatDate(item.end_date)}`;
       const pledgor = item.pledgor || '-';
 
@@ -234,6 +217,17 @@ export function formatPledgeDetail(data: any[]): string {
   output += '\n';
 
   return output;
+}
+
+/** Tushare 的质押股数单位是万股。 */
+function sharesOf(value: unknown): string {
+  const amount = parseNumber(value);
+  return amount === undefined ? 'N/A' : `${formatNumber(convertUnit(amount, '万股', '股'))} 股`;
+}
+
+function percentOf(value: unknown): string {
+  const ratio = parseNumber(value);
+  return ratio === undefined ? 'N/A' : `${ratio.toFixed(2)}%`;
 }
 
 // 格式化日期显示
