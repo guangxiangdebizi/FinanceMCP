@@ -1,4 +1,5 @@
 import { callTushare } from '../client.js';
+import { failed } from '../../../utils/failure.js';
 
 export const futuresData = {
   async run(args: { trade_date: string; symbol?: string; broker?: string }) {
@@ -27,12 +28,12 @@ export const futuresData = {
       return { content: [{ type: 'text', text }] };
     } catch (error) {
       console.error('期货持仓数据查询错误:', error);
-      return {
+      return failed(error, {
         content: [{
           type: 'text',
           text: `查询期货持仓数据时发生错误: ${error instanceof Error ? error.message : '未知错误'}`
         }]
-      };
+      });
     }
   }
 };

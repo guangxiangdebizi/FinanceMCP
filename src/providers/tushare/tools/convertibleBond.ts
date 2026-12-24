@@ -1,5 +1,6 @@
 import { TUSHARE_CONFIG } from '../config.js';
 import { callTushare } from '../client.js';
+import { failed } from '../../../utils/failure.js';
 
 export const convertibleBond = {
   async run(args: { 
@@ -112,6 +113,9 @@ export const convertibleBond = {
         ? ['basic', 'issue']  // info类型查询所有可用数据
         : [args.data_type];
 
+      /** Rethrown when no request succeeded, so the caller learns why. */
+      let firstError: unknown;
+
       for (const dataType of dataTypes) {
         try {
           const result = await fetchConvertibleBondData(
@@ -131,6 +135,7 @@ export const convertibleBond = {
             });
           }
         } catch (error) {
+          firstError ??= error;
           console.warn(`获取${dataType}数据失败:`, error);
           results.push({
             type: dataType,
@@ -143,6 +148,8 @@ export const convertibleBond = {
         throw new Error(`未找到相关可转债数据`);
       }
 
+      if (firstError && results.every(result => result.error)) throw firstError;
+
       // 格式化输出
       const formattedOutput = formatConvertibleBondData(results, args.ts_code);
       
@@ -152,12 +159,12 @@ export const convertibleBond = {
 
     } catch (error) {
       console.error('可转债数据查询错误:', error);
-      return {
+      return failed(error, {
         content: [{ 
           type: "text", 
           text: `查询可转债数据时发生错误: ${error instanceof Error ? error.message : '未知错误'}` 
         }]
-      };
+      });
     }
   }
 };

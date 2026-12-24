@@ -1,5 +1,6 @@
 import { TUSHARE_CONFIG } from '../config.js';
 import { NewsItem } from '../../../tools/newsItem.js';
+import { failed } from '../../../utils/failure.js';
 
 function normalizeText(text: string): string {
   return (text || '')
@@ -178,7 +179,7 @@ export const hotNews = {
         ]
       };
     } catch (error) {
-      return { content: [{ type: 'text', text: `# 7x24 热点 获取失败\n\n错误: ${error instanceof Error ? error.message : '未知错误'}` }] };
+      return failed(error, { content: [{ type: 'text', text: `# 7x24 热点 获取失败\n\n错误: ${error instanceof Error ? error.message : '未知错误'}` }] });
     }
   }
 };

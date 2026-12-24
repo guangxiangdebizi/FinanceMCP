@@ -25,6 +25,8 @@ export class ProviderError extends Error {
     readonly kind: ProviderErrorKind,
     message: string,
     readonly retryAfterMs?: number,
+    /** Replaces the generic wording for `kind`. Must be safe to show to the caller. */
+    readonly reason?: string,
   ) {
     super(message);
     this.name = 'ProviderError';

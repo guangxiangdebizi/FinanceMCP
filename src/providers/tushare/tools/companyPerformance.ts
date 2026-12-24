@@ -27,6 +27,7 @@ import { formatShareFloat } from '../../../tools/companyPerformanceDetail/shareF
 import { formatRepurchase } from '../../../tools/companyPerformanceDetail/repurchaseFormatters.js';
 import { formatTop10Holders, formatTop10FloatHolders } from '../../../tools/companyPerformanceDetail/top10HoldersFormatters.js';
 import { formatPledgeStat, formatPledgeDetail } from '../../../tools/companyPerformanceDetail/pledgeFormatters.js';
+import { failed } from '../../../utils/failure.js';
 
 export const companyPerformance = {
   async run(args: {
@@ -78,6 +79,9 @@ export const companyPerformance = {
         return { content: [{ type: 'text', text }] };
       }
 
+      /** Rethrown when no request succeeded, so the caller learns why. */
+      let firstError: unknown;
+
       // 处理主营业务融合调用
       if (args.data_type === 'mainbz') {
         // 主营业务融合模式：直接在这里处理三个主营业务类型
@@ -107,10 +111,13 @@ export const companyPerformance = {
               combinedData.push(...result.data);
             }
           } catch (error) {
+            firstError ??= error;
             console.warn(`获取主营业务构成数据失败 (${businessNames[businessType as keyof typeof businessNames]}):`, error);
           }
         }
         
+        if (firstError && combinedData.length === 0) throw firstError;
+
         if (combinedData.length > 0) {
           results.push({
             type: 'mainbz',
@@ -124,6 +131,8 @@ export const companyPerformance = {
           });
         }
         
+        if (firstError && results.every(result => result.error)) throw firstError;
+
         // 格式化输出
         const formattedOutput = formatFinancialData(results, args.ts_code);
         
@@ -156,6 +165,7 @@ export const companyPerformance = {
             });
           }
         } catch (error) {
+          firstError ??= error;
           console.warn(`获取${dataType}数据失败:`, error);
           results.push({
             type: dataType,
@@ -168,6 +178,8 @@ export const companyPerformance = {
         throw new Error(`未找到股票${args.ts_code}的综合表现数据`);
       }
 
+      if (firstError && results.every(result => result.error)) throw firstError;
+
       // 格式化输出
       const formattedOutput = formatFinancialData(results, args.ts_code);
       
@@ -177,12 +189,12 @@ export const companyPerformance = {
 
     } catch (error) {
       console.error('公司综合表现查询错误:', error);
-      return {
+      return failed(error, {
         content: [{ 
           type: "text", 
           text: `查询公司综合表现数据时发生错误: ${error instanceof Error ? error.message : '未知错误'}` 
         }]
-      };
+      });
     }
   }
 };

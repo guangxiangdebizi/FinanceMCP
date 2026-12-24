@@ -1,6 +1,7 @@
 import { parseNumber } from '../../../utils/units.js';
 import { TUSHARE_CONFIG } from '../config.js';
 import { resolveStockCodes } from '../stockCodeResolver.js';
+import { failed } from '../../../utils/failure.js';
 
 type PriceSummary = {
   open_at_start: number | null;
@@ -408,10 +409,10 @@ export const csiIndexConstituents = {
         content: [ { type: 'text', text: out + stockExplanation } ]
       };
     } catch (error) {
-      return {
+      return failed(error, {
         content: [ { type: 'text', text: `❌ CSI指数成分摘要查询失败: ${error instanceof Error ? error.message : String(error)}` } ],
         isError: true
-      };
+      });
     }
   }
 };

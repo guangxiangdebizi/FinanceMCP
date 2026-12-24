@@ -1,6 +1,7 @@
 import { convertUnit, parseNumber, type Unit } from '../../../utils/units.js';
 import { TUSHARE_CONFIG } from '../config.js';
 import { callTushare } from '../client.js';
+import { failed } from '../../../utils/failure.js';
 
 export const moneyFlow = {
   async run(args: {
@@ -116,12 +117,12 @@ export const moneyFlow = {
 
     } catch (error) {
       console.error('资金流向数据查询错误:', error);
-      return {
+      return failed(error, {
         content: [{ 
           type: "text", 
           text: `查询资金流向数据时发生错误: ${error instanceof Error ? error.message : '未知错误'}` 
         }]
-      };
+      });
     }
   }
 };

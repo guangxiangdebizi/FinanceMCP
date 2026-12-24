@@ -1,11 +1,12 @@
 /** Adapts the existing tool formatters, which report failures as text, to the provider contract. */
 import { resultText, type ToolResult } from '../toolResult.js';
+import { failureOf } from '../utils/failure.js';
 import type { BuiltinResult } from './extension.js';
 import { ProviderError, type ProviderErrorKind, type ToolRequest } from './types.js';
 
 export type ToolRunner = (args: Readonly<Record<string, any>>) => Promise<ToolResult>;
 
-/** Builtin tools do not say why they failed, so every failure keeps the generic reason. */
+/** Used when a builtin tool did not mark why it failed. */
 export const BUILTIN_FAILURE_REASONS: Partial<Record<ProviderErrorKind, string>> = { unavailable: '调用失败' };
 
 function isFailureText(text: string): boolean {
@@ -17,7 +18,10 @@ function isFailureText(text: string): boolean {
 /** The upstream text stays out of the error, because it may quote request details. */
 export function fromBuiltinResult(original: ToolResult): BuiltinResult {
   const text = resultText(original);
-  if (isFailureText(text)) throw new ProviderError('unavailable', '内置工具返回了失败结果');
+  if (isFailureText(text)) {
+    const failure = failureOf(original);
+    throw new ProviderError(failure?.kind ?? 'unavailable', '内置工具返回了失败结果', undefined, failure?.reason);
+  }
   return { kind: 'text', text, original };
 }
 
