@@ -107,7 +107,7 @@ export async function routeToolCall(
       if (error instanceof ProviderError && error.kind === 'invalid_input') throw error;
       attempts.push({
         provider,
-        failure: error instanceof ProviderError ? reasonFor(provider, error.kind) : '调用失败',
+        failure: error instanceof ProviderError ? error.reason ?? reasonFor(provider, error.kind) : '调用失败',
       });
     }
   }
@@ -116,6 +116,7 @@ export async function routeToolCall(
     ? attempts.map(attemptLabel).join(' → ')
     : '没有已配置且支持该请求的数据源';
   return {
+    isError: true,
     content: [{
       type: 'text',
       text: `数据来源: 无\n数据源路由: ${route}\n\n# 数据查询失败\n\n没有可用的数据源完成本次请求。`,

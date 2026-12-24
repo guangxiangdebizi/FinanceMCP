@@ -1,6 +1,7 @@
 import { removeDuplicates } from './dedupe.js';
 import { searchBaiduNews } from './baiduNews.js';
 import { NewsItem } from '../../tools/newsItem.js';
+import { failed } from '../../utils/failure.js';
 
 export const financeNews = {
   async run(args: { 
@@ -45,14 +46,14 @@ export const financeNews = {
       };
     } catch (error) {
       console.error('搜索财经新闻时发生错误:', error);
-      return {
+      return failed(error, {
         content: [
           {
             type: "text",
             text: `# ${args.query || '财经新闻'} 搜索失败\n\n错误信息: ${error instanceof Error ? error.message : '未知错误'}`
           }
         ]
-      };
+      });
     }
   }
 };

@@ -8,6 +8,7 @@ import {
   normalizeOptionalDate,
   normalizeOptionalEnumInput,
 } from '../../../utils/inputValidation.js';
+import { failed } from '../../../utils/failure.js';
 
 export const indexData = {
   async run(args: { code: string; start_date?: string; end_date?: string; data_type?: string }) {
@@ -233,14 +234,14 @@ export const indexData = {
         ? '输入参数无效，请按支持格式提交指数代码和数据类型。'
         : '暂时无法获取指数数据，请稍后重试并检查参数。';
       
-      return {
+      return failed(error, {
         content: [
           {
             type: "text",
             text: `# 获取指数数据失败\n\n${message}\n\n请检查指数代码是否正确，常用指数代码：\n- 上证指数: 000001.SH\n- 深证成指: 399001.SZ\n- 创业板指: 399006.SZ\n- 沪深300: 000300.SH\n- 中证500: 000905.SH`
           }
         ]
-      };
+      });
     }
   }
 }; 

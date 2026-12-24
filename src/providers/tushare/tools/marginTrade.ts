@@ -1,5 +1,6 @@
 import { convertUnit, parseNumber } from '../../../utils/units.js';
 import { TUSHARE_CONFIG } from '../config.js';
+import { failed } from '../../../utils/failure.js';
 
 export const marginTrade = {
   async run(args: { 
@@ -64,12 +65,12 @@ export const marginTrade = {
 
     } catch (error) {
       console.error('融资融券数据查询错误:', error);
-      return {
+      return failed(error, {
         content: [{ 
           type: "text", 
           text: `查询融资融券数据时发生错误: ${error instanceof Error ? error.message : '未知错误'}` 
         }]
-      };
+      });
     }
   }
 };

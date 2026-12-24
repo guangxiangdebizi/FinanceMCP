@@ -3,6 +3,7 @@ import { formatUsIncomeData } from '../../../tools/companyPerformanceDetail_us/u
 import { formatUsBalanceData } from '../../../tools/companyPerformanceDetail_us/usBalanceFormatters.js';
 import { formatUsCashflowData } from '../../../tools/companyPerformanceDetail_us/usCashflowFormatters.js';
 import { formatUsIndicatorData } from '../../../tools/companyPerformanceDetail_us/usIndicatorFormatters.js';
+import { failed } from '../../../utils/failure.js';
 
 export const companyPerformance_us = {
   async run(args: { 
@@ -86,7 +87,7 @@ export const companyPerformance_us = {
 
     } catch (error) {
       console.error('美股公司业绩查询错误:', error);
-      return {
+      return failed(error, {
         content: [
           {
             type: "text",
@@ -94,7 +95,7 @@ export const companyPerformance_us = {
           }
         ],
         isError: true
-      };
+      });
     }
   }
 };

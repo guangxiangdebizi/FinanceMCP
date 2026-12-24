@@ -1,7 +1,7 @@
 import {
   fmt, minutesFailure, prepareMinutesRequest, safeNum, type StockDataMinutesArgs,
 } from '../../tools/stockDataDetail/minutesRequest.js';
-import { fetchKlines, parseBinanceSymbol } from './klines.js';
+import { fetchKlines, klineNotice, parseBinanceSymbol } from './klines.js';
 
 /** 加密币对分钟K线（Binance /api/v3/klines）。 */
 export async function runCryptoMinutes(args: StockDataMinutesArgs) {
@@ -67,6 +67,7 @@ export async function runCryptoMinutes(args: StockDataMinutesArgs) {
     let out = `# ${args.code} 分钟K线（${freq}，Binance）\n\n`;
     out += `查询区间: ${startTime} - ${endTime}\n`;
     out += `返回条数: ${rows.length}\n\n`;
+    out += await klineNotice(symbol, allKlines, endMs);
     const headers = ['时间', '开盘', '最高', '最低', '收盘', '成交量'];
     out += `| ${headers.join(' | ')} |\n`;
     out += `|${headers.map(() => '--------').join('|')}|\n`;

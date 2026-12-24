@@ -1,6 +1,7 @@
 import { parseNumber } from '../../../utils/units.js';
 import { TUSHARE_CONFIG } from '../config.js';
 import { resolveStockCodes, extractStockCodes } from '../stockCodeResolver.js';
+import { failed } from '../../../utils/failure.js';
 
 type Listing = { code: string; reason: string; buy: number; sell: number };
 
@@ -104,10 +105,10 @@ export const dragonTigerInst = {
         clearTimeout(timeoutId);
       }
     } catch (error) {
-      return {
+      return failed(error, {
         content: [ { type: 'text', text: `❌ 查询失败: ${error instanceof Error ? error.message : String(error)}` } ],
         isError: true
-      };
+      });
     }
   }
 };

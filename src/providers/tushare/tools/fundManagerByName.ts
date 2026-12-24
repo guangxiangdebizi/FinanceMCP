@@ -1,4 +1,5 @@
 import { TUSHARE_CONFIG } from '../config.js';
+import { failed } from '../../../utils/failure.js';
 // 基金经理按姓名查询工具
 // 类型定义
 interface FundRecord {
@@ -359,8 +360,8 @@ export async function runFundManagerByName(args: {
     };
 
   } catch (error) {
-    return {
+    return failed(error, {
       content: [{ type: "text", text: `查询基金经理信息时发生错误: ${error instanceof Error ? error.message : String(error)}` }]
-    };
+    });
   }
 } 

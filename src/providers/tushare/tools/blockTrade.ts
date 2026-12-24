@@ -1,5 +1,6 @@
 import { TUSHARE_CONFIG } from '../config.js';
 import { resolveStockCodes } from '../stockCodeResolver.js';
+import { failed } from '../../../utils/failure.js';
 
 export const blockTrade = {
   async run(args: { code?: string; start_date: string; end_date: string }) {
@@ -96,12 +97,12 @@ export const blockTrade = {
 
     } catch (error) {
       console.error('大宗交易查询错误:', error);
-      return {
+      return failed(error, {
         content: [{ 
           type: "text", 
           text: `查询大宗交易数据时发生错误: ${error instanceof Error ? error.message : '未知错误'}` 
         }]
-      };
+      });
     }
   }
 };

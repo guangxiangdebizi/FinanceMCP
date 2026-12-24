@@ -1,3 +1,4 @@
+import { failed } from '../../utils/failure.js';
 /** stock_data_minutes 的来源无关部分：时间、频率、市场的归一化与校验，以及失败文案。 */
 export type StockDataMinutesArgs = {
   code: string;
@@ -56,13 +57,13 @@ export function prepareMinutesRequest(args: StockDataMinutesArgs) {
 }
 
 export function minutesFailure(err: unknown) {
-  return {
+  return failed(err, {
     content: [{
       type: 'text',
       text: `获取分钟K线失败：${err instanceof Error ? err.message : String(err)}`
     }],
     isError: true
-  };
+  });
 }
 
 export function safeNum(v: any): number | null {

@@ -5,6 +5,7 @@ import {
   normalizeEnumInput,
   normalizeOptionalDate,
 } from '../../../utils/inputValidation.js';
+import { failed } from '../../../utils/failure.js';
 
 export const macroEcon = {
   async run(args: { indicator: string; start_date?: string; end_date?: string }) {
@@ -414,14 +415,14 @@ ${tableRows.join('\n')}
         ? '输入参数无效，请选择受支持的宏观经济指标。'
         : '暂时无法获取宏观经济数据，请稍后重试并检查参数。';
       
-      return {
+      return failed(error, {
         content: [
           {
             type: "text",
             text: ` 获取宏观经济数据失败\n\n${message}\n\n支持的指标类型: \n- shibor: 上海银行间同业拆放利率\n- lpr: 贷款市场报价利率\n- gdp: 国内生产总值\n- cpi: 居民消费价格指数\n- ppi: 工业生产者出厂价格指数\n- cn_m: 货币供应量\n- cn_pmi: 采购经理指数\n- cn_sf: 社会融资规模\n- shibor_quote: Shibor银行报价数据\n- libor: 伦敦银行间同业拆借利率\n- hibor: 香港银行间同业拆借利率`
           }
         ]
-      };
+      });
     }
   }
 };

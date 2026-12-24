@@ -2,6 +2,7 @@ import { TUSHARE_CONFIG } from '../config.js';
 import { formatHkIncomeData } from '../../../tools/companyPerformanceDetail_hk/hkIncomeFormatters.js';
 import { formatHkBalanceData } from '../../../tools/companyPerformanceDetail_hk/hkBalanceFormatters.js';
 import { formatHkCashflowData } from '../../../tools/companyPerformanceDetail_hk/hkCashflowFormatters.js';
+import { failed } from '../../../utils/failure.js';
 
 export const companyPerformance_hk = {
   async run(args: { 
@@ -83,7 +84,7 @@ export const companyPerformance_hk = {
 
     } catch (error) {
       console.error('港股公司业绩查询错误:', error);
-      return {
+      return failed(error, {
         content: [
           {
             type: "text",
@@ -91,7 +92,7 @@ export const companyPerformance_hk = {
           }
         ],
         isError: true
-      };
+      });
     }
   }
 };
