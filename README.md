@@ -19,7 +19,6 @@
 
   <p>
     <a href="https://mcptoplist.com/server/pulsemcp%2Fguangxiangdebizi-finance-market-data"><img src="https://mcptoplist.com/badge/pulsemcp%2Fguangxiangdebizi-finance-market-data.svg" alt="FinanceMCP rank on MCP Toplist" /></a>
-    <a href="https://smithery.ai/servers/@guangxiangdebizi/FinanceMCP"><img src="https://img.shields.io/badge/Smithery-Registry-171717?style=flat-square" alt="FinanceMCP on Smithery" /></a>
   </p>
 
   <p>
@@ -65,11 +64,12 @@ MarkiNote 则作为上层 **AI Agent 智能文档与知识管理系统**，负�
 | | 能力 | 说明 |
 |---|---|---|
 | 🔌 | **无侵入式扩展** | 保持现有 19 个 Tool 名称和参数，数据源选择由请求上下文完成 |
-| 🧭 | **智能路由** | 同时支持 Tushare、Qveris、Binance 与公开新闻源 |
+| 🧭 | **智能路由** | 同时支持 Tushare、Qveris、Twingly、恒生聚源、Binance 与公开数据源 |
 | 🔁 | **自动降级** | 首选来源未覆盖、超时、限流或不可用时按优先级继续尝试 |
 | 🏷️ | **来源透明** | 每次返回都标注实际数据来源；发生降级时同时返回完整路由 |
 | 🛡️ | **请求级隔离** | HTTP Key 通过 AsyncLocalStorage 隔离，日志统一脱敏 |
 | 📈 | **多市场覆盖** | A 股、港股、美股、指数、基金、债券、期货、外汇、宏观与加密资产 |
+| 🏦 | **恒生聚源** | 配置 Token 后，常用工具直接可用，另有 608 个只读接口可按关键词查找和调用，[用法](#gildata) |
 | 🆓 | **免 Key 公开数据** | 预测市场、加密行情、美股公告与财报、美债与政策利率、期货持仓、各国宏观、外汇，开箱即用 |
 | 🧮 | **技术指标引擎** | MACD、RSI、KDJ、BOLL、MA 自动扩展历史窗口后再计算，[口径公开](docs/calculation-methods.md) |
 | 🚀 | **双传输模式** | 同时支持本地 stdio 与远程 Streamable HTTP |
@@ -84,11 +84,12 @@ flowchart LR
     R -->|默认优先| T[Tushare]
     R -->|全球新闻| G[Twingly]
     R -->|可选扩展| Q[Qveris]
+    R -->|可选扩展| H[恒生聚源]
     R -->|Crypto| B[Binance]
     R -->|News / Time| L[公开源与本地计算]
     Q -. 未覆盖 / 超时 / 限流 .-> T
     T -. 不适用 .-> B
-    T & G & Q & B & L --> O[来源标注后的统一 MCP 结果]
+    T & G & Q & H & B & L --> O[来源标注后的统一 MCP 结果]
 ```
 
 ### HTTP 请求头
@@ -98,7 +99,7 @@ X-Tushare-Token: YOUR_TUSHARE_TOKEN
 X-Qveris-Api-Key: YOUR_QVERIS_API_KEY
 X-Twingly-Api-Key: YOUR_TWINGLY_API_KEY
 X-Gildata-Token: YOUR_GILDATA_TOKEN
-X-Finance-Source-Priority: twingly,qveris,tushare,binance
+X-Finance-Source-Priority: twingly,qveris,tushare,binance,gildata
 ```
 
 默认优先级：
@@ -131,7 +132,7 @@ tushare,twingly,qveris,binance,gildata
 > Twingly 是可选的全球新闻源。未提供 `X-Twingly-Api-Key` / `TWINGLY_API_KEY` 时不会调用。FinanceMCP 只返回标题、来源、时间、文章与站点标识、URL、语言/地区、栏目和去重元数据，不返回或持久化文章全文。
 
 > [!NOTE]
-> 恒生聚源是可选扩展。未提供 `X-Gildata-Token` / `GILDATA_TOKEN` 时不会调用。配置后，除了常用工具，还会多出三个目录工具 `data_api_search` / `data_api_describe` / `data_api_call`，可按中文关键词查找并调用聚源的只读接口。
+> 恒生聚源是可选扩展。未提供 `X-Gildata-Token` / `GILDATA_TOKEN` 时不会调用。配置后，除了常用工具，还会多出三个目录工具 `data_api_search` / `data_api_describe` / `data_api_call`，可按中文关键词查找并调用聚源的只读接口。覆盖范围和 Token 申请见 [恒生聚源 Token](#gildata)。
 
 ### 免 Key 公开数据
 
@@ -155,7 +156,7 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 
 ### 按凭证动态显示 Tools
 
-`tools/list` 会根据当前 MCP 请求实际携带的凭证裁剪工具目录：只传 Twingly Key 时展示两个现有新闻 Tools，只传 Qveris Key 时只展示 Qveris adapter 覆盖的现有 Tools，只传 Tushare Token 时只展示 Tushare 覆盖的 Tools；同时传入多种凭证时展示并集。没有凭证时仅展示公共数据源与本地工具。三个目录工具始终显示，其说明会列出当前请求能搜索的范围。`tools/call` 也执行相同校验，避免 AI 调用到当前请求无法使用的数据源。
+`tools/list` 会根据当前 MCP 请求实际携带的凭证裁剪工具目录：只传 Twingly Key 时展示两个现有新闻 Tools，只传 Qveris Key 时只展示 Qveris adapter 覆盖的现有 Tools，只传 Tushare Token 时只展示 Tushare 覆盖的 Tools，只传恒生聚源 Token 时展示它覆盖的 5 个常用 Tools；同时传入多种凭证时展示并集。没有凭证时仅展示公共数据源与本地工具。三个目录工具始终显示，其说明会列出当前请求能搜索的范围。`tools/call` 也执行相同校验，避免 AI 调用到当前请求无法使用的数据源。
 
 <a id="providers"></a>
 
@@ -166,7 +167,7 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 | **Tushare Pro** | 需要 Token | [注册账号](https://tushare.pro/document/1?doc_id=38) · [获取 Token](https://tushare.pro/document/1?doc_id=39) | stdio：`TUSHARE_TOKEN`；HTTP：`X-Tushare-Token` |
 | **Qveris** | 需要 API Key | [Dashboard / API Keys](https://qveris.ai/account?page=api-keys) · [官方文档](https://qveris.ai/docs) | stdio：`QVERIS_API_KEY`；HTTP：`X-Qveris-Api-Key` |
 | **Twingly News Search** | 需要 API Key | [Dashboard / API Key](https://app.twingly.com/) · [News API](https://www.twingly.com/news-api/) | stdio：`TWINGLY_API_KEY`；HTTP：`X-Twingly-Api-Key` |
-| **恒生聚源** | 需要 Token | [恒生聚源](https://www.gildata.com/) | stdio：`GILDATA_TOKEN`；HTTP：`X-Gildata-Token` |
+| **恒生聚源** | 需要 Token | [注册 / 获取密钥](https://ufe.gildata.com/allInDataTest/gildata-personal-center/#/login) · [官网](https://www.gildata.com/) | stdio：`GILDATA_TOKEN`；HTTP：`X-Gildata-Token` |
 | **Binance Public API** | **不需要** | [Spot REST API 文档](https://developers.binance.com/docs/binance-spot-api-docs/rest-api) | 无需配置；加密资产行情自动使用公开接口 |
 | **其他公开数据** | **不需要** | [清单与条款](docs/open-data-sources.md) | 无需配置；可选 `SEC_USER_AGENT` |
 | **百度新闻** | **不需要** | 无需申请 API | 无需配置；`finance_news` 使用公开新闻检索 |
@@ -194,6 +195,23 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 3. Twingly 仅作为 `finance_news` 与 `hot_news_7x24` 的可选上游；认证失败、限流、服务异常或无匹配结果时按配置自动回退。调用方参数校验失败不会回退到语义不同的新闻源。
 4. `finance_news` 默认把空格分隔的内容作为多个必含词；需要精确短语时使用双引号，例如 `"Federal Reserve" inflation`。Twingly 最多接受 250 个组合词项，请求正文最多 16 KiB（按 UTF-8 字节计）；超出任一限制都会在发送上游请求前明确报错。
 5. Twingly 单次最多返回 250 条新闻。`tools/list` 在 Twingly 是当前首选新闻源时会把 `hot_news_7x24.limit` 的 schema 上限设为 250；其他数据源可继续公布自身上限。
+
+<a id="gildata"></a>
+
+### 恒生聚源 Token
+
+1. 在[恒生聚源个人中心](https://ufe.gildata.com/allInDataTest/gildata-personal-center/#/login)注册，从 **账户概览** 复制 API 密钥。调用会消耗你账户里的 MCP 聚粒，价格和额度以聚源页面为准。
+2. 将密钥写入本地 `GILDATA_TOKEN`，或在远程 MCP 请求中通过独立的 `X-Gildata-Token` 传递。
+3. FinanceMCP 连接的是聚源的**裸接口版** MCP。如果提示没有权限，请联系聚源（service@gildata.com）确认你的密钥已开通裸接口版。
+
+配置后有两种用法：
+
+| 用法 | 范围 |
+|---|---|
+| 常用工具，参数不变 | `stock_data`：A 股、港股、美股日线（不带技术指标）<br>`index_data`：境内指数日线<br>`company_performance`：A 股公司简介，利润表、资产负债表、现金流量表核心科目<br>`macro_econ`：CPI、PPI、GDP、货币供应量、PMI、社会融资规模<br>`finance_news`：按关键词查新闻 |
+| 目录工具，按需查找 | 聚源开放的全部只读接口，2026-12-24 实测为 **608 个**，涵盖股票、基金、债券、指数、港股、美股、期货期权、宏观行业、财务和资讯公告。数量由聚源决定，以你的密钥实际可见为准 |
+
+目录工具的用法：先用 `data_api_search` 搜关键词（例如“龙虎榜”），再用 `data_api_describe` 看参数，最后用 `data_api_call` 取数。接口再多，工具列表也只多这三个。
 
 ### 无 Key 数据源
 
@@ -225,7 +243,8 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
         "TUSHARE_TOKEN": "YOUR_TUSHARE_TOKEN",
         "QVERIS_API_KEY": "YOUR_QVERIS_API_KEY",
         "TWINGLY_API_KEY": "YOUR_TWINGLY_API_KEY",
-        "FINANCE_SOURCE_PRIORITY": "tushare,twingly,qveris,binance"
+        "GILDATA_TOKEN": "YOUR_GILDATA_TOKEN",
+        "FINANCE_SOURCE_PRIORITY": "tushare,twingly,qveris,binance,gildata"
       }
     }
   }
@@ -247,7 +266,8 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
         "X-Tushare-Token": "YOUR_TUSHARE_TOKEN",
         "X-Qveris-Api-Key": "YOUR_QVERIS_API_KEY",
         "X-Twingly-Api-Key": "YOUR_TWINGLY_API_KEY",
-        "X-Finance-Source-Priority": "twingly,qveris,tushare,binance"
+        "X-Gildata-Token": "YOUR_GILDATA_TOKEN",
+        "X-Finance-Source-Priority": "twingly,qveris,tushare,binance,gildata"
       }
     }
   }
@@ -295,12 +315,12 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
 | Tool | 功能 | 数据源 / 接口商 |
 |---|---|---|
 | `current_timestamp` | UTC+8 当前时间戳 | 本地系统时钟 |
-| `finance_news` | 财经新闻关键词检索 | Twingly* · 百度新闻 · Qveris* |
-| `stock_data` | 多市场历史行情与技术指标 | Tushare Pro · Qveris* · Binance Public API（加密资产） |
+| `finance_news` | 财经新闻关键词检索 | Twingly* · 百度新闻 · Qveris* · 恒生聚源 |
+| `stock_data` | 多市场历史行情与技术指标 | Tushare Pro · Qveris* · 恒生聚源（日线） · Binance Public API（加密资产） |
 | `stock_data_minutes` | A 股与加密资产分钟 K 线 | Tushare Pro · Qveris* · Binance Public API（加密资产） |
-| `index_data` | 指数行情、基本信息与估值 | Tushare Pro · Qveris* |
-| `macro_econ` | GDP、CPI、PPI、PMI、Shibor、LPR、Libor、Hibor 等 | Tushare Pro · Qveris* |
-| `company_performance` | A 股公司、财务、分红、股东与估值数据 | Tushare Pro · Qveris* |
+| `index_data` | 指数行情、基本信息与估值 | Tushare Pro · Qveris* · 恒生聚源（日线） |
+| `macro_econ` | GDP、CPI、PPI、PMI、Shibor、LPR、Libor、Hibor 等 | Tushare Pro · Qveris* · 恒生聚源（部分指标） |
+| `company_performance` | A 股公司、财务、分红、股东与估值数据 | Tushare Pro · Qveris* · 恒生聚源（简介与三张报表） |
 | `company_performance_hk` | 港股利润表、资产负债表与现金流量表 | Tushare Pro · Qveris* |
 | `company_performance_us` | 美股财务报表与指标 | Tushare Pro · Qveris* |
 | `fund_data` | 基金净值、持仓、分红与基础资料 | Tushare Pro |
@@ -373,7 +393,7 @@ npm run start:http    # http://127.0.0.1:3000/mcp
 
 - FinanceMCP 可作为 [FinNote / MarkiNote](https://github.com/wink-wink-wink555/MarkiNote) 的金融数据后端。
 - 在线体验：公网托管服务暂时停止，后续可能更换域名
-- MCP 生态收录：[Glama](https://glama.ai/mcp/servers/@guangxiangdebizi/my-mcp-server) · [Smithery](https://smithery.ai/servers/@guangxiangdebizi/FinanceMCP) · [MCP Toplist](https://mcptoplist.com/server/pulsemcp%2Fguangxiangdebizi-finance-market-data)
+- MCP 生态收录：[Glama](https://glama.ai/mcp/servers/@guangxiangdebizi/my-mcp-server) · [MCP Toplist](https://mcptoplist.com/server/pulsemcp%2Fguangxiangdebizi-finance-market-data)
 - 视频教程：[FinanceMCP 完整使用指南](https://www.bilibili.com/video/BV1qeNnzEEQi/)
 - Bug 与功能建议：[GitHub Issues](https://github.com/guangxiangdebizi/FinanceMCP/issues)
 
