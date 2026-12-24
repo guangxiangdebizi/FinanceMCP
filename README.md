@@ -38,6 +38,7 @@
 
 > [!IMPORTANT]
 > **v5.0.0** 新增恒生聚源和 9 个免 Key 数据源，可以用 `FINANCE_DISABLED` 单独关闭；并**修正了多处算错的数字**：MACD 柱、RSI、北向资金、十大成交股、概念资金流、PMI 分项等，与 v4 的结果会不同，口径见 [计算口径与单位](docs/calculation-methods.md)。19 个 Tool 名称与参数不变。
+> **v5.0.1** 查询失败时会写明原因（Token 无效、网络错误码、超限等）；Binance 已停止交易的币对会给出提示；`nano.USDT` 指向现在的 XNO。
 
 > [!NOTE]
 > 需要在 Trae、Cursor、Claude Code 和 Codex 之间共享模型 Prompt/KV-cache 路由及对话 lineage 时，可选启动独立的 [`finance-cache-gateway`](./docs/cache-gateway.md)。它使用单独的进程、端口和配置；不修改现有 MCP Tool、stdio 或 `/mcp` 接口，不启用时现有用法完全不变。

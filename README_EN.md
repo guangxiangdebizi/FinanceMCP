@@ -38,6 +38,7 @@
 
 > [!IMPORTANT]
 > **v5.0.0** adds Gildata and nine credential-free sources, each of which can be switched off with `FINANCE_DISABLED`. It also **corrects figures v4 got wrong**: MACD bars, RSI, Stock Connect flows, top-ten turnover, concept flows, PMI components and more, so results differ from v4. See [calculation methods](docs/calculation-methods.md) (Chinese). The 19 tool names and parameters are unchanged.
+> **v5.0.1** says why a query failed (bad token, network error code, rate limit), warns about halted Binance pairs, and points `nano.USDT` at XNO.
 
 > [!NOTE]
 > To share model prompt/KV-cache routing and conversation lineage across Trae, Cursor, Claude Code, and Codex, optionally run the standalone [`finance-cache-gateway`](./docs/cache-gateway.md). It uses a separate process, port, and configuration; existing MCP tools, stdio, and `/mcp` behavior remain unchanged when it is not enabled.
