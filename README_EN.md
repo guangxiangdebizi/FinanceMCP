@@ -19,7 +19,6 @@
 
   <p>
     <a href="https://mcptoplist.com/server/pulsemcp%2Fguangxiangdebizi-finance-market-data"><img src="https://mcptoplist.com/badge/pulsemcp%2Fguangxiangdebizi-finance-market-data.svg" alt="FinanceMCP rank on MCP Toplist" /></a>
-    <a href="https://smithery.ai/servers/@guangxiangdebizi/FinanceMCP"><img src="https://img.shields.io/badge/Smithery-Registry-171717?style=flat-square" alt="FinanceMCP on Smithery" /></a>
   </p>
 
   <p>
@@ -65,11 +64,12 @@ FinanceMCP can therefore be used not only as a standalone financial-data MCP ser
 | | Capability | Description |
 |---|---|---|
 | 🔌 | **Non-invasive extension** | Keeps the existing 19 tool names and schemas; routing happens in request context |
-| 🧭 | **Intelligent routing** | Supports Tushare, optional Qveris, Binance, and public news sources |
+| 🧭 | **Intelligent routing** | Supports Tushare, Qveris, Twingly, Gildata, Binance, and public data sources |
 | 🔁 | **Automatic fallback** | Continues by priority when a preferred source is unsupported, unavailable, rate-limited, or times out |
 | 🏷️ | **Transparent attribution** | Every result identifies its source and includes the fallback route when one occurred |
 | 🛡️ | **Request isolation** | HTTP credentials are isolated with AsyncLocalStorage and redacted from logs |
 | 📈 | **Multi-market coverage** | China, Hong Kong, US, indices, funds, bonds, futures, FX, macro, and crypto |
+| 🏦 | **Gildata (恒生聚源)** | With a token, regular tools work right away and 608 read-only interfaces can be searched and called, [see how](#gildata) |
 | 🧮 | **Indicator engine** | MACD, RSI, KDJ, BOLL, and MA with automatic history prefetch |
 | 🚀 | **Two transports** | Local stdio and remote Streamable HTTP |
 
@@ -83,11 +83,12 @@ flowchart LR
     R -->|Default first| T[Tushare]
     R -->|Global news| G[Twingly]
     R -->|Optional extension| Q[Qveris]
+    R -->|Optional extension| H[Gildata]
     R -->|Crypto| B[Binance]
     R -->|News / Time| L[Public sources and local compute]
     Q -. Unsupported / timeout / rate limit .-> T
     T -. Not applicable .-> B
-    T & G & Q & B & L --> O[Attributed MCP result]
+    T & G & Q & H & B & L --> O[Attributed MCP result]
 ```
 
 ### HTTP headers
@@ -97,7 +98,7 @@ X-Tushare-Token: YOUR_TUSHARE_TOKEN
 X-Qveris-Api-Key: YOUR_QVERIS_API_KEY
 X-Twingly-Api-Key: YOUR_TWINGLY_API_KEY
 X-Gildata-Token: YOUR_GILDATA_TOKEN
-X-Finance-Source-Priority: twingly,qveris,tushare,binance
+X-Finance-Source-Priority: twingly,qveris,tushare,binance,gildata
 ```
 
 Default priority:
@@ -130,7 +131,7 @@ Existing tool output...
 > Twingly is an optional global-news source and is never called without `X-Twingly-Api-Key` / `TWINGLY_API_KEY`. FinanceMCP returns only titles, attribution, timestamps, URLs, language/region, and deduplication metadata; it does not return or persist article bodies.
 
 > [!NOTE]
-> Gildata is optional and is never called without `X-Gildata-Token` / `GILDATA_TOKEN`. With a token, three catalog tools appear next to the regular ones: `data_api_search`, `data_api_describe`, and `data_api_call` find and call its read-only interfaces.
+> Gildata is optional and is never called without `X-Gildata-Token` / `GILDATA_TOKEN`. With a token, three catalog tools appear next to the regular ones: `data_api_search`, `data_api_describe`, and `data_api_call` find and call its read-only interfaces. See [Gildata token](#gildata) for coverage and sign-up.
 
 ### Adaptive tables
 
@@ -153,7 +154,7 @@ enforces the same scope.
 | **Tushare Pro** | Token required | [Create an account](https://tushare.pro/document/1?doc_id=38) · [Get a Token](https://tushare.pro/document/1?doc_id=39) | stdio: `TUSHARE_TOKEN`; HTTP: `X-Tushare-Token` |
 | **Qveris** | API key required | [Dashboard / API Keys](https://qveris.ai/account?page=api-keys) · [Documentation](https://qveris.ai/docs) | stdio: `QVERIS_API_KEY`; HTTP: `X-Qveris-Api-Key` |
 | **Twingly News Search** | API key required | [Dashboard / API Key](https://app.twingly.com/) · [News API](https://www.twingly.com/news-api/) | stdio: `TWINGLY_API_KEY`; HTTP: `X-Twingly-Api-Key` |
-| **Gildata (恒生聚源)** | Token required | [Gildata](https://www.gildata.com/) | stdio: `GILDATA_TOKEN`; HTTP: `X-Gildata-Token` |
+| **Gildata (恒生聚源)** | Token required | [Sign up / get a key](https://ufe.gildata.com/allInDataTest/gildata-personal-center/#/login) · [Website](https://www.gildata.com/) | stdio: `GILDATA_TOKEN`; HTTP: `X-Gildata-Token` |
 | **Other public data** | **Not required** | [Sources and terms](docs/open-data-sources.md) (Chinese) | No configuration; prediction markets, SEC filings, US Treasury and policy rates, CFTC positions, World Bank indicators, and FX through the three catalog tools; optional `SEC_USER_AGENT` |
 | **Binance Public API** | **Not required** | [Spot REST API documentation](https://developers.binance.com/docs/binance-spot-api-docs/rest-api) | No configuration; crypto market data uses public endpoints automatically |
 | **Baidu News** | **Not required** | No developer API application required | No configuration; used by `finance_news` |
@@ -181,6 +182,23 @@ enforces the same scope.
 3. Twingly stays behind `finance_news` and `hot_news_7x24`; authentication failures, rate limits, service failures, and empty matches fall through to the next configured provider. Caller input validation failures do not fall through to a provider with different search semantics.
 4. `finance_news` treats whitespace-separated input as required terms by default. Use double quotes for an exact phrase, for example `"Federal Reserve" inflation`. Twingly accepts at most 250 combined terms and a 16 KiB UTF-8 request body; either limit is validated before the upstream request is sent.
 5. Twingly returns at most 250 documents per request. When Twingly is the current preferred news source, `tools/list` advertises 250 as the `hot_news_7x24.limit` schema maximum; other providers may advertise their own limits.
+
+<a id="gildata"></a>
+
+### Gildata token
+
+1. Register in the [Gildata account center](https://ufe.gildata.com/allInDataTest/gildata-personal-center/#/login) (Chinese) and copy the API key from **账户概览** (Account overview). Calls consume the MCP credits of your own account; see Gildata's pages for prices and quotas.
+2. Set `GILDATA_TOKEN` locally, or pass it in the dedicated `X-Gildata-Token` header for remote MCP requests.
+3. FinanceMCP connects to Gildata's **raw-interface** MCP server (裸接口版). If access is refused, ask Gildata (service@gildata.com) whether your key covers it.
+
+With a token there are two ways to use it:
+
+| Use | Coverage |
+|---|---|
+| Regular tools, same parameters | `stock_data`: daily quotes for A shares, Hong Kong and US (without technical indicators)<br>`index_data`: daily quotes of mainland indices<br>`company_performance`: A-share company profile and the main items of the three statements<br>`macro_econ`: CPI, PPI, GDP, money supply, PMI, total social financing<br>`finance_news`: news by keyword |
+| Catalog tools, on demand | Every read-only interface Gildata offers: **608** when checked on 2026-12-24, covering stocks, funds, bonds, indices, Hong Kong, US, futures and options, macro and industry data, financials, news and filings. Gildata decides the number; what counts is what your key can see |
+
+Search with `data_api_search` (Chinese keywords work best, e.g. `龙虎榜`), read the parameters with `data_api_describe`, then fetch with `data_api_call`. The tool list grows by these three only, however many interfaces there are.
 
 ### Keyless providers
 
@@ -212,7 +230,8 @@ Local MCP configuration for Claude Desktop, Cursor, and similar clients:
         "TUSHARE_TOKEN": "YOUR_TUSHARE_TOKEN",
         "QVERIS_API_KEY": "YOUR_QVERIS_API_KEY",
         "TWINGLY_API_KEY": "YOUR_TWINGLY_API_KEY",
-        "FINANCE_SOURCE_PRIORITY": "tushare,twingly,qveris,binance"
+        "GILDATA_TOKEN": "YOUR_GILDATA_TOKEN",
+        "FINANCE_SOURCE_PRIORITY": "tushare,twingly,qveris,binance,gildata"
       }
     }
   }
@@ -234,7 +253,8 @@ The public hosted endpoint is currently unavailable. Until a replacement domain 
         "X-Tushare-Token": "YOUR_TUSHARE_TOKEN",
         "X-Qveris-Api-Key": "YOUR_QVERIS_API_KEY",
         "X-Twingly-Api-Key": "YOUR_TWINGLY_API_KEY",
-        "X-Finance-Source-Priority": "twingly,qveris,tushare,binance"
+        "X-Gildata-Token": "YOUR_GILDATA_TOKEN",
+        "X-Finance-Source-Priority": "twingly,qveris,tushare,binance,gildata"
       }
     }
   }
@@ -285,12 +305,12 @@ once the server is publicly reachable.
 | Tool | Purpose | Data provider / API |
 |---|---|---|
 | `current_timestamp` | Current UTC+8 timestamp | Local system clock |
-| `finance_news` | Financial-news keyword search | Twingly* · Baidu News · Qveris* |
-| `stock_data` | Multi-market history and technical indicators | Tushare Pro · Qveris* · Binance Public API (crypto) |
+| `finance_news` | Financial-news keyword search | Twingly* · Baidu News · Qveris* · Gildata |
+| `stock_data` | Multi-market history and technical indicators | Tushare Pro · Qveris* · Gildata (daily) · Binance Public API (crypto) |
 | `stock_data_minutes` | China A-share and crypto intraday bars | Tushare Pro · Qveris* · Binance Public API (crypto) |
-| `index_data` | Index history, metadata, and valuation | Tushare Pro · Qveris* |
-| `macro_econ` | GDP, CPI, PPI, PMI, Shibor, LPR, Libor, Hibor, and more | Tushare Pro · Qveris* |
-| `company_performance` | China company, statement, dividend, ownership, and valuation data | Tushare Pro · Qveris* |
+| `index_data` | Index history, metadata, and valuation | Tushare Pro · Qveris* · Gildata (daily) |
+| `macro_econ` | GDP, CPI, PPI, PMI, Shibor, LPR, Libor, Hibor, and more | Tushare Pro · Qveris* · Gildata (some indicators) |
+| `company_performance` | China company, statement, dividend, ownership, and valuation data | Tushare Pro · Qveris* · Gildata (profile and statements) |
 | `company_performance_hk` | Hong Kong income, balance-sheet, and cash-flow statements | Tushare Pro · Qveris* |
 | `company_performance_us` | US financial statements and indicators | Tushare Pro · Qveris* |
 | `fund_data` | Fund NAV, holdings, dividends, and profiles | Tushare Pro |
@@ -363,7 +383,7 @@ If FinanceMCP is useful to you, consider leaving a ⭐. The repository's own Git
 
 - FinanceMCP can serve as the financial-data backend for [FinNote / MarkiNote](https://github.com/wink-wink-wink555/MarkiNote).
 - Live endpoint: public hosting is temporarily unavailable; the domain may change later
-- MCP ecosystem listings: [Glama](https://glama.ai/mcp/servers/@guangxiangdebizi/my-mcp-server) · [Smithery](https://smithery.ai/servers/@guangxiangdebizi/FinanceMCP) · [MCP Toplist](https://mcptoplist.com/server/pulsemcp%2Fguangxiangdebizi-finance-market-data)
+- MCP ecosystem listings: [Glama](https://glama.ai/mcp/servers/@guangxiangdebizi/my-mcp-server) · [MCP Toplist](https://mcptoplist.com/server/pulsemcp%2Fguangxiangdebizi-finance-market-data)
 - Video guide: [Complete FinanceMCP tutorial](https://www.bilibili.com/video/BV1qeNnzEEQi/)
 - Bugs and feature requests: [GitHub Issues](https://github.com/guangxiangdebizi/FinanceMCP/issues)
 
