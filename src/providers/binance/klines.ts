@@ -74,3 +74,29 @@ export async function fetchKlines(options: {
   }
   return klines;
 }
+
+const STALE_AFTER_MS = 2 * 24 * 60 * 60 * 1000;
+
+/**
+ * A halted pair keeps serving its old candles, or none, without saying so. Returns
+ * the line that tells the caller, or '' when the candles reach the requested end.
+ */
+export async function klineNotice(symbol: string, klines: readonly any[], endMs: number): Promise<string> {
+  const newest = klines.length ? Number(klines[klines.length - 1][0]) : undefined;
+  if (newest !== undefined && newest >= Math.min(endMs, Date.now()) - STALE_AFTER_MS) return '';
+
+  let halted = false;
+  try {
+    const response = await fetch(`${MARKET_DATA_HOST}/api/v3/exchangeInfo?symbol=${encodeURIComponent(symbol)}`);
+    const status = response.ok ? (await response.json() as any)?.symbols?.[0]?.status : undefined;
+    halted = typeof status === 'string' && status !== 'TRADING';
+  } catch {
+    // The status only improves the wording; the candles already in hand still stand.
+  }
+
+  const lastDay = newest === undefined ? '' : new Date(newest).toISOString().slice(0, 10);
+  if (halted) {
+    return `> ⚠️ ${symbol} 在 Binance 已停止交易${lastDay ? `，最后一根K线是 ${lastDay}，之后没有行情` : ''}。\n\n`;
+  }
+  return newest === undefined ? `未找到相关数据：Binance 在所查区间没有 ${symbol} 的K线。\n\n` : '';
+}

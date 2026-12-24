@@ -1,6 +1,6 @@
 import { buildIndicators, filterDataToUserRange } from '../../tools/stockDataDetail/index.js';
 import { prepareStockDataRequest, stockDataFailure, type StockDataArgs } from '../../tools/stockDataDetail/request.js';
-import { fetchKlines, parseBinanceSymbol } from './klines.js';
+import { fetchKlines, klineNotice, parseBinanceSymbol } from './klines.js';
 
 /** 加密货币日线（Binance），输出样式与其他市场的默认表格一致。 */
 export async function runCryptoDaily(input: StockDataArgs) {
@@ -51,6 +51,8 @@ export async function runCryptoDaily(input: StockDataArgs) {
     const indicators = buildIndicators({ closes: seriesOf('close'), highs: seriesOf('high'), lows: seriesOf('low') }, requestedIndicators);
     if (requestedIndicators.length > 0) stockData = filterDataToUserRange(stockData, userStartDate, userEndDate);
 
+    const notice = await klineNotice(symbol, allKlines, ymdToEndMs(userEndDate));
+
     // 表格输出（走默认分支样式）
     const fieldNameMap: Record<string, string> = {
       'trade_date': '交易日期',
@@ -74,7 +76,7 @@ export async function runCryptoDaily(input: StockDataArgs) {
       content: [
         {
           type: "text",
-          text: `# ${args.code} 加密货币行情数据\n\n${formattedData}${indicators.legend}`
+          text: `# ${args.code} 加密货币行情数据\n\n${notice}${formattedData}${indicators.legend}`
         }
       ]
     };
