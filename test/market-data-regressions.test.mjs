@@ -6,6 +6,7 @@ import { futuresData } from '../build/tools/futuresData.js';
 import { macroEcon } from '../build/tools/macroEcon.js';
 import { moneyFlow } from '../build/tools/moneyFlow.js';
 import { stockDataMinutes } from '../build/tools/stockDataMinutes.js';
+import { parseBinanceSymbol } from '../build/providers/binance/klines.js';
 import { formatTushareAmountWan } from '../build/utils/tushareUnits.js';
 
 function responseText(result) {
@@ -225,4 +226,12 @@ test('explains fut_holding silent empty results as data or permission related', 
     if (previousToken == null) delete process.env.TUSHARE_TOKEN;
     else process.env.TUSHARE_TOKEN = previousToken;
   }
+});
+
+test('maps CoinGecko ids in coinid.QUOTE codes to their Binance tickers', () => {
+  assert.equal(parseBinanceSymbol('bitcoin.USDT'), 'BTCUSDT');
+  assert.equal(parseBinanceSymbol('ethereum.usd'), 'ETHUSDT');
+  // Nano trades as XNO on Binance; NANOUSDT is the retired pair and quotes 0.
+  assert.equal(parseBinanceSymbol('nano.USDT'), 'XNOUSDT');
+  assert.equal(parseBinanceSymbol('XNO/USDT'), 'XNOUSDT');
 });
