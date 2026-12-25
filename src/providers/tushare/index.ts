@@ -1,7 +1,6 @@
 import { toStockDataMinutesArgs } from '../../tools/stockDataDetail/minutesRequest.js';
 import { toStockDataArgs } from '../../tools/stockDataDetail/request.js';
 import { BUILTIN_FAILURE_REASONS, runBuiltinTool, type ToolRunner } from '../builtin.js';
-import type { SourceProvider } from '../extension.js';
 import { TUSHARE_CREDENTIAL, withTushareToken } from './config.js';
 import { blockTrade } from './tools/blockTrade.js';
 import { companyPerformance } from './tools/companyPerformance.js';
@@ -20,6 +19,18 @@ import { marginTrade } from './tools/marginTrade.js';
 import { moneyFlow } from './tools/moneyFlow.js';
 import { stockData } from './tools/stockData.js';
 import { stockDataMinutes } from './tools/stockDataMinutes.js';
+
+import { STOCK_MARKET_TYPES } from '../../utils/inputValidation.js';
+import { matchesCapability, type Capability, type SourceProvider } from '../extension.js';
+
+const capabilities: Capability[] = [
+  { tool: 'stock_data', when: { market_type: ['cn'] } },
+  { tool: 'stock_data', when: {
+    market_type: STOCK_MARKET_TYPES.filter(m => m !== 'crypto' && m !== 'cn'),
+    timeframe: ['daily', undefined],
+  } },
+  { tool: 'stock_data_minutes', when: { market_type: ['cn'] } },
+];
 
 const RUNNERS: Readonly<Record<string, ToolRunner>> = {
   stock_data: args => stockData.run(toStockDataArgs(args)),
@@ -132,10 +143,10 @@ export const tushareProvider: SourceProvider = {
   failureReasons: BUILTIN_FAILURE_REASONS,
   builtin: true,
   tools: Object.keys(RUNNERS),
-  supports({ tool, args }) {
-    // 加密货币行情不来自 Tushare。
-    return !(['stock_data', 'stock_data_minutes'].includes(tool)
-      && String(args.market_type ?? '').trim().toLowerCase() === 'crypto');
+  capabilities,
+  supports(request) {
+    const rules = capabilities.filter(row => row.tool === request.tool);
+    return !rules.length || rules.some(row => matchesCapability(row, request));
   },
   execute: (request, ctx) => withTushareToken(ctx, () => runBuiltinTool(RUNNERS, request)),
 };

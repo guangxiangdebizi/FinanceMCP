@@ -3,6 +3,8 @@
  * adding coverage means adding a row here, never a branch elsewhere.
  */
 
+import type { Capability } from '../extension.js';
+
 export interface ColumnRule {
   /** Upstream column, matched without regard to case because upstream mixes conventions. */
   readonly from: string;
@@ -31,14 +33,9 @@ export interface SeriesRule {
   readonly source: string;
 }
 
-export interface ToolMapping {
-  readonly tool: string;
+export interface ToolMapping extends Capability {
   readonly api: string;
   readonly title: string;
-  /** Allowed values per argument; `undefined` in the list means "may be omitted". */
-  readonly when: Readonly<Record<string, readonly (string | undefined)[]>>;
-  /** Argument that must be present and match, compared after upper-casing. */
-  readonly input?: { readonly arg: string; readonly pattern: RegExp; readonly example: string };
   /** Set when upstream only accepts an internal code, which has to be looked up first. */
   readonly recall?: 'hk' | 'us';
   readonly period?: { readonly defaultDays: number; readonly exactArg?: string };
@@ -245,7 +242,7 @@ export const TOOL_MAPPINGS: readonly ToolMapping[] = [
     tool: 'stock_data',
     api: 'HKStockDailyQuotes',
     title: '港股日行情',
-    when: { market_type: ['hk'], indicators: [undefined] },
+    when: { market_type: ['hk'], timeframe: ['daily', undefined], indicators: [undefined] },
     input: { arg: 'code', pattern: HK_SHARE, example: '00700.HK' },
     recall: 'hk',
     params: { stockObject: { from: 'innerCode' }, ...DATE_RANGE },
@@ -256,7 +253,7 @@ export const TOOL_MAPPINGS: readonly ToolMapping[] = [
     tool: 'stock_data',
     api: 'USStockDailyQuotes',
     title: '美股日行情',
-    when: { market_type: ['us'], indicators: [undefined] },
+    when: { market_type: ['us'], timeframe: ['daily', undefined], indicators: [undefined] },
     input: { arg: 'code', pattern: US_SHARE, example: 'AAPL' },
     recall: 'us',
     params: { stockObject: { from: 'innerCode' }, ...DATE_RANGE },

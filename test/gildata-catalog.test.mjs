@@ -216,3 +216,21 @@ test('the cache is bounded by age, entry count and weight', () => {
   assert.equal(cache.get('d'), undefined);
   assert.equal(cache.weight, 0);
 });
+
+test('schema detail loads only the top input definition and retains the cached read-only catalog', async t => {
+  const { run, calls } = await setup(t);
+  const args = { query: 'A股日行情', detail: 'schema', limit: 3 };
+  const { result } = await run('data_api_search', args);
+  const first = JSON.parse(result.text);
+  assert.equal(first.source, 'gildata');
+  assert.equal(first.name, 'StockDailyQuote');
+  assert.ok(first.inputSchema.properties.restorationStatus);
+  assert.ok(first.alternatives.length);
+  assert.ok(first.alternatives.every(row => !row.inputSchema));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.method, 'tools/list');
+  const { result: summary } = await run('data_api_search', { ...args, detail: 'summary' });
+  assert.equal(summary.kind, 'tables');
+  assert.ok(!JSON.stringify(summary).includes('inputSchema'));
+  assert.equal(calls.length, 1);
+});

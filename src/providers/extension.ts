@@ -1,10 +1,13 @@
 /**
  * Optional registration details that the frozen contract in types.ts has no
  * field for. Every member is optional, so a plain DataProvider can be
- * registered as is. They only exist to keep v4 behavior unchanged.
+ * registered as is.
  */
+import type { Capability } from './capabilities.js';
 import type { ToolResult } from '../toolResult.js';
 import type { DataProvider, ProviderErrorKind, ProviderResult } from './types.js';
+
+export { matchesCapability, matchesConditions, type Capability } from './capabilities.js';
 
 /** Extra places a credential is accepted from, tried after CredentialSpec.header. */
 export interface CredentialAliases {
@@ -23,6 +26,10 @@ export interface ToolDefinition {
 }
 
 export interface SourceProvider extends DataProvider {
+  /** Parameter combinations available without calling the upstream service. */
+  readonly capabilities?: readonly Capability[];
+  /** Prefer concise tool schemas when this source is configured. */
+  readonly preferLeanSchema?: boolean;
   /** Keyed by CredentialSpec.field. */
   readonly credentialAliases?: Readonly<Record<string, CredentialAliases>>;
   /** User-facing reasons that differ from the router defaults. */

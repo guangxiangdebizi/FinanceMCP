@@ -1,6 +1,6 @@
-import { DataProvider, DataTable, ProviderContext, ProviderError, ProviderResult, ToolRequest } from '../types.js';
+import { matchesCapability, matchesConditions, type SourceProvider } from '../extension.js';
+import { DataTable, ProviderContext, ProviderError, ProviderResult, ToolRequest } from '../types.js';
 import { InvalidToolInputError, normalizeOptionalDate } from '../../utils/inputValidation.js';
-import type { SourceProvider } from '../extension.js';
 import { isBlank } from '../../utils/jsonSchemaLite.js';
 import { CatalogOptions, GildataCatalog } from './catalog.js';
 import { GILDATA_CREDENTIAL, GildataClient, GildataClientOptions, UpstreamResult } from './client.js';
@@ -26,18 +26,8 @@ function textArg(request: ToolRequest, name: string): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
-function findCandidates(request: ToolRequest): ToolMapping[] {
-  return TOOL_MAPPINGS.filter(mapping => mapping.tool === request.tool
-    && Object.entries(mapping.when).every(([name, allowed]) => allowed.includes(textArg(request, name)?.toLowerCase())));
-}
-
-function findMapping(request: ToolRequest): ToolMapping | undefined {
-  return findCandidates(request)
-    .find(({ input }) => !input || input.pattern.test(textArg(request, input.arg)?.toUpperCase() ?? ''));
-}
-
 function rejection(request: ToolRequest): ProviderError {
-  const input = findCandidates(request)[0]?.input;
+  const input = TOOL_MAPPINGS.find(row => matchesConditions(row, request))?.input;
   if (!input) return new ProviderError('unsupported', `聚源未覆盖 ${request.tool} 的这组参数`);
   return textArg(request, input.arg) === undefined
     ? new ProviderError('invalid_input', `缺少必填参数 ${input.arg}，示例：${input.example}`)
@@ -104,7 +94,7 @@ function withUnit(table: DataTable, unit: unknown): DataTable {
   return { ...table, columns: table.columns.map(column => (column.key === 'value' ? { ...column, unit: name } : column)) };
 }
 
-export function createGildataProvider(options: GildataProviderOptions = {}): DataProvider {
+export function createGildataProvider(options: GildataProviderOptions = {}): SourceProvider {
   const { catalog: catalogOptions, now = Date.now, ...clientOptions } = options;
   const client = new GildataClient(clientOptions);
   const symbols = new SymbolResolver(client, now);
@@ -176,9 +166,11 @@ export function createGildataProvider(options: GildataProviderOptions = {}): Dat
     defaultPriority: 50,
     credentials: [GILDATA_CREDENTIAL],
     tools: [...new Set(TOOL_MAPPINGS.map(mapping => mapping.tool))],
-    supports: request => findMapping(request) !== undefined,
+    capabilities: TOOL_MAPPINGS,
+    preferLeanSchema: true,
+    supports: request => TOOL_MAPPINGS.some(row => matchesCapability(row, request)),
     async execute(request, ctx) {
-      const mapping = findMapping(request);
+      const mapping = TOOL_MAPPINGS.find(row => matchesCapability(row, request));
       if (!mapping) throw rejection(request);
 
       if (mapping.series) return readSeries(mapping, mapping.series, request, ctx);

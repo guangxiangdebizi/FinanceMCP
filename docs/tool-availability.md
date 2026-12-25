@@ -39,7 +39,7 @@ tools. `tools/list` carries exactly three tools for all catalogs together:
 catalogs are open to every caller, because public data grants a tenant nothing
 new; a keyed catalog is searched only while its credential is present. The
 description of `data_api_search` lists what the current request can search.
-Without `source`, a search covers every catalog, free interfaces first. Only interfaces
+Without `source`, search merges catalogs, preferring free interfaces for comparable matches. Only interfaces
 that the source marks read-only can be called, and arguments are validated
 against the interface schema before anything is sent.
 
@@ -48,8 +48,24 @@ source IDs and tool names to switch off. The two lists add up, so a request can
 switch off more but never switch on what the server operator removed. A source
 that is off is not listed, routed to or searched.
 
-`FINANCE_TOOL_PROFILE` or `X-Finance-Tool-Profile` selects `auto` (default),
-`core` (never show them) or `full`.
+Use `FINANCE_TOOL_PROFILE` or `X-Finance-Tool-Profile` to select a profile.
+
+- `auto` uses compact definitions for the five common tools backed by Gildata when configured.
+- `lean` applies those definitions to other sources too, with catalogs still available.
+- `core` uses automatic common-tool definitions and hides catalogs.
+- `full` keeps legacy common-tool descriptions and catalogs. Some options may have no route.
+
+Each capability row represents one supported combination. A value is exposed if at
+least one enabled route can take it. Conditional restrictions are explained in the
+schema and checked together before dispatch. A source may still reject a request
+for reasons such as account permissions or unsupported securities. A daily-only
+route will no longer accept weekly or monthly requests and return daily prices.
+
+`data_api_search` defaults to a summary table. With `detail: "schema"`, the text
+after the source heading is JSON containing the top match, its `inputSchema`,
+`alternatives` and `notes`. Only the first candidate carries a schema. If schema
+lookup fails, inspect the summary table and its warning instead. A search never
+changes the tool list. Include an explicit market in the query when known.
 
 ## Views
 
