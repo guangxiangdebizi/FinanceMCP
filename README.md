@@ -38,6 +38,7 @@
 > [!IMPORTANT]
 > **v5.0.0** 新增恒生聚源和 9 个免 Key 数据源，可以用 `FINANCE_DISABLED` 单独关闭；并**修正了多处算错的数字**：MACD 柱、RSI、北向资金、十大成交股、概念资金流、PMI 分项等，与 v4 的结果会不同，口径见 [计算口径与单位](docs/calculation-methods.md)。19 个 Tool 名称与参数不变。
 > **v5.0.1** 查询失败时会写明原因（Token 无效、网络错误码、超限等）；Binance 已停止交易的币对会给出提示；`nano.USDT` 指向现在的 XNO。
+> **v5.1.0** 配置恒生聚源后，5 个常用工具默认按可用数据源精简参数说明。其他配置可用 `FINANCE_TOOL_PROFILE=lean`。目录搜索支持 `detail="schema"`，可随首选结果获取入参。仅支持日线的适配器会拒绝周线和月线请求。
 
 > [!NOTE]
 > 需要在 Trae、Cursor、Claude Code 和 Codex 之间共享模型 Prompt/KV-cache 路由及对话 lineage 时，可选启动独立的 [`finance-cache-gateway`](./docs/cache-gateway.md)。它使用单独的进程、端口和配置；不修改现有 MCP Tool、stdio 或 `/mcp` 接口，不启用时现有用法完全不变。
@@ -136,7 +137,7 @@ tushare,twingly,qveris,binance,gildata
 
 ### 免 Key 公开数据
 
-Polymarket、SEC EDGAR、美国财政部、纽约联储、CFTC、世界银行、Frankfurter、Alternative.me 和 Binance 不需要任何凭证，同样通过这三个目录工具使用。不管接入多少数据源，工具列表只增加这三个；搜索时免费数据排在前面。接口清单、国内连通情况和使用条款见 [docs/open-data-sources.md](docs/open-data-sources.md)。
+Polymarket、SEC EDGAR、美国财政部、纽约联储、CFTC、世界银行、Frankfurter、Alternative.me 和 Binance 不需要任何凭证，同样通过这三个目录工具使用。不管接入多少数据源，工具列表只增加这三个；搜索时先匹配市场和业务，同等条件下免费优先。接口清单、国内连通情况和使用条款见 [docs/open-data-sources.md](docs/open-data-sources.md)。
 
 ### 自己决定开哪些、关哪些
 
@@ -212,6 +213,12 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 | 目录工具，按需查找 | 聚源开放的全部只读接口，2026-12-24 实测为 **608 个**，涵盖股票、基金、债券、指数、港股、美股、期货期权、宏观行业、财务和资讯公告。数量由聚源决定，以你的密钥实际可见为准 |
 
 目录工具的用法：先用 `data_api_search` 搜关键词（例如“龙虎榜”），再用 `data_api_describe` 看参数，最后用 `data_api_call` 取数。接口再多，工具列表也只多这三个。
+
+**减少模型上下文占用**。配置聚源后，默认按当前数据源收窄上述五个工具的参数和示例。只配置聚源时，公司财务只列公司简介和三张核心报表，需传 `ts_code`。公开源仍可用，例如未关闭 Binance 时还能查加密资产。配置其他数据源会合并它们支持的组合。日线接口不会代替周线或月线回答。具体权限仍由上游决定。
+
+其他配置也可设置 `FINANCE_TOOL_PROFILE=lean` 或请求头 `X-Finance-Tool-Profile: lean` 启用精简说明。`full` 保留原常用工具说明，`core` 关闭目录。它们与结果排版参数 `view` 独立。
+
+已知市场时可调用 `data_api_search`，例如 `{"query":"港股公司简介","detail":"schema"}`。返回首选接口的完整入参和其他候选名称。核对市场与业务后可直接用 `data_api_call`。换候选时再调用 `data_api_describe`。省略 `detail` 仍返回原摘要表格。
 
 ### 无 Key 数据源
 
@@ -289,7 +296,7 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
 | `GILDATA_TOKEN` | 空 | 恒生聚源凭证 |
 | `FINANCE_SOURCE_PRIORITY` | `tushare,twingly,qveris,binance,gildata` | stdio 或服务端默认优先级 |
 | `FINANCE_DISABLED` | 空 | 关闭指定的数据源或工具，逗号分隔 |
-| `FINANCE_TOOL_PROFILE` | `auto` | 目录工具：`auto` / `core` / `full` |
+| `FINANCE_TOOL_PROFILE` | `auto` | 工具说明与目录：`auto` / `lean` / `core` / `full` |
 | `FINANCE_VIEW` | `auto` | 表格展示：`auto` / `compact` / `full` |
 | `PORT` | `3000` | HTTP 服务端口 |
 | `MCP_HTTP_HOST` | `127.0.0.1` | HTTP 监听地址；容器部署使用 `0.0.0.0` |

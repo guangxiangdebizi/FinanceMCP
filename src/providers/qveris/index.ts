@@ -1,7 +1,12 @@
-import type { SourceProvider } from '../extension.js';
-import { getQverisToolPlan, runQverisForExistingTool } from './adapter.js';
+import { matchesConditions, type Capability, type SourceProvider } from '../extension.js';
+import { COMPANY_QUERIES, getQverisToolPlan, runQverisForExistingTool } from './adapter.js';
 import { REQUEST_REJECTED } from './client.js';
 import { QVERIS_CREDENTIAL, withQverisKey } from './config.js';
+
+const capabilities: Capability[] = [
+  { tool: 'company_performance', when: { data_type: Object.keys(COMPANY_QUERIES) } },
+  { tool: 'stock_data', when: { indicators: [undefined] } },
+];
 
 export const qverisProvider: SourceProvider = {
   id: 'qveris',
@@ -24,7 +29,12 @@ export const qverisProvider: SourceProvider = {
     'csi_index_constituents',
     'hot_news_7x24',
   ],
-  supports: ({ tool, args }) => Boolean(getQverisToolPlan(tool, args)),
+  capabilities,
+  supports(request) {
+    const rules = capabilities.filter(row => row.tool === request.tool);
+    return (!rules.length || rules.some(row => matchesConditions(row, request)))
+      && Boolean(getQverisToolPlan(request.tool, request.args));
+  },
   async execute({ tool, args }, ctx) {
     return { kind: 'text', text: await withQverisKey(ctx, () => runQverisForExistingTool(tool, args)) };
   },

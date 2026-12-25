@@ -29,9 +29,13 @@ const EXPANSION_WEIGHT = 0.7;
 /** Question words that would otherwise match unrelated descriptions. */
 const FILLER = /请问|请|帮我|帮忙|我想|想要|想|看看|看一下|看|查一下|查询|查找|查|找一下|找|获取|一下|有没有|有哪些|哪些|哪个|怎么样|怎么|如何|什么|多少|是|的|了|吗|呢|吧|最近|目前|现在|给我|数据|接口|上市公司/g;
 
+const DAILY_TURNOVER = /(?:每天|每日|逐日).*?成交[额量]/;
+
 /** Everyday wording on the left, wording used in interface titles on the right. */
 const SYNONYMS: readonly { readonly pattern: RegExp; readonly terms: string }[] = [
+  { pattern: DAILY_TURNOVER, terms: '日行情' },
   { pattern: /股价|k\s*线|日线|收盘|开盘|涨跌|走势|点位/i, terms: '日行情' },
+  { pattern: /股东(?:人|户|总)数|持股户数/, terms: '股东户数' },
   { pattern: /实时|盘中|盘口|现价|最新价/, terms: '实时行情' },
   { pattern: /分时|分钟/, terms: '分时行情' },
   { pattern: /大盘|上证|深证|沪深\s*300|创业板指|中证/, terms: '指数日行情' },
@@ -51,9 +55,12 @@ const SYNONYMS: readonly { readonly pattern: RegExp; readonly terms: string }[] 
  * Catalogs label every market except the default one: "股票日行情" is A-share, "港股日行情" is not.
  * A title limited to a scope the question never mentions is therefore probably the wrong variant.
  */
-const SCOPES: readonly { readonly title: RegExp; readonly query: RegExp }[] = [
+type Scope = { readonly title: RegExp; readonly query: RegExp };
+const MARKET_SCOPES: readonly Scope[] = [
   { title: /港股|香港|港交所/, query: /港|\.hk\b/i },
   { title: /美股|美国|纳斯达克/, query: /美|纳斯达克|纽交所/ },
+];
+const ASSET_SCOPES: readonly Scope[] = [
   { title: /三板/, query: /三板/ },
   { title: /基金|ETF|私募|理财|REIT/i, query: /基金|etf|私募|理财|reit|净值/i },
   { title: /债|存单/, query: /债|存单/ },
@@ -61,10 +68,24 @@ const SCOPES: readonly { readonly title: RegExp; readonly query: RegExp }[] = [
   { title: /指数/, query: /指数|大盘|上证|深证|沪深\s*300|创业板指|中证/ },
   { title: /概念|(?<!宏观)行业|板块|地域/, query: /概念|行业|板块|地域|题材/ },
 ];
+const SCOPES = [...MARKET_SCOPES, ...ASSET_SCOPES];
 const OUT_OF_SCOPE_WEIGHT = 0.65;
 
 function scopeWeight(title: string, query: string): number {
   return SCOPES.some(scope => scope.title.test(title) && !scope.query.test(query)) ? OUT_OF_SCOPE_WEIGHT : 1;
+}
+
+/** Only explicit single-market names constrain recall. Cross-border products are not exclusive. */
+const MARKETS = [
+  /(?:^|[^a-z])a\s*股|沪深股票|\d{6}\.(?:sh|sz|bj)\b/i,
+  /港股(?!通)|港交所|\d{1,5}\.hk\b/i,
+  /美股|纳斯达克|纽交所/,
+];
+
+function marketOf(text: string): RegExp | undefined {
+  if (/股通|互联互通|跨境|南向|北向/.test(text)) return undefined;
+  const hits = MARKETS.filter(pattern => pattern.test(text));
+  return hits.length === 1 ? hits[0] : undefined;
 }
 
 /** Chinese runs become bigrams, Latin identifiers split at case changes, and "A股" stays one term. */
@@ -124,7 +145,24 @@ export class CatalogSearchIndex {
     const terms = queryTerms(query);
     const own = [...terms].filter(([, weight]) => weight === 1).map(([term]) => term);
     const normalized = query.normalize('NFKC');
+    const market = marketOf(normalized);
+    // A statement or a daily series outranks a document that merely mentions the metric.
+    const titleIntent = DAILY_TURNOVER.test(normalized) ? /日行情$/
+      : /利润表|现金流量表|资产负债表/.test(normalized) && !/审计/.test(normalized)
+        ? /(?:财务报表|利润表|现金流量表|资产负债表)$/ : undefined;
+    // For an unspecified stock market, keep equity variants ahead of specialized
+    // fund, bond or index reports. Do not infer a listing from an issuer's name.
+    const intentRank = (entry: CatalogEntry) => {
+      if (!titleIntent?.test(entry.title)) return 0;
+      const specialized = ASSET_SCOPES.some(scope => scope.title.test(entry.title) && !scope.query.test(normalized));
+      return specialized ? 1 : 2;
+    };
     return this.documents
+      .filter(({ entry }) => {
+        if (!market || entry.name.toLowerCase() === exact) return true;
+        const scope = marketOf(entry.title + ' ' + entry.summary);
+        return !scope || scope === market;
+      })
       .filter(item => !options.category || item.entry.category === options.category)
       .map(item => ({
         entry: item.entry,
@@ -132,7 +170,13 @@ export class CatalogSearchIndex {
         score: item.entry.name.toLowerCase() === exact ? Number.POSITIVE_INFINITY : this.score(item, terms) * scopeWeight(item.entry.title, normalized),
       }))
       .filter(item => item.score > 0)
-      .sort((left, right) => (left.score === right.score ? 0 : right.score - left.score))
+      .sort((left, right) => {
+        if (titleIntent && left.score !== Infinity && right.score !== Infinity) {
+          const intent = intentRank(right.entry) - intentRank(left.entry);
+          if (intent) return intent;
+        }
+        return left.score === right.score ? 0 : right.score - left.score;
+      })
       .slice(0, options.limit);
   }
 

@@ -38,6 +38,7 @@
 > [!IMPORTANT]
 > **v5.0.0** adds Gildata and nine credential-free sources, each of which can be switched off with `FINANCE_DISABLED`. It also **corrects figures v4 got wrong**: MACD bars, RSI, Stock Connect flows, top-ten turnover, concept flows, PMI components and more, so results differ from v4. See [calculation methods](docs/calculation-methods.md) (Chinese). The 19 tool names and parameters are unchanged.
 > **v5.0.1** says why a query failed (bad token, network error code, rate limit), warns about halted Binance pairs, and points `nano.USDT` at XNO.
+> **v5.1.0** With Gildata, five common tools now use concise, source-aware schemas by default. Other configurations can opt in with `FINANCE_TOOL_PROFILE=lean`. Search with `detail="schema"` to include the top result’s input schema. Daily-only adapters reject weekly and monthly requests.
 
 > [!NOTE]
 > To share model prompt/KV-cache routing and conversation lineage across Trae, Cursor, Claude Code, and Codex, optionally run the standalone [`finance-cache-gateway`](./docs/cache-gateway.md). It uses a separate process, port, and configuration; existing MCP tools, stdio, and `/mcp` behavior remain unchanged when it is not enabled.
@@ -200,6 +201,11 @@ With a token there are two ways to use it:
 
 Search with `data_api_search` (Chinese keywords work best, e.g. `龙虎榜`), read the parameters with `data_api_describe`, then fetch with `data_api_call`. The tool list grows by these three only, however many interfaces there are.
 
+With Gildata configured, the five regular tools above automatically narrow their options and examples to the available sources. Gildata alone requires `ts_code` for the company profile and three core statements. Public sources such as Binance may still handle other markets. Daily-only adapters reject weekly and monthly requests. Set `FINANCE_TOOL_PROFILE=lean` or `X-Finance-Tool-Profile: lean` to use concise descriptions with other sources too. Use `full` for legacy common-tool descriptions or `core` to hide catalogs.
+
+For example, `data_api_search` with `{"query":"港股公司简介","detail":"schema"}` includes the first candidate's input schema. Check the market and topic before using `data_api_call`. Describe a different candidate if needed. Omitting `detail` keeps the summary table.
+
+
 ### Keyless providers
 
 - **Binance**: FinanceMCP calls only public market-data endpoints on `data-api.binance.vision` with security type `NONE`; no Binance account, API key, or trading permission is required.
@@ -276,7 +282,7 @@ All four credentials are optional and may be supplied independently. `Authorizat
 | `GILDATA_TOKEN` | empty | Gildata credential |
 | `FINANCE_SOURCE_PRIORITY` | `tushare,twingly,qveris,binance,gildata` | Default stdio/server priority |
 | `FINANCE_DISABLED` | empty | Sources or tools to switch off, comma-separated, e.g. `polymarket,fund_data`; also `X-Finance-Disabled` per request |
-| `FINANCE_TOOL_PROFILE` | `auto` | Catalog tools: `auto` / `core` / `full` |
+| `FINANCE_TOOL_PROFILE` | `auto` | Tool descriptions and catalog – `auto` / `lean` / `core` / `full` |
 | `FINANCE_VIEW` | `auto` | Table layout: `auto` / `compact` / `full` |
 | `PORT` | `3000` | HTTP server port |
 | `MCP_HTTP_HOST` | `127.0.0.1` | HTTP bind address; containers use `0.0.0.0` |

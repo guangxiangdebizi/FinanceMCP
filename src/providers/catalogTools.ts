@@ -3,7 +3,7 @@ import { isBlank, validateAgainstSchema } from '../utils/jsonSchemaLite.js';
 import { CatalogSearchIndex, type LocalCatalog } from './catalogSearch.js';
 import { CatalogEntry, DataProvider, ProviderCatalog, ProviderContext, ProviderError, ProviderResult, ToolRequest } from './types.js';
 
-export const TOOL_PROFILES = ['auto', 'core', 'full'] as const;
+export const TOOL_PROFILES = ['auto', 'core', 'full', 'lean'] as const;
 export type ToolProfile = typeof TOOL_PROFILES[number];
 
 /** Same shape as a credential spec, so config, headers and CORS can read it the same way. */
@@ -20,18 +20,19 @@ type CatalogSource = DataProvider & { readonly catalog: ProviderCatalog };
 const DEFAULT_LIMIT = 8;
 const MAX_LIMIT = 20;
 
-const SOURCE = { type: 'string', maxLength: 40, description: '可选，数据源 ID，取自搜索结果的 source 列' };
-const NAME = { type: 'string', maxLength: 120, description: '接口名称，取自 data_api_search 的结果' };
+const SOURCE = { type: 'string', maxLength: 40, description: '数据源ID' };
+const NAME = { type: 'string', maxLength: 120, description: '搜索结果中的接口名' };
 
 export const CATALOG_TOOLS = [
   {
     name: 'data_api_search',
-    description: '在数据源的完整接口目录中搜索，返回接口名称和一句话说明。常用工具覆盖不到需求时，先用它找接口，再用 data_api_describe 查看入参',
+    description: '常用工具未覆盖时搜索只读接口，返回名称与摘要',
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', maxLength: 200, description: "要找的数据，用中文描述，非 A 股请写明市场，如'股东增减持'、'港股利润表'" },
-        category: { type: 'string', maxLength: 40, description: '可选，只看某个分类，取自搜索结果的 category' },
+        query: { type: 'string', maxLength: 200, description: "中文需求，注明市场，如港股利润表" },
+        detail: { type: 'string', enum: ['summary', 'schema'], description: 'schema附首选入参，可直接调用' },
+        category: { type: 'string', maxLength: 40, description: '按结果分类筛选' },
         limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT, description: `返回条数，默认 ${DEFAULT_LIMIT}` },
         source: SOURCE,
       },
@@ -40,17 +41,17 @@ export const CATALOG_TOOLS = [
   },
   {
     name: 'data_api_describe',
-    description: '查看目录中单个接口的完整入参说明。调用 data_api_call 之前先看一次',
+    description: '查看指定接口入参，供data_api_call使用',
     inputSchema: { type: 'object', properties: { name: NAME, source: SOURCE }, required: ['name'] },
   },
   {
     name: 'data_api_call',
-    description: '调用目录中的只读接口。参数会先按接口入参说明校验，不通过则不会发出请求；没有数据时会明确报错',
+    description: '按搜索或描述返回的入参调用只读接口',
     inputSchema: {
       type: 'object',
       properties: {
         name: NAME,
-        arguments: { type: 'object', description: '接口参数，字段和类型以 data_api_describe 的结果为准' },
+        arguments: { type: 'object' },
         source: SOURCE,
         view: VIEW_PROPERTY,
       },
@@ -121,6 +122,17 @@ type FoundEntry = CatalogEntry & { readonly source: string; readonly access: str
 /** A public interface has to match this much of the question before it is listed next to a keyed catalog. */
 const MIN_COVERAGE = 0.34;
 
+/** A market or issuer match alone does not imply the requested data is available. */
+const TOPICS = [
+  /分红|派息|股息|红利/, /报酬|薪资|薪酬|工资/, /回购/, /质押/, /解禁/, /增减持|减持|增持/,
+  /公司简介|公司概况|公司资料/, /资产负债表|利润表|现金流量表|财务报表/,
+];
+
+function topicMatch(query: string, entry: CatalogEntry): boolean {
+  const content = [entry.title, entry.summary].join(' ');
+  return TOPICS.some(topic => topic.test(query) && topic.test(content));
+}
+
 /** Free interfaces share one ranking and go first; keyed catalogs rank themselves and fill in alternately. */
 async function searchAll(
   sources: readonly CatalogSource[], args: Readonly<Record<string, unknown>>, contextOf: ContextOf,
@@ -143,7 +155,9 @@ async function searchAll(
   const unexpected = failures.find(({ error }) => !(error instanceof ProviderError));
   if (unexpected) throw unexpected.error;
   const lists = [open, ...answers.map((answer, index) => (answer.status === 'fulfilled' ? answer.value.map(entry => found(remote[index], entry)) : []))];
-  const entries = Array.from({ length: limit }, (_, rank) => lists.flatMap(list => list.slice(rank, rank + 1))).flat().slice(0, limit);
+  const ranked = Array.from({ length: limit }, (_, rank) => lists.flatMap(list => list.slice(rank, rank + 1))).flat();
+  // Stable partition keeps free-first and source ordering for equally relevant candidates.
+  const entries = ranked.sort((a, b) => Number(topicMatch(query, b)) - Number(topicMatch(query, a))).slice(0, limit);
   if (entries.length === 0 && failures.length > 0) throw failures[0].error;
   return { entries, notes: failures.map(({ source, error }) => `${source.label} 的目录这次没有返回结果：${(error as ProviderError).message}`) };
 }
@@ -170,6 +184,37 @@ function searchResult(entries: readonly (CatalogEntry | FoundEntry)[], notes: re
   };
 }
 
+/** Optional short path: supply one schema, never serialize it in both text and structuredContent. */
+async function searchResponse(
+  sources: readonly CatalogSource[], args: ToolRequest['args'], contextOf: ContextOf,
+): Promise<{ provider: Pick<DataProvider, 'label'>; result: ProviderResult }> {
+  const selected = sources.length === 1 || !isBlank(args.source) ? selectSource(sources, args.source, '') : undefined;
+  const category = isBlank(args.category) ? undefined : String(args.category).trim();
+  const { entries, notes } = selected
+    ? {
+        entries: await selected.catalog.search(String(args.query), { category, limit: Number(args.limit ?? DEFAULT_LIMIT) }, contextOf(selected)),
+        notes: [],
+      }
+    : await searchAll(sources, args, contextOf);
+  const provider = selected ?? { label: '数据接口目录' };
+  const first = entries[0];
+  if (args.detail !== 'schema' || !first) return { provider, result: searchResult(entries, notes) };
+
+  const owner = selected ?? selectSource(sources, 'source' in first ? first.source : undefined, first.name);
+  let inputSchema: Readonly<Record<string, unknown>>;
+  try {
+    ({ inputSchema } = await owner.catalog.describe(first.name, contextOf(owner)));
+  } catch (error) {
+    if (!(error instanceof ProviderError)) throw error;
+    return { provider, result: searchResult(entries, [...notes, '未能读取首选接口入参，请重新确认接口。']) };
+  }
+  const alternatives = entries.slice(1).map(entry => ({
+    name: entry.name, title: entry.title, source: 'source' in entry ? entry.source : owner.id,
+  }));
+  const text = JSON.stringify({ ...first, source: owner.id, inputSchema, alternatives, notes });
+  return { provider, result: { kind: 'text', text } };
+}
+
 /** Runs one of the three catalog tools. Refuses when no provider with a catalog is configured. */
 export async function executeCatalogTool(
   request: ToolRequest,
@@ -187,18 +232,11 @@ export async function executeCatalogTool(
   const errors = validateAgainstSchema(args, tool.inputSchema);
   if (errors.length > 0) throw new ProviderError('invalid_input', `${tool.name} 参数有误：${errors.join('；')}`);
 
-  if (tool.name === 'data_api_search' && sources.length > 1 && isBlank(args.source)) {
-    const { entries, notes } = await searchAll(sources, args, contextOf);
-    return { provider: { label: '数据接口目录' }, result: searchResult(entries, notes) };
-  }
+  if (tool.name === 'data_api_search') return searchResponse(sources, args, contextOf);
   const name = String(args.name ?? '').trim();
   const provider = selectSource(sources, args.source, name);
   const context = contextOf(provider);
   switch (tool.name) {
-    case 'data_api_search': {
-      const category = isBlank(args.category) ? undefined : String(args.category).trim();
-      return { provider, result: searchResult(await provider.catalog.search(String(args.query), { category, limit: Number(args.limit ?? DEFAULT_LIMIT) }, context), []) };
-    }
     case 'data_api_describe': {
       const { entry, inputSchema } = await provider.catalog.describe(name, context);
       return { provider, result: { kind: 'text', text: `# ${entry.name}（${entry.title}）\n\n${entry.summary}\n\n入参 JSON Schema：\n${JSON.stringify(inputSchema)}` } };

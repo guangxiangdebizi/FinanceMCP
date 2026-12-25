@@ -1,10 +1,16 @@
 import { toStockDataMinutesArgs } from '../../tools/stockDataDetail/minutesRequest.js';
 import { toStockDataArgs } from '../../tools/stockDataDetail/request.js';
 import { BUILTIN_FAILURE_REASONS, runBuiltinTool, type ToolRunner } from '../builtin.js';
-import type { SourceProvider } from '../extension.js';
 import { binanceCatalog } from './catalog.js';
 import { runCryptoDaily } from './daily.js';
 import { runCryptoMinutes } from './minutes.js';
+
+import { matchesCapability, type Capability, type SourceProvider } from '../extension.js';
+
+const capabilities: Capability[] = [
+  { tool: 'stock_data', when: { market_type: ['crypto'], timeframe: ['daily', undefined] } },
+  { tool: 'stock_data_minutes', when: { market_type: ['crypto'] } },
+];
 
 const RUNNERS: Readonly<Record<string, ToolRunner>> = {
   stock_data: args => runCryptoDaily(toStockDataArgs(args)),
@@ -19,7 +25,8 @@ export const binanceProvider: SourceProvider = {
   failureReasons: BUILTIN_FAILURE_REASONS,
   builtin: true,
   tools: Object.keys(RUNNERS),
-  supports: ({ args }) => String(args.market_type ?? '').trim().toLowerCase() === 'crypto',
+  capabilities,
+  supports: request => capabilities.some(row => matchesCapability(row, request)),
   execute: request => runBuiltinTool(RUNNERS, request),
   catalog: binanceCatalog,
 };

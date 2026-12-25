@@ -28,7 +28,7 @@ type QverisToolPlan = {
   request: CanonicalRequest;
 };
 
-const COMPANY_QUERIES: Record<string, string> = {
+export const COMPANY_QUERIES: Record<string, string> = {
   forecast: 'read-only company earnings estimates and forecast API',
   express: 'read-only company earnings results and surprise API',
   indicators: 'read-only company financial ratios and key metrics API',
