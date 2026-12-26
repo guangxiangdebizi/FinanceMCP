@@ -51,7 +51,12 @@ export function assertToolAvailable(name: string): void {
   }
 }
 
-/** Failures come back as tool results, because the caller fixes them by searching again or changing arguments. */
+/** Comes back as a tool result, because the caller fixes it by searching again or changing arguments. */
+function refusal(error: unknown): ToolResult {
+  if (!(error instanceof ProviderError)) throw error;
+  return { content: [{ type: 'text', text: error.message }], isError: true };
+}
+
 async function dispatchCatalogTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
   try {
     const { provider, result } = await executeCatalogTool(
@@ -59,8 +64,7 @@ async function dispatchCatalogTool(name: string, args: Record<string, unknown>):
     );
     return annotateResult(renderResult(result, getView(args.view)), provider);
   } catch (error) {
-    if (!(error instanceof ProviderError)) throw error;
-    return { content: [{ type: 'text', text: error.message }], isError: true };
+    return refusal(error);
   }
 }
 
@@ -70,5 +74,6 @@ export async function dispatchTool(name: string, args: Record<string, unknown>):
   assertToolAvailable(name);
   const hint = capabilityHint(toolList.find(tool => tool.name === name)!, args, getEnabledProviders().filter(hasCredentials));
   if (hint) return { isError: true, content: [{ type: 'text', text: hint }] };
-  return routeToolCall(name, args);
+  // The router throws only when the arguments are wrong; every other failure is worded in its route line.
+  return routeToolCall(name, args).catch(refusal);
 }

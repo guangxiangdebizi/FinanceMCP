@@ -1,7 +1,7 @@
 import { removeDuplicates } from './dedupe.js';
 import { searchBaiduNews } from './baiduNews.js';
 import { NewsItem } from '../../tools/newsItem.js';
-import { failed } from '../../utils/failure.js';
+import { failed, invalidInput } from '../../utils/failure.js';
 
 export const financeNews = {
   async run(args: { 
@@ -9,7 +9,7 @@ export const financeNews = {
   }) {
     try {
       if (!args.query || args.query.trim().length === 0) {
-        throw new Error("搜索关键词不能为空");
+        throw invalidInput('请填写 query，如“宁德时代”');
       }
       
       const query = args.query.trim();
