@@ -6,7 +6,7 @@ import type { Series } from '../factors/kernels.js';
 import { currentStore } from './store.js';
 
 // Change the namespace whenever native functions or operator semantics change.
-const ENGINE = 'factors:5.2.0:' + endianness();
+const ENGINE = 'factors:5.2.0:2:' + endianness();
 
 /** Hash the evaluator's actual inputs, after adjustments and history slicing. */
 function fingerprint(nodes: readonly Node[], { instruments, groups, calendar }: Panel): string {

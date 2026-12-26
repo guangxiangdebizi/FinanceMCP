@@ -16,7 +16,10 @@ export type Expression =
   | { readonly kind: 'number'; readonly value: number; readonly whole: boolean }
   | { readonly kind: 'name'; readonly name: string }
   | { readonly kind: 'call'; readonly name: string; readonly args: readonly Expression[] }
-  | { readonly kind: 'member'; readonly object: Expression; readonly name: string };
+  | { readonly kind: 'member'; readonly object: Expression; readonly name: string }
+  /** boll(n=20): only as an argument. */
+  | { readonly kind: 'named'; readonly name: string; readonly value: number }
+  | { readonly kind: 'text'; readonly value: string };
 
 export interface Statement {
   /** Lower case. Absent for a bare expression. */
@@ -36,9 +39,18 @@ export class FormulaError extends Error {
   }
 }
 
-type Token = { readonly type: 'number' | 'name' | 'mark' | 'end'; readonly text: string; readonly at: number };
+type Token = { readonly type: 'number' | 'name' | 'mark' | 'text' | 'end'; readonly text: string; readonly at: number };
 
-const TOKEN = /\s+|\{[^}]*\}|(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?)|(\$?[a-z_\u4e00-\u9fff][\w\u4e00-\u9fff]*)|(:=|<=|>=|==|!=|<>|&&|\|\||\*\*|[-+*/%^()<>=!&|?:;,.])/iy;
+const TOKEN = /\s+|\{[^}]*\}|\/\/[^\n]*|(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?)|(\$?[a-z_\u4e00-\u9fff][\w\u4e00-\u9fff]*)|(:=|<=|>=|==|!=|<>|&&|\|\||\*\*|[-+*/%^()<>=!&|?:;,.])|'([^'\n]*)'/iy;
+
+/** Signs that Chinese pages and word processors put in place of the plain ones. */
+const PLAIN: Readonly<Record<string, string>> = { '−': '-', '–': '-', '—': '-', '×': '*', '÷': '/', '≥': '>=', '≤': '<=', '≠': '!=', '‘': "'", '’': "'", '“': "'", '”': "'" };
+
+/** TongDaXin statements that only draw. They carry no value, so a pasted formula may keep them. */
+const DRAWS = /^(?:draw(?:text|icon|line|kline|number|band|bmp|gbk|rect|sl|flag)\w*|stickline|fillrgn|partline|polyline|vertline|horline|explain\w*)$/;
+
+/** Six times the longest formula of the published alphas (627 characters), and short enough for the recursive compiler. */
+export const MAX_LENGTH = 4000;
 
 /** Styles that TongDaXin appends after a comma. They only affect drawing. */
 const DRAWING = /^(?:color\w*|linethick\d*|dotline|pointdot|crossdot|circledot|stick|colorstick|volstick|linestick|nodraw|notext|noframe|drawabove|precis\d*|layer\d*|shift\d*|align\d*|valign\d*)$/i;
@@ -56,6 +68,7 @@ function tokenize(text: string): Token[] {
     if (match[1]) tokens.push({ type: 'number', text: match[1], at });
     else if (match[2]) tokens.push({ type: 'name', text: match[2].replace(/^\$/, ''), at });
     else if (match[3]) tokens.push({ type: 'mark', text: match[3], at });
+    else if (match[4] !== undefined) tokens.push({ type: 'text', text: match[4], at });
   }
   return [...tokens, { type: 'end', text: '', at: text.length }];
 }
@@ -74,11 +87,12 @@ class Parser {
 
   program(): Statement[] {
     const statements: Statement[] = [];
+    // Items may simply follow each other: an expression ends where the next word cannot continue it.
     while (this.peek().type !== 'end') {
-      if (this.accept(';')) continue;
-      statements.push(this.statement());
+      if (this.accept(';') || this.accept(',')) continue;
+      const statement = this.statement();
       this.skipDrawing();
-      if (this.peek().type !== 'end') this.expect(';', '语句之间要用分号隔开');
+      if (statement.value.kind !== 'call' || !DRAWS.test(statement.value.name)) statements.push(statement);
     }
     if (statements.length === 0) throw new FormulaError('公式是空的');
     return statements;
@@ -103,7 +117,7 @@ class Parser {
   private skipDrawing(): void {
     while (this.peek().text === ',') {
       const style = this.tokens[this.position + 1];
-      if (style?.type !== 'name' || !DRAWING.test(style.text)) this.fail('这里不该有逗号');
+      if (style?.type !== 'name' || !DRAWING.test(style.text)) return;
       this.position += 2;
     }
   }
@@ -164,6 +178,10 @@ class Parser {
       this.position += 1;
       return { kind: 'number', value: Number(token.text), whole: /^\d+$/.test(token.text) };
     }
+    if (token.type === 'text') {
+      this.position += 1;
+      return { kind: 'text', value: token.text };
+    }
     if (this.accept('(')) {
       const inner = this.expression();
       this.expect(')', '括号没有闭合');
@@ -173,10 +191,18 @@ class Parser {
     if (!this.accept('(')) return { kind: 'name', name };
     const args: Expression[] = [];
     if (!this.accept(')')) {
-      do args.push(this.expression()); while (this.accept(','));
+      do args.push(this.argument()); while (this.accept(','));
       this.expect(')', `${name}( 的括号没有闭合`);
     }
     return { kind: 'call', name, args };
+  }
+
+  private argument(): Expression {
+    const [name, sign, value, after] = this.tokens.slice(this.position, this.position + 4);
+    const named = name.type === 'name' && sign?.text === '=' && value?.type === 'number' && (after.text === ',' || after.text === ')') && !isField(name.text);
+    if (!named) return this.expression();
+    this.position += 3;
+    return { kind: 'named', name: name.text.toLowerCase(), value: Number(value.text) };
   }
 
   private peek(): Token {
@@ -216,6 +242,7 @@ class Parser {
 
 /** Full-width punctuation is accepted, because formulas are often pasted from Chinese pages. */
 export function parseFormula(text: string): Statement[] {
-  const normalized = text.normalize('NFKC');
+  if (text.length > MAX_LENGTH) throw new FormulaError(`公式有 ${text.length} 个字符，最多 ${MAX_LENGTH} 个，请拆成几次计算`);
+  const normalized = text.normalize('NFKC').replace(/[−–—×÷≥≤≠‘’“”]/g, sign => PLAIN[sign]);
   return new Parser(tokenize(normalized), normalized).program();
 }

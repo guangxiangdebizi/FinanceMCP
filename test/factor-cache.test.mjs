@@ -29,10 +29,11 @@ test('factor results survive a store restart, including NaNs; changing an input 
   useStore(next);
   assert.deepEqual(await cachedValues(nodes, panel), original);
   assert.equal(writes.mock.callCount(), 0);
+  const other = await cachedValues([node('ma(close,6)'), node('rsi(14)')], panel);
+  assert.equal(writes.mock.callCount(), 1);
+  assert.notEqual(other[0][0].at(-1), original[0][0].at(-1));
   close[close.length - 1] = NaN;
   assert.ok(Number.isNaN((await cachedValues(nodes, panel))[0][0].at(-1)));
-  assert.equal(writes.mock.callCount(), 1);
-  await cachedValues([node('ma(close,6)')], panel);
   assert.equal(writes.mock.callCount(), 2);
 });
 

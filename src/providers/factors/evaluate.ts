@@ -36,7 +36,7 @@ export const EVALUATE_ENDPOINTS: readonly OpenEndpoint[] = [{
   title: '因子检验',
   summary: '检验一个因子能不能预测之后的涨跌：Rank IC、t 值、分组收益、换手和风格相关',
   category: CATEGORY,
-  aliases: '因子检验 因子有效性 IC ICIR Rank IC 分层回测 分组收益 单因子测试 预测能力 换手率 alpha 回测 factor evaluation backtest quantile',
+  aliases: '因子检验 因子有效性 IC ICIR Rank IC 分层回测 分组收益 单因子测试 有没有用 有用 没用 有效 预测能力 换手率 alpha 回测 factor evaluation backtest quantile',
   properties: {
     ...SELECTION,
     factor: { type: 'string', maxLength: 10_000, description: "一个因子或公式，如 'wq12'、'reversal(5)' 或 '-pct(close,5)'" },

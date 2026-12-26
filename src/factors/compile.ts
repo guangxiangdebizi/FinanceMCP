@@ -1,4 +1,5 @@
 /** Turns formulas into a graph of resolved operations: names checked, windows fixed, history counted. */
+import { createHash } from 'node:crypto';
 import type { FactorDefinition } from './definition.js';
 import { baseField, derivedField, FIELD_NAMES } from './fields.js';
 import { findOperator, OPERATOR_NAMES, readsFuture, type Operator } from './operators.js';
@@ -36,7 +37,12 @@ export const MAX_WINDOW = 5000;
 const DYNAMIC_HISTORY = 250;
 
 type Scope = ReadonlyMap<string, Node>;
-export type FactorLookup = (name: string) => FactorDefinition | undefined;
+/** A library factor and the parameters its name already states, as in ma20. */
+export interface FactorReference {
+  readonly factor: FactorDefinition;
+  readonly params: readonly number[];
+}
+export type FactorLookup = (name: string) => FactorReference | undefined;
 
 const constant = (value: number): Node => ({ kind: 'constant', key: String(value), history: 0, value });
 
@@ -81,8 +87,15 @@ export function resolveParams(factor: FactorDefinition, given: readonly number[]
   return params;
 }
 
+/** Charting software keeps the numbers behind N, M1 or SHORT outside the formula, so they get lost when it is copied. */
+const UNSET_PARAMETER = /^(?:[a-z]\d{0,2}|short|long|mid|signal|len|length|period)$/;
+
+/** a+b+c... is one level per term. The stack overflows near 1800, and that would look like a failure of the data source. */
+const MAX_DEPTH = 500;
+
 export class Compiler {
   private readonly interned = new Map<string, Node>();
+  private depth = 0;
   private readonly expanding: string[] = [];
 
   constructor(private readonly lookup: FactorLookup, private readonly names: () => Iterable<string>) {}
@@ -120,6 +133,40 @@ export class Compiler {
     }));
   }
 
+  /**
+   * A caller's request. `indicator` may take an unnamed statement as a library factor with all its
+   * outputs; a name the caller defined earlier always means the caller's own series.
+   * The mistakes of all statements are reported together, so that one repair is enough.
+   */
+  request<T>(text: string, indicator: (value: Expression) => T[] | undefined, own: (output: CompiledOutput) => T): T[] {
+    const scope = new Map<string, Node>();
+    const items: T[] = [];
+    const mistakes = new Set<string>();
+    for (const statement of parseFormula(text)) {
+      try {
+        items.push(...this.item(statement, scope, indicator, own));
+      } catch (error) {
+        if (!(error instanceof FormulaError)) throw error;
+        mistakes.add(error.message);
+        // Later statements may use the name. That they cannot be computed either is no news.
+        if (statement.name) scope.set(statement.name, constant(NaN));
+      }
+    }
+    if (mistakes.size > 0) throw new FormulaError([...mistakes].join('；'));
+    if (items.length === 0) throw new FormulaError('公式里只有中间变量（:=），没有要显示的输出');
+    return items;
+  }
+
+  private item<T>(statement: Statement, scope: Map<string, Node>, indicator: (value: Expression) => T[] | undefined, own: (output: CompiledOutput) => T): T[] {
+    const { name, label, value, source, hidden } = statement;
+    const known = name || (value.kind === 'name' && scope.has(value.name)) ? undefined : indicator(value);
+    if (known) return known;
+    if (!name && value.kind === 'number') throw new FormulaError(`“${source}”只是一个数字，指标的参数写在括号里，例如 supertrend(10,3)`);
+    const node = this.expression(value, scope);
+    if (name) scope.set(name, node);
+    return hidden ? [] : [own({ name, label, source, node })];
+  }
+
   private program(statements: readonly Statement[], initial: Scope): CompiledOutput[] {
     const scope = new Map(initial);
     const outputs: CompiledOutput[] = [];
@@ -133,7 +180,19 @@ export class Compiler {
   }
 
   private expression(expression: Expression, scope: Scope): Node {
+    if (this.depth >= MAX_DEPTH) throw new FormulaError(`公式里连着的运算超过 ${MAX_DEPTH} 个，请拆成几段`);
+    this.depth += 1;
+    try {
+      return this.build(expression, scope);
+    } finally {
+      this.depth -= 1;
+    }
+  }
+
+  private build(expression: Expression, scope: Scope): Node {
     switch (expression.kind) {
+      case 'named': throw new FormulaError(`${expression.name}=${expression.value} 只能写在指标的括号里，例如 boll(n=20)`);
+      case 'text': throw new FormulaError('文字只能用在 DRAWTEXT 这类画图语句里');
       case 'number': return constant(expression.value);
       case 'name': return this.name(expression.name, scope);
       case 'call': return this.call(expression, scope);
@@ -148,8 +207,8 @@ export class Compiler {
     const derived = derivedField(name);
     // A formula that replaces `close` must reach derived fields such as `returns` too.
     if (derived) return this.expression(parseFormula(derived)[0].value, new Map(scope.has('close') ? [['close', scope.get('close')!]] : []));
-    const factor = this.lookup(name);
-    if (factor) return this.pick(factor, this.factor(factor, resolveParams(factor, [])));
+    const known = this.lookup(name);
+    if (known) return this.pick(known.factor, this.instantiate(known, []));
     throw this.unknown(name, [...scope.keys()]);
   }
 
@@ -159,12 +218,12 @@ export class Compiler {
 
   private member({ object, name }: Extract<Expression, { kind: 'member' }>, scope: Scope): Node {
     if (object.kind !== 'name' && object.kind !== 'call') throw new FormulaError(`“.${name}”前面要写指标，例如 macd(12,26,9).dif`);
-    const factor = this.lookup(object.name);
-    if (!factor) throw this.unknown(object.name, []);
+    const known = this.lookup(object.name);
+    if (!known) throw this.unknown(object.name, []);
     const args = object.kind === 'call' ? object.args.map(arg => this.expression(arg, scope)) : [];
-    const outputs = this.instantiate(factor, args);
+    const outputs = this.instantiate(known, args);
     const found = outputs.find(output => output.name === name);
-    if (!found) throw new FormulaError(`${factor.id} 没有输出 ${name}，可用：${outputs.map(output => output.name).join('、')}`);
+    if (!found) throw new FormulaError(`${known.factor.id} 没有输出 ${name}，可用：${outputs.map(output => output.name).join('、')}`);
     return found.node;
   }
 
@@ -173,8 +232,8 @@ export class Compiler {
     if (operator?.args.includes('g')) return this.apply(operator, args, scope);
     const nodes = args.map(arg => this.expression(arg, scope));
     const numeric = nodes.every(node => node.kind === 'constant');
-    const factor = this.lookup(name);
-    if (factor && (numeric || !operator)) return this.pick(factor, this.instantiate(factor, nodes));
+    const known = this.lookup(name);
+    if (known && (numeric || !operator)) return this.pick(known.factor, this.instantiate(known, nodes));
     if (operator) {
       this.assertPairwise(operator, args);
       return this.apply(operator, args, scope, nodes);
@@ -190,14 +249,14 @@ export class Compiler {
   }
 
   /** `rsi(14)` reads the price; `rsi(volume,14)` reads its first argument instead of the close. */
-  private instantiate(factor: FactorDefinition, args: readonly Node[]): CompiledOutput[] {
+  private instantiate({ factor, params }: FactorReference, args: readonly Node[]): CompiledOutput[] {
     const source = args[0] && args[0].kind !== 'constant' ? args[0] : undefined;
     const numbers = (source ? args.slice(1) : args).map(arg => {
       if (arg.kind !== 'constant') throw new FormulaError(`${factor.id} 的参数必须是固定数字`);
       return arg.value;
     });
     if (source && !this.readsOnlyClose(factor)) throw new FormulaError(`${factor.id} 要用到收盘价以外的数据，不能换成别的序列`);
-    return this.factor(factor, resolveParams(factor, numbers), source);
+    return this.factor(factor, resolveParams(factor, [...params, ...numbers]), source);
   }
 
   private readsOnlyClose(factor: FactorDefinition): boolean {
@@ -261,16 +320,19 @@ export class Compiler {
 
   private unknown(name: string, locals: readonly string[]): FormulaError {
     if (readsFuture(name)) return new FormulaError(`${name} 会用到之后的K线，算出来的信号当时并不存在，不支持`);
+    if (UNSET_PARAMETER.test(name)) return new FormulaError(`公式里的参数 ${name.toUpperCase()} 没有数值，在前面加一句，例如 ${name.toUpperCase()}:=20;`);
     const hints = nearest(name, [...locals, ...OPERATOR_NAMES, ...FIELD_NAMES, ...this.names()]);
-    return new FormulaError(`不认识“${name}”${hints.length ? `，是不是想写 ${hints.join('、')}` : '，可用 factors.list 查名称'}`);
+    return new FormulaError(hints.length ? `不认识“${name}”，是不是想写 ${hints.join('、')}` : '不认识该字段或指标，可用 factors.list 查名称');
   }
 
   /** Equal sub-expressions become one node, so they are computed once. */
   private intern<T extends Node>(node: T): Node {
     const known = this.interned.get(node.key);
     if (known) return known;
-    this.interned.set(node.key, node);
-    return node;
+    // A bounded key must identify the same expression across compilers and persisted results.
+    const named = node.kind === 'apply' ? { ...node, key: '#' + createHash('sha256').update(node.key).digest('hex') } : node;
+    this.interned.set(node.key, named);
+    return named;
   }
 }
 

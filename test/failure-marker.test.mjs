@@ -65,7 +65,7 @@ test('wrong arguments are named to the caller, and nothing is sent', async t => 
   for (const [args, message] of [
     [{ start_date: '2026-12-01' }, /^参数 start_date 应为有效的日期，格式 YYYYMMDD/],
     [{ end_date: '20260230' }, /^参数 end_date 应为有效的日期/],
-    [{ indicators: 'rsi(14); drop' }, /未找到指标或因子/],
+    [{ indicators: 'rsi(14); drop' }, /不认识该字段或指标/],
   ]) {
     const refused = await call('stock_data', { code: 'BTCUSDT', market_type: 'crypto', ...args });
     assert.equal(refused.isError, true);

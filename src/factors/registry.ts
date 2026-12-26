@@ -1,5 +1,5 @@
 /** The factor pool: every definition, and the ways to find one. */
-import { Compiler, nearest } from './compile.js';
+import { Compiler, nearest, type FactorReference } from './compile.js';
 import { FAMILIES, type FactorDefinition, type Family } from './definition.js';
 import { ALPHA101 } from './library/alpha101.js';
 import { GTJA191 } from './library/gtja191.js';
@@ -26,6 +26,26 @@ for (const factor of FACTORS) {
   }
 }
 
+const squeeze = (name: string) => name.normalize('NFKC').toLowerCase().replace(/[\s_-]/g, '');
+const withoutRemark = (title: string) => title.replace(/\(.*$/, '');
+
+/**
+ * Names without regard to separators, so parabolic_sar and parabolicSAR are the same, and titles.
+ * An exact name wins over a title, a whole title over one without its remark. What fits two factors is left out.
+ */
+const byPlainName = new Map<string, FactorDefinition>();
+for (const namesOf of [
+  ({ id, aliases }: FactorDefinition) => [id, ...aliases],
+  ({ title }: FactorDefinition) => [title.normalize('NFKC')],
+  ({ title }: FactorDefinition) => [withoutRemark(title.normalize('NFKC'))],
+]) {
+  const found = new Map<string, FactorDefinition | undefined>();
+  for (const factor of FACTORS) {
+    for (const name of namesOf(factor).map(squeeze)) found.set(name, found.has(name) && found.get(name) !== factor ? undefined : factor);
+  }
+  for (const [name, factor] of found) if (factor && !byPlainName.has(name)) byPlainName.set(name, factor);
+}
+
 /** The spellings people and models use for the numbered alphas: alpha101_012, wq_alpha12, gtja191_5 ... */
 const NUMBERED: readonly (readonly [RegExp, string])[] = [
   [/^(?:wq|wq101|worldquant|alpha101)(?:_?alpha)?[_#]?0*(\d{1,3})$/, 'wq'],
@@ -34,7 +54,7 @@ const NUMBERED: readonly (readonly [RegExp, string])[] = [
 
 export function findFactor(name: string): FactorDefinition | undefined {
   const key = name.toLowerCase();
-  const known = byName.get(key);
+  const known = byName.get(key) ?? byPlainName.get(squeeze(key));
   if (known) return known;
   for (const [pattern, prefix] of NUMBERED) {
     const number = pattern.exec(key)?.[1];
@@ -48,7 +68,34 @@ export function findFactor(name: string): FactorDefinition | undefined {
   return undefined;
 }
 
+/** ma20 and rsi_6: the only period of a factor written into its name. */
+function sized(name: string): FactorReference | undefined {
+  const [, base, digits] = /^(.*?)_?(\d{1,4})$/.exec(name) ?? [];
+  const factor = base && findFactor(base);
+  if (!factor || /\d/.test(factor.id)) return undefined;
+  const periods = factor.params.filter(param => param.whole);
+  return periods.length === 1 && factor.params[0].whole ? { factor, params: [Number(digits)] } : undefined;
+}
+
+export function referTo(name: string): FactorReference | undefined {
+  const factor = findFactor(name);
+  return factor ? { factor, params: [] } : sized(name);
+}
+
 export const FACTOR_NAMES: readonly string[] = [...byName.keys()];
+
+/** Names of factors that are also everyday words for other data: 国债收益率 and 人民币中间价 are not questions about factors. */
+const EVERYDAY = new Set(['收益率', '涨幅', '振幅', '市值', '规模', '股息率', '中间价', '平均价', '中位数', '标准差', '方差']);
+
+/** Every name and title as one pattern, so that a question can be recognised by the indicator it names. Latin names must stand alone: ma is not in macd. */
+const MENTIONED = new RegExp([
+  ...new Set(FACTORS.flatMap(({ id, aliases, title }) => [id, ...aliases, title.replace(/[（(].*$/, '')]).map(name => name.trim().toLowerCase()).filter(name => name.length > 1 && !EVERYDAY.has(name))),
+].sort((a, b) => b.length - a.length).map(name => {
+  const literal = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return /^[\w%]+$/.test(name) ? `(?<![a-z0-9_])${literal}(?![a-z0-9_])` : literal;
+}).concat('alpha\\s*#?\\s*1(?:01|58|91)', 'world\\s*quant', '国泰君安\\s*191').join('|'), 'i');
+
+export const mentionsFactor = (text: string): boolean => MENTIONED.test(text.normalize('NFKC'));
 
 /** Published formulas that are left out, with the reason a caller gets. */
 const UNAVAILABLE: Readonly<Record<string, string>> = {
@@ -67,7 +114,7 @@ export function requireFactor(name: string): FactorDefinition {
 }
 
 export function createCompiler(): Compiler {
-  return new Compiler(findFactor, () => FACTOR_NAMES);
+  return new Compiler(referTo, () => FACTOR_NAMES);
 }
 
 export interface FactorQuery {

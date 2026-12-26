@@ -148,7 +148,7 @@ const computeEndpoint: OpenEndpoint = {
   title: '计算指标与因子',
   summary: '一只标的给出每日序列，多只标的给出同一天的横向对比；支持全部内置指标、Alpha101/191/158 和自写公式',
   category: CATEGORY,
-  aliases: '计算 技术指标 因子值 因子暴露 横向对比 多只股票 比较 alpha 量化 自定义公式 指标计算 compute factor',
+  aliases: '计算 技术指标 因子值 因子暴露 横向对比 多只股票 比较 alpha 量化 自定义公式 指标计算 算一下 第几号 compute factor',
   properties: {
     ...SELECTION,
     factors: FACTORS_PROPERTY,

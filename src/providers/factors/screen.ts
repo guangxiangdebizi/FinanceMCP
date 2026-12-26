@@ -18,7 +18,7 @@ export const SCREEN_ENDPOINTS: readonly OpenEndpoint[] = [{
   title: '条件选股',
   summary: '在股票池里按公式条件筛选，再按任意指标或因子排序',
   category: CATEGORY,
-  aliases: '选股 筛选 条件选股 选币 扫描 超卖 金叉 突破 放量 排名 排序 前十 股票池 公式选股 量化选股 screener scan rank',
+  aliases: '选股 筛选 条件选股 选币 扫描 超卖 金叉 突破 放量 排名 排序 前十 股票池 公式选股 量化选股 排个序 排一下 前50 前100 低于 高于 成分股 screener scan rank',
   properties: {
     ...SELECTION,
     where: { type: 'string', maxLength: 10_000, description: "条件公式，如 'rsi(14)<30 && close>ma(close,200)' 或 'crossup(macd(12,26,9).dif, macd(12,26,9).dea)'；省略则全部参加排序" },

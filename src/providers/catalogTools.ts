@@ -174,6 +174,14 @@ async function searchAll(
   const entries = ranked.sort((a, b) => Number(topicMatch(query, b)) - Number(topicMatch(query, a))).slice(0, limit);
   const notes = failures.map(({ source, error }) => `${source.label} 的目录这次没有返回结果：${(error as ProviderError).message}`);
   if (entries.length > 0) return { entries, notes };
+  // Nothing fits well, but an indicator named in the question tells which source is meant.
+  const named = sources.flatMap(source => {
+    const catalog = localCatalog(source);
+    if (!catalog?.mentions?.(query)) return [];
+    const own = matches.filter(item => item.entry.source === source.id).map(item => item.entry);
+    return own.length > 0 ? own : catalog.documents.map(document => found(source, document.entry));
+  });
+  if (named.length > 0) return { entries: named.slice(0, limit), notes };
   // When the nearest interface covers a different market, the rest shares a word or two but not the subject.
   const nearest = matches[0]?.fit === 'other' ? [] : matches.filter(item => item.coverage > 0 && item.fit !== 'other');
   const weak = nearest.slice(0, Math.min(limit, MAX_WEAK_MATCHES)).map(item => item.entry);

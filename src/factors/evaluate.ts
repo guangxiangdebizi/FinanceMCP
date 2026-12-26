@@ -42,8 +42,19 @@ function broadcast(value: Value, panel: Panel): readonly Series[] {
   return panel.instruments.map(instrument => new Float64Array(instrument.length).fill(value));
 }
 
-function applyPoint(run: (values: readonly number[]) => number, inputs: readonly Value[], panel: Panel): Series[] {
-  return panel.instruments.map((instrument, which) => {
+/** Instruments share nothing, so the work can be interrupted after any of them. */
+function* each<T>(panel: Panel, work: (which: number) => T): Generator<void, T[]> {
+  const results: T[] = [];
+  for (let which = 0; which < panel.instruments.length; which += 1) {
+    results.push(work(which));
+    yield;
+  }
+  return results;
+}
+
+function applyPoint(run: (values: readonly number[]) => number, inputs: readonly Value[], panel: Panel): Generator<void, Series[]> {
+  return each(panel, which => {
+    const instrument = panel.instruments[which];
     const result = new Float64Array(instrument.length);
     const sources = inputs.map(input => (typeof input === 'number' ? undefined : input[which]));
     const values = inputs.map(input => (typeof input === 'number' ? input : NaN));
@@ -67,7 +78,7 @@ function applyDynamic(fn: NonNullable<TimeOperator['dynamic']>, x: Series, windo
   });
 }
 
-function applyCross(operator: CrossOperator, input: readonly Series[], numbers: readonly number[], panel: Panel, group?: string): Series[] {
+function* applyCross(operator: CrossOperator, input: readonly Series[], numbers: readonly number[], panel: Panel, group?: string): Generator<void, Series[]> {
   const { calendar } = panel;
   if (!calendar) throw new FormulaError(`${operator.names[0]} 要和其他标的比较，单只标的算不出来`);
   const labels = group === undefined ? undefined : panel.groups?.[group];
@@ -98,6 +109,7 @@ function applyCross(operator: CrossOperator, input: readonly Series[], numbers: 
     operator.run(values.slice(from, to), numbers, groups).forEach((value, offset) => {
       results[member[from + offset]][date] = clean(value);
     });
+    yield;
   }
   return input.map((series, which) => series.map((_, index) => results[owner[which]][rows[which][index]]));
 }
@@ -121,7 +133,7 @@ function readField(name: string, panel: Panel): Series[] {
 }
 
 /**
- * One step per node, so a caller with a big universe can let other work run in between.
+ * Pauses after every instrument and every date, so a caller with a big universe can let other work run in between.
  * A value is dropped as soon as nothing needs it any more.
  */
 export function* steps(outputs: readonly Node[], panel: Panel): Generator<void, readonly (readonly Series[])[]> {
@@ -140,7 +152,7 @@ export function* steps(outputs: readonly Node[], panel: Panel): Generator<void, 
   const natives = new Map<string, readonly Readonly<Record<string, Series>>[]>();
   const get = (node: Node): Value => values.get(node)!;
 
-  const compute = (node: Node): Value => {
+  const compute = function* (node: Node): Generator<void, Value> {
     switch (node.kind) {
       case 'constant': return node.value;
       case 'field': return readField(node.name, panel);
@@ -149,7 +161,7 @@ export function* steps(outputs: readonly Node[], panel: Panel): Generator<void, 
         const run = node.key.slice(0, node.key.lastIndexOf('.'));
         if (!natives.has(run)) {
           const inputs = node.inputs.map(input => broadcast(get(input), panel));
-          natives.set(run, panel.instruments.map((_, which) => node.factor.native!.run(
+          natives.set(run, yield* each(panel, which => node.factor.native!.run(
             Object.fromEntries(node.factor.native!.fields.map((field, slot) => [field, inputs[slot][which]])), node.params,
           )));
         }
@@ -157,20 +169,20 @@ export function* steps(outputs: readonly Node[], panel: Panel): Generator<void, 
       }
       case 'apply': {
         const { operator, inputs, numbers } = node;
-        if (operator.scope === 'point') return applyPoint(operator.run, inputs.map(get), panel);
+        if (operator.scope === 'point') return yield* applyPoint(operator.run, inputs.map(get), panel);
         const series = inputs.map(input => broadcast(get(input), panel));
-        if (operator.scope === 'cross') return applyCross(operator, series[0], numbers, panel, node.group);
+        if (operator.scope === 'cross') return yield* applyCross(operator, series[0], numbers, panel, node.group);
         if (node.window) {
           const window = broadcast(get(node.window), panel);
-          return series[0].map((x, which) => applyDynamic(operator.dynamic!, x, window[which], operator.names[0]));
+          return yield* each(panel, which => applyDynamic(operator.dynamic!, series[0][which], window[which], operator.names[0]));
         }
-        return panel.instruments.map((_, which) => operator.run(series.map(item => item[which]), numbers).map(clean));
+        return yield* each(panel, which => operator.run(series.map(item => item[which]), numbers).map(clean));
       }
     }
   };
 
   for (let index = 0; index < order.length; index += 1) {
-    values.set(order[index], compute(order[index]));
+    values.set(order[index], yield* compute(order[index]));
     expiring[index].forEach(node => values.delete(node));
     yield;
   }

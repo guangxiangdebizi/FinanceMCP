@@ -27,7 +27,7 @@ function calculateBOLL(prices) {
   return { upper, middle, lower };
 }
 const requiredBars = names => planFactors(names.join(' ')).bars;
-const buildIndicators = ({ closes, highs, lows }, names) => buildFactorTable(planFactors(names.join(' ')), {
+const buildIndicators = ({ closes, highs, lows }, names) => buildFactorTable(names.length ? planFactors(names.join(' ')) : { items: [], bars: 0 }, {
   fields: { close: closes, high: highs, low: lows }, year: 365,
 });
 
