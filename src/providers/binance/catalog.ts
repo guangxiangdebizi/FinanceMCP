@@ -29,7 +29,10 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     async run(args, client) {
       if (args.symbols.length > 20) throw new ProviderError('invalid_input', '一次最多查询 20 个交易对');
       const symbols = [...new Set((args.symbols as unknown[]).map(symbolOf))];
-      const body: any[] = await client.json(`${MARKET_DATA_HOST}/api/v3/ticker/24hr?${query({ symbols: JSON.stringify(symbols) })}`, { ttlMs: 5_000 });
+      // Without the status filter a halted pair comes back with the price of its last trade, which may be years old.
+      const body: any[] = await client.json(`${MARKET_DATA_HOST}/api/v3/ticker/24hr?${query({ symbols: JSON.stringify(symbols), symbolStatus: 'TRADING' })}`, { ttlMs: 5_000 });
+      const halted = symbols.filter(symbol => !body.some(item => item.symbol === symbol));
+      if (halted.length === symbols.length) throw new ProviderError('empty', `${halted.join('、')} 已在 Binance 停止交易，没有实时行情`);
       return {
         table: {
           title: '币安现货 24 小时行情',
@@ -42,6 +45,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
             low: num(item.lowPrice), quoteVolume: num(item.quoteVolume), volume: num(item.volume),
           })),
         },
+        notes: halted.length ? [`${halted.join('、')} 已在 Binance 停止交易，没有列出`] : [],
       };
     },
   },
@@ -57,12 +61,10 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
       const symbol = symbolOf(args.symbol);
       const body = await client.json(`${MARKET_DATA_HOST}/api/v3/depth?${query({ symbol, limit: args.limit ?? 10 })}`, { ttlMs: 5_000 });
       const level = (side: string, items: any[]) => items.map(([price, size]) => ({ side, price: num(price), size: num(size) }));
+      const rows = [...level('买', body.bids), ...level('卖', body.asks)];
+      if (rows.length === 0) throw new ProviderError('empty', `${symbol} 没有挂单，这个交易对可能已在 Binance 停止交易`);
       return {
-        table: {
-          title: `${symbol} 盘口`,
-          columns: columns(['side', '方向'], ['price', '价格', 'number'], ['size', '数量', 'number']),
-          rows: [...level('买', body.bids ?? []), ...level('卖', body.asks ?? [])],
-        },
+        table: { title: `${symbol} 盘口`, columns: columns(['side', '方向'], ['price', '价格', 'number'], ['size', '数量', 'number']), rows },
       };
     },
   },

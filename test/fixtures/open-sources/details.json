@@ -1,0 +1,193 @@
+{
+ "recorded": "2026-12-26",
+ "bitcoinEvent": {
+  "slug": "what-price-will-bitcoin-hit-before-2027",
+  "title": "What price will Bitcoin hit in 2026?",
+  "markets": [
+   {
+    "question": "Will Bitcoin dip to $60,000 by December 31, 2026?",
+    "slug": "will-bitcoin-dip-to-60k-by-december-31-2026-from-june-8-887",
+    "endDate": "2027-01-01T05:00:00Z",
+    "active": true,
+    "closed": true,
+    "umaResolutionStatus": "resolved",
+    "outcomes": "[\"Yes\", \"No\"]",
+    "outcomePrices": "[\"1\", \"0\"]",
+    "volumeNum": 137448.126236
+   },
+   {
+    "question": "Will Bitcoin reach $190,000 by December 31, 2026?",
+    "slug": "will-bitcoin-reach-190000-by-december-31-2026-936-485-627",
+    "endDate": "2027-01-01T05:00:00Z",
+    "active": true,
+    "closed": false,
+    "outcomes": "[\"Yes\", \"No\"]",
+    "outcomePrices": "[\"0.0005\", \"0.9995\"]",
+    "volume24hr": 3.9,
+    "volumeNum": 949727.736213,
+    "liquidityNum": 164943.092542004
+   },
+   {
+    "question": "Will Bitcoin reach $55,000 by December 31, 2026?",
+    "slug": "will-bitcoin-reach-55000-by-december-31-2026-from-december-9",
+    "endDate": "2027-01-01T05:00:00Z",
+    "active": true,
+    "closed": false,
+    "outcomes": "[\"Yes\", \"No\"]",
+    "outcomePrices": "[\"0.123\", \"0.877\"]",
+    "volume24hr": 55223.125516,
+    "volumeNum": 666658.587935,
+    "liquidityNum": 71741.60323606
+   }
+  ]
+ },
+ "frenchEvent": {
+  "slug": "next-french-presidential-election",
+  "title": "French Presidential Election Winner",
+  "markets": [
+   {
+    "question": "Will another person win the 2027 French presidential election?",
+    "slug": "will-another-person-win-the-2027-french-presidential-election",
+    "endDate": "2027-04-19T03:59:00Z",
+    "active": false,
+    "closed": false,
+    "outcomes": "[\"Yes\", \"No\"]",
+    "volume24hr": 0,
+    "volumeNum": 0,
+    "liquidityNum": 0
+   },
+   {
+    "question": "Will Person AB win the 2027 French presidential election?",
+    "slug": "will-person-ab-win-the-2027-french-presidential-election",
+    "endDate": "2027-04-19T03:59:00Z",
+    "active": false,
+    "closed": false,
+    "outcomes": "[\"Yes\", \"No\"]",
+    "volume24hr": 0,
+    "volumeNum": 0,
+    "liquidityNum": 0
+   },
+   {
+    "question": "Will Xavier Bertrand win the 2027 French presidential election?",
+    "slug": "will-xavier-bertrand-win-the-2027-french-presidential-election",
+    "endDate": "2027-04-19T03:59:00Z",
+    "active": true,
+    "closed": false,
+    "outcomes": "[\"Yes\", \"No\"]",
+    "outcomePrices": "[\"0.0005\", \"0.9995\"]",
+    "volume24hr": 14.7,
+    "volumeNum": 7801127.654331,
+    "liquidityNum": 412874.31362
+   },
+   {
+    "question": "Will Marine Le Pen win the 2027 French presidential election?",
+    "slug": "will-marine-le-pen-win-the-2027-french-presidential-election",
+    "endDate": "2027-04-19T03:59:00Z",
+    "active": true,
+    "closed": false,
+    "outcomes": "[\"Yes\", \"No\"]",
+    "outcomePrices": "[\"0.4995\", \"0.5005\"]",
+    "volume24hr": 73224.10633,
+    "volumeNum": 8669239.208555,
+    "liquidityNum": 754266.196606729
+   }
+  ]
+ },
+ "deadlines": [
+  {
+   "question": "Will Satoshi move any Bitcoin in 2026?",
+   "slug": "will-satoshi-move-any-bitcoin-in-2026",
+   "endDate": "2027-01-01T04:59:00Z",
+   "active": true,
+   "closed": false,
+   "umaResolutionStatus": "disputed",
+   "outcomes": "[\"Yes\", \"No\"]",
+   "outcomePrices": "[\"0.0105\", \"0.9895\"]",
+   "volume24hr": 494485.934218,
+   "volumeNum": 24190486.159578,
+   "liquidityNum": 168329.657138013
+  },
+  {
+   "question": "Will Bitcoin reach $95,000 by December 31, 2026?",
+   "slug": "will-bitcoin-reach-95000-by-december-31-2026-from-june-8",
+   "endDate": "2027-01-01T05:00:00Z",
+   "active": true,
+   "closed": false,
+   "outcomes": "[\"Yes\", \"No\"]",
+   "outcomePrices": "[\"0.002\", \"0.998\"]",
+   "volumeNum": 2578156.281378,
+   "liquidityNum": 207352.727225894
+  },
+  {
+   "question": "Will John McEntee win the 2028 Republican presidential nomination?",
+   "slug": "will-john-mcentee-win-the-2028-republican-presidential-nomination",
+   "endDate": "2028-11-07T00:00:00Z",
+   "active": true,
+   "closed": false,
+   "outcomes": "[\"Yes\", \"No\"]",
+   "outcomePrices": "[\"0.0745\", \"0.9255\"]",
+   "volume24hr": 107993.382519,
+   "volumeNum": 3045333.681825,
+   "liquidityNum": 623452.951201265
+  }
+ ],
+ "crudeOil": [
+  {
+   "contract_market_name": "WTI-PHYSICAL",
+   "market_and_exchange_names": "WTI-PHYSICAL - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_contract_market_code": "067651",
+   "open_interest_all": "1826935",
+   "noncomm_positions_long_all": "282012",
+   "noncomm_positions_short_all": "251973",
+   "comm_positions_long_all": "919680",
+   "comm_positions_short_all": "960518",
+   "report_date_as_yyyy_mm_dd": "2026-12-21T00:00:00.000"
+  },
+  {
+   "contract_market_name": "CRUDE OIL, LIGHT SWEET-WTI",
+   "market_and_exchange_names": "CRUDE OIL, LIGHT SWEET-WTI - ICE FUTURES EUROPE",
+   "cftc_contract_market_code": "067411",
+   "open_interest_all": "677549",
+   "noncomm_positions_long_all": "64824",
+   "noncomm_positions_short_all": "72102",
+   "comm_positions_long_all": "454521",
+   "comm_positions_short_all": "439575",
+   "report_date_as_yyyy_mm_dd": "2026-12-21T00:00:00.000"
+  }
+ ],
+ "henryHub": [
+  {
+   "contract_market_name": "HENRY HUB",
+   "market_and_exchange_names": "HENRY HUB - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_contract_market_code": "03565B",
+   "open_interest_all": "397190",
+   "noncomm_positions_long_all": "274527",
+   "noncomm_positions_short_all": "28979",
+   "comm_positions_long_all": "109503",
+   "comm_positions_short_all": "355257",
+   "report_date_as_yyyy_mm_dd": "2026-12-21T00:00:00.000"
+  },
+  {
+   "contract_market_name": "HENRY HUB LAST DAY FIN",
+   "market_and_exchange_names": "HENRY HUB LAST DAY FIN - NEW YORK MERCANTILE EXCHANGE",
+   "cftc_contract_market_code": "023A55",
+   "open_interest_all": "338327",
+   "noncomm_positions_long_all": "85275",
+   "noncomm_positions_short_all": "92026",
+   "comm_positions_long_all": "165556",
+   "comm_positions_short_all": "177714",
+   "report_date_as_yyyy_mm_dd": "2026-12-21T00:00:00.000"
+  }
+ ],
+ "ticker": [
+  {
+   "symbol": "BTCUSDT",
+   "lastPrice": "49160.80000000",
+   "priceChangePercent": "-1.456",
+   "highPrice": "50704.68000000",
+   "lowPrice": "48741.45000000",
+   "volume": "22820.53573000",
+   "quoteVolume": "1134913986.21598820"
+  }
+ ]
+}
