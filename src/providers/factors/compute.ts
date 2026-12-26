@@ -130,7 +130,7 @@ async function history(code: string, args: Readonly<Record<string, any>>, plan: 
   }, cachedValues);
   const newest = bars.times.length - 1;
   const rows = Array.from({ length: newest - first + 1 }, (_, row) => ({
-    date: shownTime(bars.times[newest - row]), close: significantValue(bars.fields.close[newest - row]),
+    date: shownTime(bars.times[newest - row]), close: bars.fields.close[newest - row],
     ...Object.fromEntries(table.values(row).map((value, slot) => [`f${slot}`, value])),
   }));
   return {

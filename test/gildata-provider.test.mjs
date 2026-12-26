@@ -88,7 +88,7 @@ test('A shares and indices are queried by exchange code; Hong Kong and US stocks
 
   await provider.execute(A_SHARE, context());
   assert.deepEqual(calls.at(-1).args, {
-    stockObject: ['699999.SH'], restorationStatus: '3', beginDate: '2030-01-01', endDate: '2030-01-03', pageNo: 1, pageSize: 200,
+    stockObject: ['699999.SH'], restorationStatus: '3', beginDate: '2030-01-01', endDate: '2030-01-03', pageNo: 1, pageSize: 5000,
   });
   await provider.execute({ tool: 'index_data', args: { code: '000999.csi' } }, context());
   assert.deepEqual(calls.at(-1).args.indexObject, ['000999.CSI']);
@@ -193,7 +193,7 @@ test('a slow upstream ends in a timeout instead of hanging, and a cancelled requ
   assert.equal((await kindOf(waiting.execute(A_SHARE, context('test-token', AbortSignal.timeout(50))))).kind, 'unavailable');
 });
 
-test('pages are read until the total is covered; a cut-off result keeps the upstream total', async t => {
+test('quote pages continue past the old five-page cutoff until the total is covered', async t => {
   const row = responses.StockDailyQuote.rows[0];
   const page = (pageNo, total) => toolResult({
     ...responses.StockDailyQuote,
@@ -207,9 +207,9 @@ test('pages are read until the total is covered; a cut-off result keeps the upst
   assert.equal(calls.length, 2);
 
   total = 5000;
-  const partial = await provider.execute(A_SHARE, context());
-  assert.equal(partial.tables[0].rows.length, 1000);
-  assert.equal(partial.tables[0].total, 5000);
+  const all = await provider.execute(A_SHARE, context());
+  assert.equal(all.tables[0].rows.length, 5000);
+  assert.equal(calls.length, 27);
 });
 
 test('statements look up subject codes, request yuan, and disclose subjects that did not resolve', async t => {
@@ -303,8 +303,9 @@ test('supports() accepts only combinations with a mapping', () => {
   yes('stock_data', { code: '000001.sz', market_type: 'CN', timeframe: 'daily' });
   yes('stock_data', { code: '700', market_type: 'hk' });
   yes('stock_data', { code: 'BRK.B', market_type: 'us' });
-  no('stock_data', { code: '000001.SZ', market_type: 'cn', timeframe: 'weekly' });
-  no('stock_data', { code: '000001.SZ', market_type: 'cn', indicators: 'macd(12,26,9)' });
+  yes('stock_data', { code: '000001.SZ', market_type: 'cn', timeframe: 'weekly' });
+  yes('stock_data', { code: '000001.SZ', market_type: 'cn', indicators: 'macd(12,26,9)' });
+  no('stock_data', { code: 'BRK.B', market_type: 'us', adjust: 'qfq' });
   no('stock_data', { code: '900901.SH', market_type: 'cn' });
   no('stock_data', { code: '200002.SZ', market_type: 'cn' });
   no('stock_data', { code: 'BTCUSDT', market_type: 'crypto' });
@@ -323,6 +324,6 @@ test('the provider stays inside its layer and holds no credential or upstream ma
   const folder = new URL('../src/providers/gildata/', import.meta.url);
   const sources = readdirSync(folder).map(name => readFileSync(new URL(name, folder), 'utf8')).join('\n');
   const imports = [...sources.matchAll(/from '([^']+)'/g)].map(match => match[1]);
-  assert.deepEqual(imports.filter(path => !/^(node:|\.\/|\.\.\/types\.js|\.\.\/extension\.js|\.\.\/catalogSearch\.js|\.\.\/\.\.\/utils\/)/.test(path)), []);
+  assert.deepEqual(imports.filter(path => !/^(node:|\.\/|\.\.\/types\.js|\.\.\/extension\.js|\.\.\/catalogSearch\.js|\.\.\/\.\.\/(utils|quotes|factors|tools\/stockDataDetail)\/)/.test(path)), []);
   assert(!/process\.env|console\./.test(sources));
 });

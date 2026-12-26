@@ -111,7 +111,6 @@ test('new code converts units only through utils/units.ts', () => {
   // Existing files with bare factors. This list may only get shorter.
   const legacy = new Set([
     'providers/gildata/normalize.ts',
-    'providers/tushare/tools/indexData.ts',
   ]);
   const factor = /[*/]\s*(?:1e[468]|10000|10_000|1000000|1_000_000|100000000|100_000_000)\b/;
   const found = files.filter(file => !file.startsWith('gateway/') && file !== 'utils/units.ts' && factor.test(source(file)));

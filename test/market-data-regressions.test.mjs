@@ -80,8 +80,8 @@ test('renders stk_mins amount values from yuan as ten-thousand yuan', async () =
       assert.equal(body.api_name, 'stk_mins');
       assert.deepEqual(body.params, {
         ts_code: '600000.SH',
-        start_date: '2026-08-21 09:30:00',
-        end_date: '2026-08-21 09:31:00',
+        start_date: '2026-08-21 00:00:00',
+        end_date: '2026-08-21 23:59:59',
         freq: '1min',
       });
       return {

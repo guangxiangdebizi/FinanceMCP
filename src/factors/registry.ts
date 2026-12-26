@@ -63,7 +63,7 @@ export function requireFactor(name: string): FactorDefinition {
   const reason = number && UNAVAILABLE[`gtja${number}`];
   if (reason) throw new FormulaError(`${name} 没有收录：${reason}`);
   const hints = nearest(name.toLowerCase(), FACTOR_NAMES);
-  throw new FormulaError(`没有名为“${name}”的指标或因子${hints.length ? `，是不是想写 ${hints.join('、')}` : ''}`);
+  throw new FormulaError(`未找到指标或因子${hints.length ? `，是不是想写 ${hints.join('、')}` : '，可用 factors.list 查名称'}`);
 }
 
 export function createCompiler(): Compiler {

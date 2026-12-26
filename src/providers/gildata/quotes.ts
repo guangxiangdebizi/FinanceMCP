@@ -15,7 +15,7 @@ import type { BarSource } from '../extension.js';
 import { type ColumnMeta, type DataTable, type ProviderContext, ProviderError, type ProviderResult, type ToolRequest } from '../types.js';
 import { GILDATA_CREDENTIAL, type UpstreamResult } from './client.js';
 import { TOOL_MAPPINGS, type ToolMapping } from './mappings.js';
-import { normalizeMapped, totalOf } from './normalize.js';
+import { currencyOf, normalizeMapped, totalOf } from './normalize.js';
 import type { SymbolResolver } from './symbols.js';
 
 type Cells = Readonly<Record<string, unknown>>;
@@ -24,7 +24,6 @@ type QuoteRow = Cells & { readonly time: string };
 interface QuoteMarket {
   readonly mapping: ToolMapping;
   readonly param: string;
-  readonly currency: string;
   /** `pre_close` is the ex-rights price, which gives the adjustment factor. */
   readonly exRights?: true;
   readonly adjust?: 'qfq';
@@ -34,11 +33,11 @@ interface QuoteMarket {
 
 const mappingFor = (api: string) => TOOL_MAPPINGS.find(mapping => mapping.api === api)!;
 const MARKETS: Readonly<Record<string, QuoteMarket>> = {
-  cn: { mapping: mappingFor('StockDailyQuote'), param: 'stockObject', currency: '元', exRights: true, adjust: 'qfq' },
-  hk: { mapping: mappingFor('HKStockDailyQuotes'), param: 'stockObject', currency: '港元', exRights: true },
+  cn: { mapping: mappingFor('StockDailyQuote'), param: 'stockObject', exRights: true, adjust: 'qfq' },
+  hk: { mapping: mappingFor('HKStockDailyQuotes'), param: 'stockObject', exRights: true },
   // On the day of a US split the previous close is the unadjusted one.
-  us: { mapping: mappingFor('USStockDailyQuotes'), param: 'stockObject', currency: '美元' },
-  index: { mapping: mappingFor('IndexDailyQuote'), param: 'indexObject', currency: '元', level: true },
+  us: { mapping: mappingFor('USStockDailyQuotes'), param: 'stockObject' },
+  index: { mapping: mappingFor('IndexDailyQuote'), param: 'indexObject', level: true },
 };
 
 const FIELDS: Readonly<Record<string, string>> = {
@@ -63,6 +62,7 @@ const digits = (code: string) => code.replace(/\.\w+$/, '').replace(/^0+(?=\d)/,
 const traded = (row: Cells) => row.close !== null && !(row.suspended === '是' || (row.volume === 0 && row.amount === 0));
 
 export interface QuoteDependencies {
+  readonly now?: () => number;
   readonly call: (api: string, params: Record<string, unknown>, ctx: ProviderContext) => Promise<readonly UpstreamResult[]>;
   readonly symbols: SymbolResolver;
 }
@@ -72,7 +72,7 @@ export interface GildataQuotes extends BarSource {
   table(request: ToolRequest, ctx: ProviderContext): Promise<ProviderResult>;
 }
 
-export function createGildataQuotes({ call, symbols }: QuoteDependencies): GildataQuotes {
+export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDependencies): GildataQuotes {
   async function fetchPages(market: QuoteMarket, objects: readonly string[], start: string, end: string, ctx: ProviderContext): Promise<Fetched<QuoteRow & { readonly code?: unknown }>> {
     const { mapping, param } = market;
     const rows: QuoteRow[] = [];
@@ -97,7 +97,7 @@ export function createGildataQuotes({ call, symbols }: QuoteDependencies): Gilda
       keys: codes.map(code => ['gildata', scope, api, code].join('|')),
       start,
       end,
-      finalUntil: addDays(marketToday(name), -1),
+      finalUntil: addDays(marketToday(name, now()), -1),
       async fetch(from, to) {
         const objects = recall ? await Promise.all(codes.map(code => symbols.resolveSymbol(recall, { api, param: market.param, keyword: code }, ctx))) : codes;
         const { rows, truncated } = await fetchPages(market, objects, from, to, ctx);
@@ -128,11 +128,13 @@ export function createGildataQuotes({ call, symbols }: QuoteDependencies): Gilda
     const chain = market.exRights && (adjust !== 'none' || withFactor) ? factorChain(raw.close, undefined, read('pre_close')) : undefined;
     const split = adjust === 'none' && !withFactor && !market.level ? likelySplit(raw) : -1;
     const reference = await referenceFields(request.fields, times, async code => (request.market === 'cn' ? levels(code) : undefined));
+    const currency = currencyOf({ rows }) ?? market.mapping.fallbackCurrency;
     const bars: Bars = {
       code: request.code, times,
       fields: { ...(chain ? adjustFields(raw, chain.factor, adjust) : raw), ...reference.fields, ...(withFactor && chain && { factor: chain.factor }) },
-      units: { volume: '股', amount: market.currency }, adjust: chain ? adjust : 'none', live: isOpenDay(request.market, times[times.length - 1]),
+      units: { volume: '股', amount: currency ?? '未标注币种' }, adjust: chain ? adjust : 'none', live: isOpenDay(request.market, times[times.length - 1], now()),
       notes: [
+        ...(!currency ? ['上游没有给出唯一币种，价格和金额未标注币种'] : []),
         ...(adjust !== 'none' && !chain ? ['有的交易日缺少除权昨收价，价格未复权'] : []),
         ...(split > 0 ? [`${dashed(times[split])} 价格突变而成交额没有，多半是拆股；跨过这一天的指标会失真${market.exRights ? '，可以加 adjust=qfq' : ''}`] : []),
         ...reference.notes,
@@ -142,9 +144,12 @@ export function createGildataQuotes({ call, symbols }: QuoteDependencies): Gilda
   }
 
   function prepare({ tool, args }: ToolRequest): PreparedQuotes & { readonly plan: FactorPlan } {
-    if (tool === 'stock_data') return prepareStockDataRequest(toStockDataArgs(args));
+    if (tool === 'stock_data') {
+      const input = toStockDataArgs(args);
+      return prepareStockDataRequest({ ...input, end_date: input.end_date ?? marketToday(input.market_type, now()) });
+    }
     const timeframe = (normalizeOptionalEnumInput(args.data_type, INDEX_DATA_TYPES, 'data_type') ?? 'daily') as Timeframe;
-    const range = dateRange({ start_date: args.start_date as string | undefined, end_date: args.end_date as string | undefined }, 'index', timeframe);
+    const range = dateRange({ start_date: args.start_date as string | undefined, end_date: (args.end_date as string | undefined) ?? marketToday('index', now()) }, 'index', timeframe);
     const plan = planIndicators(args.indicators);
     return { plan, start: range.start, request: withHistory({ code: normalizeFinancialCode(args.code, { maxLength: 32 }), market: 'index', timeframe, ...range }, plan) };
   }
@@ -163,7 +168,7 @@ export function createGildataQuotes({ call, symbols }: QuoteDependencies): Gilda
       const factors = await factorsOf(plan, bars, request, start, found.rows.map(row => row.close));
       const newest = bars.times.length - 1;
       const daily = request.timeframe === 'daily';
-      const columns = quoteColumns(market.mapping, daily ? found.rows : [], daily);
+      const columns = quoteColumns(market.mapping, found.rows, daily);
       const rows = Array.from({ length: newest - first + 1 }, (_, back) => {
         const index = newest - back;
         const values = factors.values(back).map((value, slot) => [`f${slot}`, value]);
@@ -231,7 +236,7 @@ const PERIOD_KEYS = new Set(['trade_date', 'open', 'high', 'low', 'close', 'volu
 
 /** Columns by the mapping's rules, without those that hold nothing. */
 function quoteColumns(mapping: ToolMapping, rows: readonly QuoteRow[], daily: boolean): ColumnMeta[] {
-  const currency = String(rows.find(row => row.currency)?.currency ?? mapping.fallbackCurrency ?? '');
+  const currency = currencyOf({ rows }) ?? mapping.fallbackCurrency;
   return mapping.columns
     .filter(({ key }) => key !== 'adjustment' && !CURRENCY_KEYS.has(key) && (daily ? rows.some(row => row[key] !== null && row[key] !== undefined) : PERIOD_KEYS.has(key)))
     .map(({ key, label, unit, type, priority }) => ({ key, label, type, priority, ...(unit === 'currency' ? currency && { unit: currency } : unit && { unit }) }));

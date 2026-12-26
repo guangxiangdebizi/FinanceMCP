@@ -114,7 +114,7 @@ test('invalid arguments are refused before anything is sent', async t => {
     ['worldbank.indicator', { countries: ['CN'], indicator: 'happiness' }],
     ['frankfurter.rates', { symbols: ['CNY'], start_date: '2026/12/01' }],
     ['frankfurter.rates', { base: 'CNY', symbols: ['CNY'] }],
-    ['binance.ticker_24h', { symbols: ['BTC-XYZ'] }],
+    ['binance.ticker_24h', { symbols: ['BTC-X'] }],
     ['binance.ticker_24h', { symbols: ['BTC-USDT"]&x=1'] }],
     ['binance.order_book', { symbol: '../ticker/price' }],
     ['binance.ticker_24h', { symbol: 'BTCUSDT' }],

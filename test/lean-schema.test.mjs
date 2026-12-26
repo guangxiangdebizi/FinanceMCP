@@ -24,15 +24,15 @@ test('lean common tools keep the same surface and do not leak restricted choices
   assert.deepEqual(company.data_type.enum, ['company_basic','balance_basic','cashflow_basic','income_basic']);
   assert.ok(schema(after, 'company_performance').required.includes('ts_code'));
   assert.doesNotMatch(JSON.stringify(company), /ipo|income_all|forecast/);
-  assert.deepEqual(props(after, 'index_data').data_type.enum, ['daily']);
+  assert.deepEqual(props(after, 'index_data').data_type.enum, ['daily','weekly','monthly']);
   assert.equal(props(after, 'macro_econ').indicator.enum.length, 6);
   const stock = props(after, 'stock_data');
   assert.deepEqual(stock.market_type.enum, ['cn','us','hk','crypto']);
-  assert.deepEqual(stock.timeframe.enum, ['daily']);
-  assert.match(stock.indicators.description, /仅crypto/);
+  assert.deepEqual(stock.timeframe.enum, ['daily','weekly','monthly']);
+  assert.match(stock.indicators.description, /macd/);
   const restricted = props(await list({ ...g, disabled: 'binance' }), 'stock_data');
   assert.deepEqual(restricted.market_type.enum, ['cn','us','hk']);
-  assert.ok(!restricted.indicators);
+  assert.match(restricted.indicators.description, /macd/);
   assert.doesNotMatch(JSON.stringify(restricted), /crypto|BTCUSDT/);
   const mixed = await list({ ...t, ...g });
   assert.equal(props(mixed, 'company_performance').data_type.enum.length, 25);
@@ -60,7 +60,8 @@ test('each advertised enum has a route and each routable enum stays visible acro
             if (field==='market_type') args.code = codes[value];
             return providers.some(p => p.supports({tool,args}));
           }));
-          assert.deepEqual(props(current,tool)[field].enum,feasible,tool+'.'+field);
+          if (field === 'adjust' && !props(current,tool)[field]) assert.deepEqual(feasible, ['none']);
+          else assert.deepEqual(props(current,tool)[field].enum,feasible,tool+'.'+field);
         }
       }
     });
@@ -83,15 +84,15 @@ test('every tool is marked read-only', async () => {
 test('impossible combinations fail before network I/O with a correction hint', async t => {
   let requests=0;
   t.mock.method(globalThis,'fetch',async () => { requests++; throw new Error('unexpected'); });
-  for (const [market_type,code] of [['cn','600570.SH'],['hk','00700.HK'],['us','AAPL'],['crypto','BTCUSDT']]) {
-    for (const timeframe of ['weekly','monthly']) {
-      const result=await call(g,'stock_data',{market_type,code,timeframe});
+  for (const [market_type,code] of [['us','AAPL'],['crypto','BTCUSDT']]) {
+    for (const adjust of ['qfq','hfq']) {
+      const result=await call(g,'stock_data',{market_type,code,adjust});
       assert.equal(result.isError,true);
-      assert.match(result.content[0].text,/timeframe=daily/);
+      assert.match(result.content[0].text,/adjust/);
     }
   }
-  const indicators=await call(g,'stock_data',{market_type:'cn',code:'600570.SH',indicators:'ma(5)'});
-  assert.match(indicators.content[0].text,/仅crypto/);
+  const indicators=await call(g,'stock_data',{market_type:'cn',code:'600570.SH',indicators:'ma(0)'});
+  assert.match(indicators.content[0].text,/ma/i);
   const missing=await call(g,'company_performance',{data_type:'income_basic'});
   assert.match(missing.content[0].text,/ts_code/);
   const unknown=await call(g,'company_performance',{ts_code:'600570.SH',data_type:'ipo'});

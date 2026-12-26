@@ -2,6 +2,7 @@ import { matchesCapability, matchesConditions, type SourceProvider } from '../ex
 import { DataTable, ProviderContext, ProviderError, ProviderResult, ToolRequest } from '../types.js';
 import { InvalidToolInputError, normalizeOptionalDate } from '../../utils/inputValidation.js';
 import { isBlank } from '../../utils/jsonSchemaLite.js';
+import { describeFailure } from '../../utils/failure.js';
 import { CatalogOptions, GildataCatalog } from './catalog.js';
 import { GILDATA_CREDENTIAL, GildataClient, GildataClientOptions, UpstreamResult } from './client.js';
 import { ParamSpec, REQUIRED_PARAMS, SERIES_COLUMNS, TOOL_MAPPINGS, ToolMapping } from './mappings.js';
@@ -99,7 +100,7 @@ export function createGildataProvider(options: GildataProviderOptions = {}): Sou
   const { catalog: catalogOptions, now = Date.now, ...clientOptions } = options;
   const client = new GildataClient(clientOptions);
   const symbols = new SymbolResolver(client, now);
-  const quotes = createGildataQuotes({ call: (api, params, ctx) => client.callTool(api, params, ctx), symbols });
+  const quotes = createGildataQuotes({ call: (api, params, ctx) => client.callTool(api, params, ctx), symbols, now });
 
   /** Reads pages until the total is covered or the mapping's page limit is reached. */
   async function fetchRows(mapping: ToolMapping, params: Record<string, unknown>, ctx: ProviderContext): Promise<UpstreamResult> {
@@ -176,7 +177,15 @@ export function createGildataProvider(options: GildataProviderOptions = {}): Sou
       if (!mapping) throw rejection(request);
 
       if (mapping.series) return readSeries(mapping, mapping.series, request, ctx);
-      if (mapping.quotes) return quotes.table(request, ctx);
+      if (mapping.quotes) {
+        try {
+          return await quotes.table(request, ctx);
+        } catch (error) {
+          const failure = describeFailure(error);
+          if (error instanceof ProviderError || !failure) throw error;
+          throw new ProviderError(failure.kind, failure.reason ?? mapping.title, undefined, failure.reason);
+        }
+      }
 
       const { inputs, notes } = await resolveInputs(mapping, request, ctx);
       const fetched = await fetchRows(mapping, buildParams(mapping, request, inputs), ctx);

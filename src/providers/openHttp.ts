@@ -1,4 +1,5 @@
 import { retryAfterMs } from '../utils/retryAfter.js';
+import { describeFailure } from '../utils/failure.js';
 import { TtlCache } from '../utils/ttlCache.js';
 import { convertUnit } from '../utils/units.js';
 import { SERVER_VERSION } from '../version.js';
@@ -81,7 +82,8 @@ async function attempt(url: string, { label, headers }: OpenRequestOptions): Pro
   } catch (error) {
     if (error instanceof ProviderError) throw error;
     if (error instanceof Error && error.name === 'TimeoutError') throw new ProviderError('timeout', `${label} 请求超时，请检查本机网络能否访问该服务`);
-    throw new ProviderError('unavailable', `${label} 连接失败，请检查本机网络能否访问该服务`);
+    const failure = describeFailure(error);
+    throw new ProviderError(failure?.kind ?? 'unavailable', `${label} 连接失败，请检查本机网络能否访问该服务`, undefined, failure?.reason);
   }
 }
 

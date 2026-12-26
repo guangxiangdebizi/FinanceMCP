@@ -69,8 +69,9 @@ export const EVALUATE_ENDPOINTS: readonly OpenEndpoint[] = [{
     const nodes = [shown[0].node, ...styles];
     const limits = universe.market === 'cn' ? ['up_limit'] : [];
     const loaded = await loadPanel(quotes, universe, nodes, { start: startWithHistory(start, 0, universe.market, 'daily'), end }, limits);
+    const from = loaded.dates.findIndex(date => date >= start);
+    if (from < 0) throw new ProviderError('empty', '所选标的在检验区间内没有行情');
     const [values, ...style] = await valuesOf(nodes, loaded);
-    const from = Math.max(0, loaded.dates.findIndex(date => date >= start));
     const [open, close] = [adjustedPrices('open', loaded), adjustedPrices('close', loaded)];
     const upper = loaded.members.some(({ fields }) => fields.up_limit) ? adjustedPrices('up_limit', loaded) : undefined;
     const shut = upper && open.map((row, which) => row.map((price, date) => Number(price >= upper[which][date] * (1 - 1e-6))));
