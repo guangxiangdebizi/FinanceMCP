@@ -25,6 +25,12 @@
 - 上游缺失的数值显示为空或 N/A，不当作 0。
 - `test/architecture.test.mjs` 禁止新文件直接写 `/ 10000` 这类换算；已有文件列在清单里，清单只能变短。
 
+## 链上储备
+
+- `bitpont.aave_usdc` 使用 Bitpont 的 Aave V3 储备快照。存款 APY 按当前利率复利计算，不含额外激励；浮动借款 APR 为年利率。两个字段均已用百分数表示，不再乘以 100。见[数据源口径](https://www.bitpont.com/earn/base/aave/usdc/)。
+- 按链核对[原生 USDC 合约](https://developers.circle.com/stablecoins/usdc-contract-addresses)和 [Aave V3 池地址](https://aave.com/docs/reference/addresses)。[ERC-20](https://eips.ethereum.org/EIPS/eip-20#decimals) 最小单位按 6 位小数转换为 USDC 字符串，保留全部小数。池内流动性不是个人可提额度。
+- 按各链区块时间（UTC）判断新鲜度。区块超过 5 分钟或领先本机时钟超过 30 秒时，不展示该链的快照。
+
 ## 公司与基金数据
 
 | 项目 | 口径 | 依据 |

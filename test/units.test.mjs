@@ -3,7 +3,18 @@ import test from 'node:test';
 
 import { formatTushareAmountWan } from '../build/providers/tushare/units.js';
 import { renderTables } from '../build/render/tables.js';
-import { convertUnit, dropNoise, parseNumber } from '../build/utils/units.js';
+import { convertUnit, dropNoise, parseNumber, tokenAmountFromAtoms } from '../build/utils/units.js';
+
+test('atomic token amounts are exact for the ERC-20 integer range', () => {
+  const max = (2n ** 256n - 1n).toString();
+  assert.equal(tokenAmountFromAtoms(max, 0), max);
+  assert.equal(tokenAmountFromAtoms('00001', 6), '0.000001');
+  assert.equal(tokenAmountFromAtoms('1000000000000000001', 18), '1.000000000000000001');
+  for (const value of [null, '', 0, '-1', '1e6', '1.23', (2n ** 256n).toString()]) {
+    assert.equal(tokenAmountFromAtoms(value, 6), undefined);
+  }
+  for (const decimals of [-1, 0.5, 256]) assert.throws(() => tokenAmountFromAtoms('1', decimals), RangeError);
+});
 
 test('conversions match hand-calculated answers', () => {
   for (const [value, from, to, expected] of [

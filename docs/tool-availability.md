@@ -78,9 +78,10 @@ on. Whether a tool failed is decided by a marker (`failed()` in
 
 `data_api_search` defaults to a summary table. With `detail: "schema"`, the text
 after the source heading is JSON containing the top match, its `inputSchema`,
-`alternatives` and `notes`. Only the first candidate carries a schema. If schema
-lookup fails, inspect the summary table and its warning instead. A search never
-changes the tool list. Include an explicit market in the query when known.
+`alternatives` and `notes`. Only the first candidate carries a schema. If only
+weak suggestions remain or schema lookup fails, inspect the summary table and
+its warning instead. A search never changes the tool list. Include an explicit
+market in the query when known.
 
 ## Views
 

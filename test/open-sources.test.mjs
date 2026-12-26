@@ -159,6 +159,20 @@ test('identical requests share one upstream call, failures are not remembered', 
   assert.ok(!(await call('alternativeme.fear_greed')).isError);
 });
 
+test('shared public reads respect cache-control even when the endpoint sets a TTL', async t => {
+  let policy;
+  const requests = stub(t, () => Response.json(responses['https://api.alternative.me/fng/'], {
+    headers: { 'Cache-Control': policy },
+  }));
+  for (policy of ['public, max-age=60', 'no-cache', 'private', 'max-age=30, No-Store']) {
+    clearOpenCache();
+    const start = requests.length;
+    await rowsOf('alternativeme.fear_greed');
+    await rowsOf('alternativeme.fear_greed');
+    assert.equal(requests.length - start, policy.startsWith('public') ? 1 : 2, policy);
+  }
+});
+
 test('CSV fields may contain commas, quotes and line breaks', () => {
   assert.deepEqual(parseCsv('a,b\r\n"x, ""y""",1\r\n,2\n'), [{ a: 'x, "y"', b: '1' }, { a: '', b: '2' }]);
   assert.deepEqual(parseCsv('a,b\n1,"two\nlines"'), [{ a: '1', b: 'two\nlines' }]);

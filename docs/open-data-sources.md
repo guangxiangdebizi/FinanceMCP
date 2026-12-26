@@ -13,7 +13,7 @@
 | Polymarket | 搜索、热门市场、事件概率、概率走势、盘口 | 不通 | [条款](https://polymarket.com/tos)禁止资本市场专业机构和行情分发商使用其数据，除非另有书面许可 |
 | Binance 现货 | 24 小时行情、盘口；K 线走 `stock_data` | 通 | [官方纯行情域名](https://developers.binance.com/docs/binance-spot-api-docs/faqs/market_data_only)，不需要账号 |
 | Alternative.me | 加密恐惧与贪婪指数 | 通 | [可商用，须在数据旁注明来源](https://alternative.me/crypto/fear-and-greed-index/) |
-| Bitpont | Aave V3 原生 USDC 存款 APY、浮动借款 APR、可用流动性及储备状态 | 未测试 | [使用条款](https://www.bitpont.com/terms/)，注意 API 访问限制 |
+| Bitpont | Aave V3 原生 USDC 存款 APY、浮动借款 APR、可用流动性及储备状态 | 未测试 | [使用条款](https://www.bitpont.com/terms/)和[免费额度](https://www.bitpont.com/developers/free-access/)，双链对比发出两次只读请求 |
 | SEC EDGAR | 公告列表、财务科目历史、全文检索 | 通 | [每秒最多 10 次请求](https://www.sec.gov/about/developer-resources)，建议设置 `SEC_USER_AGENT` |
 | 美国财政部 | 收益率曲线、国债总额、平均利率 | 通 | [可自由使用和再分发](https://fiscaldata.treasury.gov/api-documentation/) |
 | 纽约联储 | 联邦基金利率、SOFR 等 | 通 | [可用于商业，须附声明](https://www.newyorkfed.org/privacy/termsofuse) |
@@ -23,7 +23,7 @@
 
 \* 2026-12-23 从上海一条宽带直连各站点测得，只测了一次，不代表所有网络。
 
-用 `data_api_call` 传入 `{"name":"bitpont.aave_usdc","arguments":{}}` 可对比[以太坊](https://www.bitpont.com/earn/ethereum/aave/usdc/)与 [Base](https://www.bitpont.com/earn/base/aave/usdc/) 的当前储备。只查一条链时，在 `arguments` 中传入 `"network":"ethereum"` 或 `"network":"base"`。无需钱包地址。
+用 `data_api_call` 传入 `{"name":"bitpont.aave_usdc","arguments":{}}` 可对比以太坊与 Base 的当前储备。只查一条链时，在 `arguments` 中传入 `"network":"ethereum"` 或 `"network":"base"`。无需钱包地址。两条链分别显示区块时间；某条链无法核验时，只显示另一条并说明缺失原因。该接口不提供历史收益、银行利率或个人可提额度。详见[计算口径](calculation-methods.md#链上储备)。
 
 条款会变，商用前请自行核对。
 
@@ -41,7 +41,7 @@
 ## 新增一个公开数据源
 
 1. 实测接口可用，并读完使用条款。
-2. 新建 `src/providers/<id>/index.ts`，用 `createOpenProvider` 声明每个接口的标题、常用说法、入参和取数方法。只覆盖一个国家或市场的接口要写 `market`，问别国数据时就不会被搜到；字面相近但给不了的数据写进 `notFor`。
+2. 新建 `src/providers/<id>/index.ts`，用 `createOpenProvider` 声明每个接口的标题、常用说法、入参和取数方法。只覆盖一个国家或市场的接口要写 `market`。仅适用于特定标的时用 `appliesTo` 声明适用范围；明确不支持的查询写进 `notFor`。两者在排序前生效，指定数据源和弱匹配也不例外。
 3. 在 `src/providers/registry.ts` 加一行。
 4. 在 `scripts/check-open-sources.mjs` 加一条示例入参，运行 `npm run build && node scripts/check-open-sources.mjs`。
 

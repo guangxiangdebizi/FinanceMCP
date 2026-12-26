@@ -9,6 +9,8 @@ export interface SearchDocument {
   readonly aliases?: string;
   /** The only market this interface covers. */
   readonly market?: MarketName;
+  /** For narrow instruments where a shared term such as "rate" is insufficient. */
+  readonly appliesTo?: (query: string) => boolean;
   /** Questions that share its words but ask for something it does not have. */
   readonly notFor?: RegExp;
 }
@@ -26,7 +28,10 @@ export interface ScoredEntry {
   readonly coverage: number;
 }
 
-type IndexedDocument = { readonly entry: CatalogEntry; readonly terms: ReadonlyMap<string, number>; readonly length: number };
+type IndexedDocument = Pick<SearchDocument, 'entry' | 'appliesTo' | 'notFor'> & {
+  readonly terms: ReadonlyMap<string, number>;
+  readonly length: number;
+};
 
 const FIELD_WEIGHTS = { title: 4, aliases: 3, name: 2, summary: 1.5, category: 1, details: 0.25 } as const;
 const K1 = 1.2;
@@ -37,6 +42,7 @@ const EXPANSION_WEIGHT = 0.7;
 const FILLER = /请问|请|帮我|帮忙|我想|想要|想|看看|看一下|看|查一下|查询|查找|查|找一下|找|获取|一下|有没有|有哪些|哪些|哪个|怎么样|怎么|如何|什么|多少|是|的|了|吗|呢|吧|最近|目前|现在|给我|数据|接口|上市公司/g;
 
 const DAILY_TURNOVER = /(?:每天|每日|逐日).*?成交[额量]/;
+const TIME_MODIFIERS = new Set(tokenize('历史走势 history historical'));
 
 /** Everyday wording on the left, wording used in interface titles on the right. */
 const SYNONYMS: readonly { readonly pattern: RegExp; readonly terms: string }[] = [
@@ -127,7 +133,7 @@ export class CatalogSearchIndex {
   private readonly averageLength: number;
 
   constructor(documents: readonly SearchDocument[]) {
-    this.documents = documents.map(({ entry, details, aliases }) => {
+    this.documents = documents.map(({ entry, details, aliases, appliesTo, notFor }) => {
       const terms = new Map<string, number>();
       let length = 0;
       const fields = { ...entry, category: entry.category ?? '', details: details ?? '', aliases: aliases ?? '' };
@@ -138,7 +144,7 @@ export class CatalogSearchIndex {
         }
       }
       for (const term of terms.keys()) this.documentFrequency.set(term, (this.documentFrequency.get(term) ?? 0) + 1);
-      return { entry, terms, length };
+      return { entry, terms, length, appliesTo, notFor };
     });
     this.averageLength = this.documents.reduce((sum, item) => sum + item.length, 0) / Math.max(1, this.documents.length);
   }
@@ -151,7 +157,10 @@ export class CatalogSearchIndex {
     const exact = query.trim().toLowerCase();
     const terms = queryTerms(query);
     const own = [...terms].filter(([, weight]) => weight === 1).map(([term]) => term);
-    const normalized = query.normalize('NFKC');
+    // "History" alone cannot turn a question about a known asset into an unrelated time series.
+    const subjects = own.some(term => TIME_MODIFIERS.has(term))
+      ? [...terms.keys()].filter(term => !TIME_MODIFIERS.has(term) && this.documentFrequency.has(term)) : [];
+    const normalized = query.normalize('NFKC').trim();
     const market = marketOf(normalized);
     // A statement or a daily series outranks a document that merely mentions the metric.
     const titleIntent = DAILY_TURNOVER.test(normalized) ? /日行情$/
@@ -165,8 +174,12 @@ export class CatalogSearchIndex {
       return specialized ? 1 : 2;
     };
     return this.documents
-      .filter(({ entry }) => {
-        if (!market || entry.name.toLowerCase() === exact) return true;
+      .filter(({ entry, terms: indexed, appliesTo, notFor }) => {
+        if (entry.name.toLowerCase() === exact) return true;
+        if (subjects.length && !subjects.some(term => indexed.has(term))) return false;
+        // Enforce exclusions before ranking, including single-source searches and weak suggestions.
+        if (notFor?.test(normalized) || (appliesTo && !appliesTo(normalized))) return false;
+        if (!market) return true;
         const scope = marketOf(entry.title + ' ' + entry.summary);
         return !scope || scope === market;
       })
