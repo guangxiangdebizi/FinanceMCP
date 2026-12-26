@@ -11,7 +11,7 @@ bypass discovery by submitting a hidden tool name directly.
   route, including historical prices, indexes, macro data, company data, news,
   and CSI constituents.
 - `binance`: public crypto price tools, plus catalog interfaces.
-- `polymarket`, `alternativeme`, `secedgar`, `ustreasury`, `nyfed`, `cftc`,
+- `polymarket`, `alternativeme`, `bitpont`, `secedgar`, `ustreasury`, `nyfed`, `cftc`,
   `worldbank`, `frankfurter`: credential-free catalog interfaces only; see
   [open-data-sources.md](open-data-sources.md).
 - `gildata`: daily quotes (A share, Hong Kong, US, mainland indices), company
