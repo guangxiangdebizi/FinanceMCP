@@ -1,7 +1,9 @@
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { runWithRequestContext } from '../../build/config.js';
 import { dispatchTool } from '../../build/dispatch.js';
+import { INTERFACES, undocumented } from './tushare.mjs';
 
 const fixture = name => JSON.parse(readFileSync(new URL(`../fixtures/tushare/${name}.json`, import.meta.url), 'utf8'));
 export const official = fixture('official-samples');
@@ -23,7 +25,11 @@ function reply(answer, body) {
   return { code: 0, msg: null, data: { fields, items: answer.map(row => fields.map(field => row[field] ?? null)), has_more: answer.hasMore ?? false } };
 }
 
-/** Runs a tool the way a client does. `upstream` maps an interface to rows, an error payload, or a function of the parameters. */
+/**
+ * Runs a tool the way a client does. `upstream` maps an interface to rows, an error
+ * payload, or a function of the parameters. A request with a parameter or field the
+ * documentation does not have fails the test, as in tushare.mjs.
+ */
 export async function ask(tool, args, upstream) {
   const saved = { fetch: globalThis.fetch, log: console.log, warn: console.warn, error: console.error };
   const requests = [];
@@ -36,6 +42,11 @@ export async function ask(tool, args, upstream) {
   console.log = console.warn = console.error = () => {};
   try {
     const result = await runWithRequestContext({ tushareToken: 'test' }, () => dispatchTool(tool, args));
+    assert.deepEqual(requests.flatMap(({ api_name, params, fields }) => [
+      ...(INTERFACES.includes(api_name) ? [] : [`${api_name} is missing from tushare-contract.json`]),
+      ...undocumented(api_name, 'params', Object.keys(params).filter(name => name !== 'offset')),
+      ...undocumented(api_name, 'fields', fields?.split(',') ?? []),
+    ]), []);
     return { text: result.content[0].text, isError: result.isError === true, requests };
   } finally {
     globalThis.fetch = saved.fetch;
