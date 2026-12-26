@@ -1,645 +1,410 @@
+import { failed, invalidInput } from '../../../utils/failure.js';
+import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
 import { convertUnit, parseNumber, type Unit } from '../../../utils/units.js';
-import { TUSHARE_CONFIG } from '../config.js';
-import { callTushare } from '../client.js';
-import { failed } from '../../../utils/failure.js';
+import {
+  callTushare, incompleteNotice, newestDay, newestDayComplete, type TushareResult, type TushareRow,
+} from '../client.js';
+import { dateWindow, shanghaiToday } from '../dates.js';
+import { MISSING, shown } from '../figures.js';
+import { newestFirst } from '../rows.js';
+
+type Args = {
+  query_type?: string;
+  ts_code?: string;
+  start_date?: string;
+  end_date?: string;
+  content_type?: string;
+  trade_date?: string;
+};
+
+interface Interface {
+  readonly api: string;
+  readonly fields: string;
+  readonly subject: string;
+  /** The rows belong to single securities: a code picks one, without a code all are listed. */
+  readonly perSecurity?: boolean;
+  /** Default period when no date is given. Connect holdings of A shares are published quarterly, so they need a year. */
+  readonly months: number;
+}
+
+/** Tushare 没有非 DC 版本的大盘和板块资金流向接口。moneyflow_mkt_dc 与 moneyflow_ind_dc 都需要 6000 积分。 */
+const INTERFACES = {
+  market: {
+    api: 'moneyflow_mkt_dc', subject: '大盘资金流向', months: 1,
+    fields: 'trade_date,close_sh,pct_change_sh,close_sz,pct_change_sz,net_amount,net_amount_rate,buy_elg_amount,buy_elg_amount_rate,buy_lg_amount,buy_lg_amount_rate,buy_md_amount,buy_md_amount_rate,buy_sm_amount,buy_sm_amount_rate',
+  },
+  sector: {
+    api: 'moneyflow_ind_dc', subject: '板块资金流向', perSecurity: true, months: 1,
+    fields: 'trade_date,content_type,ts_code,name,pct_change,close,net_amount,net_amount_rate,buy_elg_amount,buy_elg_amount_rate,buy_lg_amount,buy_lg_amount_rate,buy_md_amount,buy_md_amount_rate,buy_sm_amount,buy_sm_amount_rate,rank',
+  },
+  stock: {
+    api: 'moneyflow', subject: '个股资金流向', perSecurity: true, months: 1,
+    fields: 'ts_code,trade_date,buy_sm_amount,sell_sm_amount,buy_md_amount,sell_md_amount,buy_lg_amount,sell_lg_amount,buy_elg_amount,sell_elg_amount,net_mf_amount',
+  },
+  hsgt_flow: {
+    api: 'moneyflow_hsgt', subject: '沪深港通每日资金流', months: 1,
+    fields: 'trade_date,ggt_ss,ggt_sz,hgt,sgt,north_money,south_money',
+  },
+  stock_ths: {
+    api: 'moneyflow_ths', subject: '同花顺个股资金流', perSecurity: true, months: 1,
+    fields: 'trade_date,ts_code,name,pct_change,latest,net_amount,net_d5_amount,buy_lg_amount,buy_lg_amount_rate,buy_md_amount,buy_md_amount_rate,buy_sm_amount,buy_sm_amount_rate',
+  },
+  concept_ths: {
+    api: 'moneyflow_cnt_ths', subject: '同花顺概念资金流', perSecurity: true, months: 1,
+    fields: 'trade_date,ts_code,name,lead_stock,close_price,pct_change,industry_index,company_num,pct_change_stock,net_buy_amount,net_sell_amount,net_amount',
+  },
+  connect_holding: {
+    api: 'hk_hold', subject: '沪深港股通持股', perSecurity: true, months: 12,
+    fields: 'code,trade_date,ts_code,name,vol,ratio,exchange',
+  },
+  connect_top10: {
+    api: 'hsgt_top10', subject: '沪深港通十大成交股', months: 1,
+    fields: 'trade_date,ts_code,name,close,change,rank,market_type,amount,net_amount,buy,sell',
+  },
+} as const satisfies Record<string, Interface>;
+
+const QUERY_TYPES = ['stock', 'market', 'sector', 'northbound', 'hsgt_flow', 'stock_ths', 'concept_ths'] as const;
+type QueryType = (typeof QUERY_TYPES)[number];
+
+/**
+ * From this day on the exchanges publish only the total turnover of northbound
+ * trading. The upstream fields keep their names but hold turnover.
+ * https://www.sse.com.cn/aboutus/mediacenter/hotandd/c/c_20240412_10753188.shtml
+ */
+const NORTHBOUND_NET_ENDS = '20240819';
+const NORTHBOUND_NOTE = '> 说明：2024-08-19 起，交易所只公布北向（沪股通、深股通）的成交总额，不再公布买入、卖出和净买入，所以没有北向净流入数据。成交额不代表资金流入或流出。\n\n';
+const hasNorthboundNet = (row: TushareRow) => String(row.trade_date) < NORTHBOUND_NET_ENDS;
+
+/** 沪深股通（A 股）持股从这一天起改为季度披露。 */
+const QUARTERLY_HOLDING_SINCE = '20240820';
+const QUARTERLY_HOLDING_NOTE = '沪深股通（A 股）持股自 2024-08-20 起由交易所按季度披露，季度之间没有数据，请查询包含季度末的日期区间。';
 
 export const moneyFlow = {
-  async run(args: {
-    query_type?: string;
-    ts_code?: string;
-    start_date?: string;
-    end_date?: string;
-    content_type?: string;
-    trade_date?: string;
-  }) {
+  async run(input: Args) {
     try {
-      console.log('资金流向数据查询参数:', args);
-      
-      const TUSHARE_API_KEY = TUSHARE_CONFIG.API_TOKEN;
-      const TUSHARE_API_URL = TUSHARE_CONFIG.API_URL;
-      
-      if (!TUSHARE_API_KEY) {
-        throw new Error('请配置TUSHARE_TOKEN环境变量');
-      }
+      console.log('资金流向数据查询参数:', input);
+      const args = normalizeArgs(input);
+      const queryType = resolveQueryType(args);
 
-      // 判断查询类型
-      let queryType = args.query_type;
-
-      // northbound 分支：北向资金（港股通持股 / 沪深港通十大成交股）
       if (queryType === 'northbound') {
-        const result = await fetchNorthboundFlow(args.ts_code, args.trade_date, TUSHARE_API_KEY, TUSHARE_API_URL);
-        if (!result.data || result.data.length === 0) {
-          throw new Error('未找到北向资金数据，请确认 trade_date 为有效交易日');
+        if (!args.ts_code && !args.trade_date) {
+          throw invalidInput('query_type=northbound 不带 ts_code 时，请填写 trade_date（查当日十大成交股）；查持股请填写 ts_code');
         }
-        return { content: [{ type: 'text', text: formatNorthboundData(result.data, result.apiUsed, args.ts_code) }] };
+        return await (args.ts_code
+          ? answer(INTERFACES.connect_holding, args, result => formatConnectHolding(result, args.ts_code!), holdingHint(args))
+          : answer(INTERFACES.connect_top10, args, formatConnectTop10));
       }
-
-      if (queryType === 'hsgt_flow') {
-        const { data } = await fetchHsgtMoneyFlow(args.trade_date, args.start_date, args.end_date);
-        if (!data.length) throw new Error('未找到沪深港通资金流数据，请确认日期参数');
-        return { content: [{ type: 'text', text: formatHsgtMoneyFlow(data) }] };
-      }
-
-      if (queryType === 'stock_ths') {
-        const { data } = await fetchThsStockMoneyFlow(args.ts_code, args.trade_date, args.start_date, args.end_date);
-        if (!data.length) throw new Error('未找到同花顺个股资金流数据，请确认股票代码或日期参数');
-        return { content: [{ type: 'text', text: formatThsStockMoneyFlow(data, args.ts_code) }] };
-      }
-
-      if (queryType === 'concept_ths') {
-        const { data } = await fetchThsConceptMoneyFlow(args.ts_code, args.trade_date, args.start_date, args.end_date);
-        if (!data.length) throw new Error('未找到同花顺概念资金流数据，请确认概念代码或日期参数');
-        return { content: [{ type: 'text', text: formatThsConceptMoneyFlow(data, args.ts_code) }] };
-      }
-
-      if (!queryType) {
-        // 自动判断：没有ts_code=大盘，有BK开头=板块，否则=个股
-        if (!args.ts_code || args.ts_code.trim() === '') {
-          queryType = 'market';
-        } else if (args.ts_code.startsWith('BK')) {
-          queryType = 'sector';
-        } else {
-          queryType = 'stock';
-        }
-      }
-      
-      let result;
-      let targetName = '';
-      
-      if (queryType === 'market') {
-        // 查询大盘资金流向
-        targetName = '大盘';
-        result = await fetchMarketMoneyFlow(
-          (args.trade_date || args.start_date) ?? '',
-          (args.trade_date || args.end_date) ?? '',
-          TUSHARE_API_KEY,
-          TUSHARE_API_URL
-        );
-      } else if (queryType === 'sector') {
-        // 查询板块资金流向
-        targetName = `板块${args.ts_code || ''}`;
-        result = await fetchSectorMoneyFlow(
-          args.ts_code,
-          args.trade_date,
-          args.start_date ?? '',
-          args.end_date ?? '',
-          args.content_type,
-          TUSHARE_API_KEY,
-          TUSHARE_API_URL
-        );
-      } else {
-        // 查询个股资金流向
-        targetName = `股票${args.ts_code}`;
-        result = await fetchStockMoneyFlow(
-          args.ts_code!,
-          (args.trade_date || args.start_date) ?? '',
-          (args.trade_date || args.end_date) ?? '',
-          TUSHARE_API_KEY,
-          TUSHARE_API_URL
-        );
-      }
-
-      if (!result.data || result.data.length === 0) {
-        throw new Error(`未找到${targetName}在指定时间范围内的资金流向数据`);
-      }
-
-      // 格式化输出
-      const formattedOutput = formatMoneyFlowData(
-        result.data, 
-        result.fields, 
-        queryType, 
-        args.ts_code
-      );
-      
-      return {
-        content: [{ type: "text", text: formattedOutput }]
-      };
-
+      return await answer(INTERFACES[queryType], args, result => FORMATTERS[queryType](result, args.ts_code));
     } catch (error) {
       console.error('资金流向数据查询错误:', error);
       return failed(error, {
-        content: [{ 
-          type: "text", 
-          text: `查询资金流向数据时发生错误: ${error instanceof Error ? error.message : '未知错误'}` 
+        content: [{
+          type: 'text',
+          text: `查询资金流向数据时发生错误: ${error instanceof Error ? error.message : '未知错误'}`
         }]
       });
     }
   }
 };
 
-// 获取大盘资金流向数据
-// 说明：Tushare 没有非 DC 版本的大盘资金流向接口，只能使用 moneyflow_mkt_dc；
-// 该接口需 5000 积分才能正式调取，低积分 Token 每日仅能试用 2 次。
-async function fetchMarketMoneyFlow(
-  startDate: string,
-  endDate: string,
-  apiKey: string,
-  apiUrl: string
-) {
-  const params = {
-    api_name: "moneyflow_mkt_dc",
-    token: apiKey,
-    params: {
-      start_date: startDate,
-      end_date: endDate
-    },
-    fields: "trade_date,close_sh,pct_change_sh,close_sz,pct_change_sz,net_amount,net_amount_rate,buy_elg_amount,buy_elg_amount_rate,buy_lg_amount,buy_lg_amount_rate,buy_md_amount,buy_md_amount_rate,buy_sm_amount,buy_sm_amount_rate"
+function normalizeArgs(args: Args): Args {
+  return {
+    ...args,
+    query_type: args.query_type?.trim().toLowerCase() || undefined,
+    ts_code: args.ts_code?.trim().toUpperCase() || undefined,
+    trade_date: normalizeOptionalDate(args.trade_date, 'trade_date'),
+    start_date: normalizeOptionalDate(args.start_date, 'start_date'),
+    end_date: normalizeOptionalDate(args.end_date, 'end_date'),
   };
-
-  return await callTushareAPI(params, apiUrl);
 }
 
-// 获取个股资金流向数据
-// 使用 Tushare 标准接口 moneyflow（2000积分可正式调用），
-// 而非 moneyflow_dc（东财试用接口，低积分每日仅可试用2次，故弃用）。
-async function fetchStockMoneyFlow(
-  tsCode: string,
-  startDate: string,
-  endDate: string,
-  apiKey: string,
-  apiUrl: string
+/** 没有指定类型时：没有 ts_code 是大盘，BK 开头是板块，否则是个股。 */
+function resolveQueryType({ query_type, ts_code }: Args): QueryType {
+  if (!query_type) return !ts_code ? 'market' : ts_code.startsWith('BK') ? 'sector' : 'stock';
+  const type = QUERY_TYPES.find(name => name === query_type);
+  if (!type) throw invalidInput(`参数 query_type 应为 ${QUERY_TYPES.join('、')} 之一`);
+  return type;
+}
+
+/** Fetches one interface for the requested period and words the answer, also when there are no records. */
+async function answer(
+  source: Interface,
+  args: Args,
+  format: (result: TushareResult) => string,
+  hint = '可能是非交易日、数据尚未更新，或该代码不在接口范围内。',
 ) {
-  const params = {
-    api_name: "moneyflow",
-    token: apiKey,
-    params: {
-      ts_code: tsCode,
-      start_date: startDate,
-      end_date: endDate
-    },
-    // moneyflow 返回的是分买卖的量与金额，以及 net_mf_amount（万元）
-    fields: "ts_code,trade_date,buy_sm_amount,sell_sm_amount,buy_md_amount,sell_md_amount,buy_lg_amount,sell_lg_amount,buy_elg_amount,sell_elg_amount,net_mf_amount"
+  const { api, fields, subject, perSecurity, months } = source;
+  if (args.ts_code && !perSecurity) {
+    throw invalidInput(`query_type=${args.query_type} 是汇总数据，不区分代码。个股请用 stock，板块请用 sector，单只股票的沪深港通持股请用 northbound；查汇总请去掉 ts_code`);
+  }
+  const target = {
+    ...(args.ts_code && { ts_code: args.ts_code }),
+    ...(source === INTERFACES.sector && args.content_type && { content_type: args.content_type }),
   };
+  const dated = Boolean(args.trade_date || args.start_date || args.end_date);
+  const window = dateWindow(args, { months });
+  const period = args.trade_date ? { trade_date: args.trade_date } : window;
 
-  const result = await callTushareAPI(params, apiUrl);
+  let result: TushareResult;
+  let note = '';
+  if (dated || args.ts_code || !perSecurity) {
+    result = await callTushare(api, { ...target, ...period }, fields);
+    if (!dated) note = `> 未指定日期，本结果为最近 ${months} 个月（${window.start_date} 至 ${window.end_date}）。\n\n`;
+  } else {
+    // A month of every security is no answer, so a list without dates is the newest day.
+    const latest = newestDay(await callTushare(api, { ...target, ...period }, fields, { enough: newestDayComplete }));
+    result = latest;
+    note = `> 未指定日期，本结果为最近一个交易日（${latest.date}）。\n\n`;
+  }
 
-  // 将 moneyflow 的字段映射/归一化为下游格式化函数期望的字段名：
-  //   net_amount           = 超大单净额 + 大单净额（主力口径，万元 → 元）
-  //   total_net_amount     = net_mf_amount（全部单种净流入，万元 → 元）
-  //   buy_elg_amount       = 超大单净额 = buy_elg_amount - sell_elg_amount
-  //   buy_lg_amount        = 大单净额   = buy_lg_amount  - sell_lg_amount
-  //   buy_md_amount        = 中单净额   = buy_md_amount  - sell_md_amount
-  //   buy_sm_amount        = 小单净额   = buy_sm_amount  - sell_sm_amount
-  // moneyflow 接口不返回 close / pct_change / *_rate 占比字段，置空由格式化层显示 N/A。
-  // moneyflow_mkt_dc / moneyflow_ind_dc 单位为元，moneyflow 为万元，这里统一成元。缺值保持缺失，不当作 0
+  if (!result.data.length) {
+    const when = args.trade_date ?? `${window.start_date} 至 ${window.end_date}`;
+    const text = `# ${subject}${args.ts_code ? ` — ${args.ts_code}` : ''}\n\n暂无数据：${when} 没有记录。${hint}\n\n---\n*数据来源: Tushare ${api}*`;
+    return { content: [{ type: 'text', text }] };
+  }
+  const [title, ...body] = format(result).split('\n\n');
+  return { content: [{ type: 'text', text: `${title}\n\n${note}${incompleteNotice(result)}${body.join('\n\n')}` }] };
+}
+
+function holdingHint({ ts_code = '', trade_date, end_date }: Args): string | undefined {
+  const isAShare = /\.(SH|SZ)$/.test(ts_code);
+  return isAShare && (trade_date ?? end_date ?? shanghaiToday()) >= QUARTERLY_HOLDING_SINCE ? QUARTERLY_HOLDING_NOTE : undefined;
+}
+
+function table(header: readonly string[], rows: readonly (readonly string[])[]): string {
+  const line = (cells: readonly string[]) => `| ${cells.join(' | ')} |\n`;
+  return line(header) + `|${header.map(() => '------').join('|')}|\n` + rows.map(line).join('');
+}
+
+// ── 沪深港通 ─────────────────────────────────────────────────────────────────
+
+function formatConnectHolding({ data }: TushareResult, tsCode: string): string {
+  const rows = newestFirst(data);
+  const quarterly = rows.some(row => /\.(SH|SZ)$/.test(String(row.ts_code)) && String(row.trade_date) >= QUARTERLY_HOLDING_SINCE);
+  return `# 🌐 沪深港股通持股数据\n\n**查询方式**: 沪深港股通持股明细 (hk_hold)  股票: ${tsCode}\n\n`
+    + (quarterly ? `> 说明：${QUARTERLY_HOLDING_NOTE}\n\n` : '')
+    + table(
+      ['日期', '原始代码', 'TS代码', '名称', '持股数量(股)', '持股占比%', '类型'],
+      rows.map(row => [row.trade_date, row.code, row.ts_code, row.name, row.vol, row.ratio, row.exchange].map(value => shown(value))),
+    )
+    + '\n---\n*数据来源: Tushare hk_hold*';
+}
+
+const MARKETS: Readonly<Record<string, string>> = { 1: '沪市', 3: '深市' };
+
+function formatConnectTop10({ data }: TushareResult): string {
+  const rows = [...data].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
+  return `# 🌐 北向资金数据\n\n**查询方式**: 沪深港通十大成交股 (hsgt_top10)  日期: ${rows[0].trade_date || ''}\n\n`
+    + (rows.every(hasNorthboundNet) ? '' : NORTHBOUND_NOTE)
+    + table(
+      ['排名', '代码', '名称', '收盘价', '涨跌', '市场', '成交额(万元)', '净买入(万元)', '买入(万元)', '卖出(万元)'],
+      rows.map(row => [
+        ...[row.rank, row.ts_code, row.name, row.close, row.change, MARKETS[row.market_type] ?? row.market_type].map(value => shown(value)),
+        inUnit(row.amount, '元', '万元'),
+        ...[row.net_amount, row.buy, row.sell].map(value => (hasNorthboundNet(row) ? inUnit(value, '元', '万元') : MISSING)),
+      ]),
+    )
+    + '\n---\n*数据来源: Tushare hsgt_top10*';
+}
+
+function formatHsgtMoneyFlow({ data }: TushareResult): string {
+  const rows = newestFirst(data);
+  const showTurnover = !rows.every(hasNorthboundNet);
+  const amounts = (values: readonly unknown[], known: boolean) => values.map(value => (known ? inUnit(value, '百万元', '亿元') : MISSING));
+  return '# 沪深港通每日资金流\n\n'
+    + (showTurnover ? NORTHBOUND_NOTE : '')
+    + table(
+      ['日期', '港股通沪(亿)', '港股通深(亿)', '沪股通净买入(亿)', '深股通净买入(亿)', '北向净买入(亿)', '南向资金(亿)',
+        ...(showTurnover ? ['沪股通成交额(亿)', '深股通成交额(亿)', '北向成交额(亿)'] : [])],
+      rows.map(row => {
+        const northbound = [row.hgt, row.sgt, row.north_money];
+        return [
+          shown(row.trade_date),
+          ...amounts([row.ggt_ss, row.ggt_sz], true),
+          ...amounts(northbound, hasNorthboundNet(row)),
+          ...amounts([row.south_money], true),
+          ...(showTurnover ? amounts(northbound, !hasNorthboundNet(row)) : []),
+        ];
+      }),
+    )
+    + '\n---\n*数据来源: Tushare moneyflow_hsgt*';
+}
+
+// ── 同花顺 ───────────────────────────────────────────────────────────────────
+
+function formatThsStockMoneyFlow({ data }: TushareResult, tsCode?: string): string {
+  // net_amount 是全部资金的净流入，net_d5_amount 只算主力
+  return `# 同花顺个股资金流${tsCode ? ` — ${tsCode}` : ''}\n\n`
+    + table(
+      ['日期', '代码', '名称', '最新价', '涨跌幅%', '当日净额(万)', '5日主力净额(万)', '大单净额(万)', '大单占比%', '中单净额(万)', '小单净额(万)'],
+      newestFirst(data).map(row => [
+        shown(row.trade_date), shown(row.ts_code), shown(row.name), formatNumber(row.latest), formatPercent(row.pct_change),
+        formatNumber(row.net_amount), formatNumber(row.net_d5_amount), formatNumber(row.buy_lg_amount), formatPercent(row.buy_lg_amount_rate),
+        formatNumber(row.buy_md_amount), formatNumber(row.buy_sm_amount),
+      ]),
+    )
+    + '\n---\n*数据来源: Tushare moneyflow_ths*';
+}
+
+function formatThsConceptMoneyFlow({ data }: TushareResult, tsCode?: string): string {
+  return `# 同花顺概念资金流${tsCode ? ` — ${tsCode}` : ''}\n\n`
+    + table(
+      ['日期', '概念代码', '概念', '领涨股', '领涨股最新价', '板块涨跌幅%', '公司数', '领涨股涨跌幅%', '流入资金(亿元)', '流出资金(亿元)', '净额(亿元)'],
+      newestFirst(data).map(row => [
+        shown(row.trade_date), shown(row.ts_code), shown(row.name), shown(row.lead_stock), formatNumber(row.close_price), formatPercent(row.pct_change),
+        shown(row.company_num), formatPercent(row.pct_change_stock), formatNumber(row.net_buy_amount), formatNumber(row.net_sell_amount), formatNumber(row.net_amount),
+      ]),
+    )
+    + '\n---\n*数据来源: Tushare moneyflow_cnt_ths*';
+}
+
+// ── 个股、大盘、板块 ─────────────────────────────────────────────────────────
+
+/**
+ * moneyflow 给出买卖两边的金额（万元），另外两个接口直接给净额（元）。这里换成同样的字段和单位：
+ * net_amount 是主力口径（超大单 + 大单），total_net_amount 是 net_mf_amount（全部单种）。
+ * 缺值保持缺失，不当作 0。
+ */
+function toNetAmounts(row: TushareRow): TushareRow {
   const yuan = (value: unknown) => {
     const amount = parseNumber(value);
     return amount === undefined ? undefined : convertUnit(amount, '万元', '元');
   };
-  const minus = (buy: unknown, sell: unknown) => {
-    const [bought, sold] = [yuan(buy), yuan(sell)];
+  const net = (size: string) => {
+    const [bought, sold] = [yuan(row[`buy_${size}_amount`]), yuan(row[`sell_${size}_amount`])];
     return bought === undefined || sold === undefined ? undefined : bought - sold;
   };
-  const mapped = result.data.map((row: any) => {
-    const elgNet = minus(row.buy_elg_amount, row.sell_elg_amount);
-    const lgNet = minus(row.buy_lg_amount, row.sell_lg_amount);
-    const mdNet = minus(row.buy_md_amount, row.sell_md_amount);
-    const smNet = minus(row.buy_sm_amount, row.sell_sm_amount);
-    const netAmt = elgNet === undefined || lgNet === undefined ? undefined : elgNet + lgNet;
-    const totalNetAmt = yuan(row.net_mf_amount);
-    return {
-      ts_code: row.ts_code,
-      trade_date: row.trade_date,
-      close: '',
-      pct_change: '',
-      net_amount: netAmt,
-      total_net_amount: totalNetAmt,
-      net_amount_rate: '',
-      buy_elg_amount: elgNet,
-      buy_elg_amount_rate: '',
-      buy_lg_amount: lgNet,
-      buy_lg_amount_rate: '',
-      buy_md_amount: mdNet,
-      buy_md_amount_rate: '',
-      buy_sm_amount: smNet,
-      buy_sm_amount_rate: ''
-    };
-  });
-
+  const [extraLarge, large, medium, small] = ['elg', 'lg', 'md', 'sm'].map(net);
   return {
-    data: mapped,
-    fields: [
-      'ts_code','trade_date','close','pct_change',
-      'net_amount','total_net_amount','net_amount_rate',
-      'buy_elg_amount','buy_elg_amount_rate',
-      'buy_lg_amount','buy_lg_amount_rate',
-      'buy_md_amount','buy_md_amount_rate',
-      'buy_sm_amount','buy_sm_amount_rate'
-    ]
+    ts_code: row.ts_code,
+    trade_date: row.trade_date,
+    net_amount: extraLarge === undefined || large === undefined ? undefined : extraLarge + large,
+    total_net_amount: yuan(row.net_mf_amount),
+    buy_elg_amount: extraLarge,
+    buy_lg_amount: large,
+    buy_md_amount: medium,
+    buy_sm_amount: small,
   };
 }
 
-// 获取板块资金流向数据（东财）
-// 说明：板块（行业/概念/地域）资金流向使用 DC 板块代码体系（如 BK0447），
-// Tushare 没有等价的标准接口，只能使用 moneyflow_ind_dc；
-// 该接口需 6000 积分才能正式调取，低积分 Token 每日仅能试用 2 次。
-async function fetchSectorMoneyFlow(
-  tsCode: string | undefined,
-  tradeDate: string | undefined,
-  startDate: string,
-  endDate: string,
-  contentType: string | undefined,
-  apiKey: string,
-  apiUrl: string
-) {
-  const params: any = {
-    api_name: "moneyflow_ind_dc",
-    token: apiKey,
-    params: {} as any,
-    fields: "trade_date,content_type,ts_code,name,pct_change,close,net_amount,net_amount_rate,buy_elg_amount,buy_elg_amount_rate,buy_lg_amount,buy_lg_amount_rate,buy_md_amount,buy_md_amount_rate,buy_sm_amount,buy_sm_amount_rate,rank"
-  };
-
-  // 根据参数动态构建查询条件
-  if (tsCode) {
-    params.params.ts_code = tsCode;
-  }
-  if (tradeDate) {
-    params.params.trade_date = tradeDate;
-  } else {
-    params.params.start_date = startDate;
-    params.params.end_date = endDate;
-  }
-  if (contentType) {
-    params.params.content_type = contentType;
-  }
-
-  return await callTushareAPI(params, apiUrl);
+function formatMarketFlow(result: TushareResult): string {
+  return formatFlow(result, '大盘', 'Tushare · 东方财富 (moneyflow_mkt_dc)', '## 📋 大盘资金流向明细\n\n', [
+    ['交易日期', row => shown(row.trade_date)],
+    ['上证收盘', row => formatNumber(row.close_sh)],
+    ['上证涨跌%', row => formatPercent(row.pct_change_sh)],
+    ['深证收盘', row => formatNumber(row.close_sz)],
+    ['深证涨跌%', row => formatPercent(row.pct_change_sz)],
+    ...MAIN_FORCE_COLUMNS,
+    ['净占比%', row => formatPercent(row.net_amount_rate)],
+    ...LARGE_ORDER_COLUMNS,
+  ]);
 }
 
-// ── V2: 北向资金 ──────────────────────────────────────────────────────────────
-
-async function fetchNorthboundFlow(
-  tsCode: string | undefined,
-  tradeDate: string | undefined,
-  _apiKey: string,
-  _apiUrl: string
-): Promise<{ data: Record<string, any>[]; apiUsed: string }> {
-  if (tsCode) {
-    // 有具体港股代码 → hk_hold（港股通持股明细）
-    const params: Record<string, any> = { ts_code: tsCode };
-    if (tradeDate) params.trade_date = tradeDate;
-    const { data } = await callTushare(
-      'hk_hold',
-      params,
-      'code,trade_date,ts_code,name,vol,ratio,exchange'
-    );
-    return { data, apiUsed: 'hk_hold' };
-  } else {
-    // 无代码 → hsgt_top10（沪深港通十大成交股）
-    if (!tradeDate) throw new Error('northbound 查询无 ts_code 时，trade_date 为必填项');
-    const { data } = await callTushare(
-      'hsgt_top10',
-      { trade_date: tradeDate },
-      'trade_date,ts_code,name,close,change,rank,market_type,amount,net_amount,buy,sell'
-    );
-    return { data, apiUsed: 'hsgt_top10' };
-  }
+function formatSectorFlow(result: TushareResult, tsCode?: string): string {
+  const latest = newestFirst(result.data)[0];
+  const isSingle = new Set(result.data.map(row => row.ts_code)).size === 1;
+  const about = !isSingle ? '' : `## 📋 板块基本信息\n\n- 板块代码: ${shown(latest.ts_code)}\n- 板块名称: ${shown(latest.name)}\n- 板块类型: ${shown(latest.content_type)}\n`
+    + `${latest.rank ? `- 资金流入排名: 第 ${latest.rank} 名\n` : ''}\n`;
+  // 行业、概念、地域各自排名，所以类型要和名称一起列出
+  return formatFlow(result, tsCode ? `板块【${latest.name || tsCode}】` : '各板块', 'Tushare · 东方财富 (moneyflow_ind_dc)', '## 📋 板块资金流向明细\n\n', [
+    ['交易日期', row => shown(row.trade_date)],
+    ['类型', row => shown(row.content_type)],
+    ['板块代码', row => shown(row.ts_code)],
+    ['板块名称', row => shown(row.name)],
+    ['板块涨跌%', row => formatPercent(row.pct_change)],
+    ['板块指数', row => formatNumber(row.close)],
+    ...MAIN_FORCE_COLUMNS,
+    ['净占比%', row => formatPercent(row.net_amount_rate)],
+    ...LARGE_ORDER_COLUMNS,
+    ...SMALL_ORDER_COLUMNS,
+    ['排名', row => shown(row.rank)],
+  ], about);
 }
 
-function formatNorthboundData(data: Record<string, any>[], apiUsed: string, tsCode?: string): string {
-  const sorted = [...data].sort((a, b) => {
-    const rankCmp = (a.rank ?? 99) - (b.rank ?? 99);
-    if (rankCmp !== 0) return rankCmp;
-    return (b.trade_date || '').localeCompare(a.trade_date || '');
-  });
-
-  let out = apiUsed === 'hk_hold'
-    ? `# 🌐 沪深港股通持股数据\n\n`
-    : `# 🌐 北向资金数据\n\n`;
-  if (apiUsed === 'hk_hold') {
-    out += `**查询方式**: 沪深港股通持股明细 (hk_hold)  股票: ${tsCode}\n\n`;
-    out += `| 日期 | 原始代码 | TS代码 | 名称 | 持股数量(股) | 持股占比% | 类型 |\n`;
-    out += `|------|----------|--------|------|-------------|----------|------|\n`;
-    sorted.forEach(r => {
-      const n = (v: any) => v != null ? String(v) : 'N/A';
-      out += `| ${n(r.trade_date)} | ${n(r.code)} | ${n(r.ts_code)} | ${n(r.name)} | ${n(r.vol)} | ${n(r.ratio)} | ${n(r.exchange)} |\n`;
-    });
-  } else {
-    out += `**查询方式**: 沪深港通十大成交股 (hsgt_top10)  日期: ${sorted[0]?.trade_date || ''}\n\n`;
-    out += `| 排名 | 代码 | 名称 | 收盘价 | 涨跌 | 市场 | 成交额(万元) | 净买入(万元) | 买入(万元) | 卖出(万元) |\n`;
-    out += `|------|------|------|--------|------|------|-----------|-----------|---------|--------|\n`;
-    sorted.forEach(r => {
-      const n = (v: any) => v != null ? String(v) : 'N/A';
-      out += `| ${n(r.rank)} | ${n(r.ts_code)} | ${n(r.name)} | ${n(r.close)} | ${n(r.change)} | ${n(r.market_type)} | ${inUnit(r.amount, '元', '万元')} | ${inUnit(r.net_amount, '元', '万元')} | ${inUnit(r.buy, '元', '万元')} | ${inUnit(r.sell, '元', '万元')} |\n`;
-    });
-  }
-  out += `\n---\n*数据来源: Tushare ${apiUsed}*`;
-  return out;
+function formatStockFlow(result: TushareResult, tsCode?: string): string {
+  const data = result.data.map(toNetAmounts);
+  const hasManyStocks = new Set(data.map(row => row.ts_code)).size > 1;
+  const note = '## 📋 个股资金流向明细\n\n> 说明：主力净流入按「超大单净额 + 大单净额」计算；「全部单种净流入」直接使用 Tushare net_mf_amount，二者不混同。该接口不提供「收盘价 / 涨跌% / 净占比%」字段，故相关列显示为 N/A。\n\n';
+  return formatFlow({ ...result, data }, tsCode ? `个股 ${tsCode}` : '全部个股', 'Tushare 标准接口 (moneyflow，沪深A股主动买卖单统计)', note, [
+    ['交易日期', row => shown(row.trade_date)],
+    ...(hasManyStocks ? [['股票代码', (row: TushareRow) => shown(row.ts_code)] as const] : []),
+    ['收盘价', () => MISSING],
+    ['涨跌%', () => MISSING],
+    ...MAIN_FORCE_COLUMNS,
+    ['全部单种净流入(万元)', row => formatMoney(row.total_net_amount)],
+    ['净占比%', () => MISSING],
+    ...LARGE_ORDER_COLUMNS,
+    ...SMALL_ORDER_COLUMNS,
+  ]);
 }
 
-// ── V3: 沪深港通与同花顺资金流 ─────────────────────────────────────────────
+type Column = readonly [title: string, cell: (row: TushareRow) => string];
 
-async function fetchHsgtMoneyFlow(
-  tradeDate?: string,
-  startDate?: string,
-  endDate?: string
-) {
-  const params: Record<string, any> = {};
-  if (tradeDate) {
-    params.trade_date = tradeDate;
-  } else {
-    if (startDate) params.start_date = startDate;
-    if (endDate) params.end_date = endDate;
-  }
-  return await callTushare(
-    'moneyflow_hsgt',
-    params,
-    'trade_date,ggt_ss,ggt_sz,hgt,sgt,north_money,south_money'
-  );
-}
+const MAIN_FORCE_COLUMNS: readonly Column[] = [
+  ['主力净流入(万元)', row => `${flowIcon(row.net_amount)} ${formatMoney(row.net_amount)}`],
+];
+const LARGE_ORDER_COLUMNS: readonly Column[] = [
+  ['超大单净流入(万元)', row => formatMoney(row.buy_elg_amount)],
+  ['大单净流入(万元)', row => formatMoney(row.buy_lg_amount)],
+];
+const SMALL_ORDER_COLUMNS: readonly Column[] = [
+  ['中单净流入(万元)', row => formatMoney(row.buy_md_amount)],
+  ['小单净流入(万元)', row => formatMoney(row.buy_sm_amount)],
+];
 
-async function fetchThsStockMoneyFlow(
-  tsCode?: string,
-  tradeDate?: string,
-  startDate?: string,
-  endDate?: string
-) {
-  const params: Record<string, any> = {};
-  if (tsCode) params.ts_code = tsCode;
-  if (tradeDate) {
-    params.trade_date = tradeDate;
-  } else {
-    if (startDate) params.start_date = startDate;
-    if (endDate) params.end_date = endDate;
-  }
-  return await callTushare(
-    'moneyflow_ths',
-    params,
-    'trade_date,ts_code,name,pct_change,latest,net_amount,net_d5_amount,buy_lg_amount,buy_lg_amount_rate,buy_md_amount,buy_md_amount_rate,buy_sm_amount,buy_sm_amount_rate'
-  );
-}
+const FORMATTERS: Readonly<Record<Exclude<QueryType, 'northbound'>, (result: TushareResult, tsCode?: string) => string>> = {
+  market: formatMarketFlow,
+  sector: formatSectorFlow,
+  stock: formatStockFlow,
+  hsgt_flow: formatHsgtMoneyFlow,
+  stock_ths: formatThsStockMoneyFlow,
+  concept_ths: formatThsConceptMoneyFlow,
+};
 
-async function fetchThsConceptMoneyFlow(
-  tsCode?: string,
-  tradeDate?: string,
-  startDate?: string,
-  endDate?: string
-) {
-  const params: Record<string, any> = {};
-  if (tsCode) params.ts_code = tsCode;
-  if (tradeDate) {
-    params.trade_date = tradeDate;
-  } else {
-    if (startDate) params.start_date = startDate;
-    if (endDate) params.end_date = endDate;
-  }
-  return await callTushare(
-    'moneyflow_cnt_ths',
-    params,
-    'trade_date,ts_code,name,lead_stock,close_price,pct_change,industry_index,company_num,pct_change_stock,net_buy_amount,net_sell_amount,net_amount'
-  );
-}
+function formatFlow(
+  { data, truncated }: TushareResult,
+  target: string,
+  source: string,
+  heading: string,
+  columns: readonly Column[],
+  about = '',
+): string {
+  const rows = newestFirst(data);
+  let output = `# 💰 ${target}资金流向数据\n\n${about}`;
 
-function formatHsgtMoneyFlow(data: Record<string, any>[]): string {
-  const sorted = [...data].sort((a, b) => (b.trade_date || '').localeCompare(a.trade_date || ''));
-  let out = `# 沪深港通每日资金流\n\n`;
-  out += `| 日期 | 港股通沪(亿) | 港股通深(亿) | 沪股通(亿) | 深股通(亿) | 北向资金(亿) | 南向资金(亿) |\n`;
-  out += `|------|-------------|-------------|-----------|-----------|-------------|-------------|\n`;
-  sorted.forEach(r => {
-    out += `| ${[r.trade_date || 'N/A', ...[r.ggt_ss, r.ggt_sz, r.hgt, r.sgt, r.north_money, r.south_money].map(value => inUnit(value, '百万元', '亿元'))].join(' | ')} |\n`;
-  });
-  out += `\n---\n*数据来源: Tushare moneyflow_hsgt*`;
-  return out;
-}
-
-function formatThsStockMoneyFlow(data: Record<string, any>[], tsCode?: string): string {
-  const sorted = [...data].sort((a, b) => (b.trade_date || '').localeCompare(a.trade_date || ''));
-  const title = tsCode ? `同花顺个股资金流 — ${tsCode}` : '同花顺个股资金流';
-  let out = `# ${title}\n\n`;
-  out += `| 日期 | 代码 | 名称 | 最新价 | 涨跌幅% | 当日净额(万) | 5日净额(万) | 大单净额(万) | 大单占比% | 中单净额(万) | 小单净额(万) |\n`;
-  out += `|------|------|------|--------|---------|------------|------------|------------|----------|------------|------------|\n`;
-  sorted.forEach(r => {
-    out += `| ${r.trade_date || 'N/A'} | ${r.ts_code || 'N/A'} | ${r.name || 'N/A'} | ${formatNumber(r.latest)} | ${formatPercent(r.pct_change)} | ${formatNumber(r.net_amount)} | ${formatNumber(r.net_d5_amount)} | ${formatNumber(r.buy_lg_amount)} | ${formatPercent(r.buy_lg_amount_rate)} | ${formatNumber(r.buy_md_amount)} | ${formatNumber(r.buy_sm_amount)} |\n`;
-  });
-  out += `\n---\n*数据来源: Tushare moneyflow_ths*`;
-  return out;
-}
-
-function formatThsConceptMoneyFlow(data: Record<string, any>[], tsCode?: string): string {
-  const sorted = [...data].sort((a, b) => (b.trade_date || '').localeCompare(a.trade_date || ''));
-  const title = tsCode ? `同花顺概念资金流 — ${tsCode}` : '同花顺概念资金流';
-  let out = `# ${title}\n\n`;
-  out += `| 日期 | 概念代码 | 概念 | 领涨股 | 领涨股最新价 | 板块涨跌幅% | 公司数 | 领涨股涨跌幅% | 流入资金(亿元) | 流出资金(亿元) | 净额(亿元) |\n`;
-  out += `|------|----------|------|--------|--------|---------|--------|----------|------------|------------|----------|\n`;
-  sorted.forEach(r => {
-    out += `| ${r.trade_date || 'N/A'} | ${r.ts_code || 'N/A'} | ${r.name || 'N/A'} | ${r.lead_stock || 'N/A'} | ${formatNumber(r.close_price)} | ${formatPercent(r.pct_change)} | ${r.company_num || 'N/A'} | ${formatPercent(r.pct_change_stock)} | ${formatNumber(r.net_buy_amount)} | ${formatNumber(r.net_sell_amount)} | ${formatNumber(r.net_amount)} |\n`;
-  });
-  out += `\n---\n*数据来源: Tushare moneyflow_cnt_ths*`;
-  return out;
-}
-
-// ── 原有 Tushare 调用函数（stock/market/sector 分支保留）────────────────────
-async function callTushareAPI(params: any, apiUrl: string) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), TUSHARE_CONFIG.TIMEOUT);
-
-  try {
-    console.log(`请求Tushare API: ${params.api_name}，参数:`, params.params);
-    
-    const response = await fetch(apiUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(params),
-      signal: controller.signal
-    });
-    
-    if (!response.ok) {
-      throw new Error(`Tushare API请求失败: ${response.status}`);
-    }
-    
-    const data = await response.json();
-    
-    if (data.code !== 0) {
-      const rawMsg: string = data.msg || '';
-      // 对 Tushare 常见的积分不足 / 试用次数耗尽错误，给出更清晰的指引
-      const hitQuota = /(权限|积分|次数|频次|每天|每日|试用|超出)/i.test(rawMsg);
-      if (hitQuota) {
-        throw new Error(
-          `Tushare API 访问受限（接口：${params.api_name}）：${rawMsg}。\n` +
-          `提示：该接口对积分有门槛，未达标时每日仅能试用少数几次。` +
-          `请在 https://tushare.pro 查看接口所需积分并提升权限后重试。`
-        );
-      }
-      throw new Error(`Tushare API错误 (${params.api_name}): ${rawMsg}`);
-    }
-    
-    if (!data.data || !data.data.items) {
-      throw new Error(`未找到资金流向数据`);
-    }
-    
-    // 获取字段名
-    const fields = data.data.fields;
-    
-    // 将数据转换为对象数组
-    const convertedData = data.data.items.map((item: any) => {
-      const result: Record<string, any> = {};
-      fields.forEach((field: string, index: number) => {
-        result[field] = item[index];
-      });
-      return result;
-    });
-    
-    console.log(`成功获取到${convertedData.length}条资金流向数据记录`);
-    
-    return {
-      data: convertedData,
-      fields: fields
-    };
-    
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
-
-// 格式化资金流向数据输出
-function formatMoneyFlowData(data: any[], fields: string[], queryType: string, tsCode?: string): string {
-  // 按交易日期倒序排列（最新在前）  
-  const sortedData = data.sort((a, b) => (b.trade_date || '').localeCompare(a.trade_date || ''));
-  
-  let target = '';
-  if (queryType === 'market') {
-    target = '大盘';
-  } else if (queryType === 'sector') {
-    target = tsCode ? `板块【${sortedData[0]?.name || tsCode}】` : '各板块';
-  } else {
-    target = `个股 ${tsCode}`;
-  }
-  
-  let output = `# 💰 ${target}资金流向数据\n\n`;
-  
-  // 板块查询显示特殊信息
-  const singleSector = new Set(sortedData.map(item => item.ts_code)).size === 1;
-  if (queryType === 'sector' && singleSector) {
-    output += `## 📋 板块基本信息\n\n`;
-    output += `- 板块代码: ${sortedData[0].ts_code || 'N/A'}\n`;
-    output += `- 板块名称: ${sortedData[0].name || 'N/A'}\n`;
-    output += `- 板块类型: ${sortedData[0].content_type || 'N/A'}\n`;
-    if (sortedData[0].rank) {
-      output += `- 资金流入排名: 第 ${sortedData[0].rank} 名\n`;
-    }
-    output += `\n`;
-  }
-  
   // 数据统计摘要：只对单一标的有意义，不同板块互相重叠，不能相加
-  const amounts = sortedData.map(item => parseNumber(item.net_amount)).filter(value => value !== undefined);
-  const dates = new Set(sortedData.map(item => item.trade_date));
-  if (dates.size === sortedData.length && amounts.length > 0) {
+  const amounts = rows.map(row => parseNumber(row.net_amount)).filter(value => value !== undefined);
+  const days = new Set(rows.map(row => row.trade_date));
+  const isSeries = days.size === rows.length;
+  if (isSeries && amounts.length > 0) {
     const share = (count: number) => `${count} 天 (${((count / amounts.length) * 100).toFixed(1)}%)`;
-    output += `## 📊 统计摘要\n\n`;
-    output += `- 查询时间范围: ${sortedData[sortedData.length - 1]?.trade_date} 至 ${sortedData[0]?.trade_date}\n`;
-    output += `- 交易天数: ${dates.size} 天${amounts.length < dates.size ? `，其中 ${dates.size - amounts.length} 天没有主力净流入数据` : ''}\n`;
+    output += `## 📊 统计摘要${truncated ? '（只含已取得的部分）' : ''}\n\n`;
+    output += `- 查询时间范围: ${rows[rows.length - 1].trade_date} 至 ${rows[0].trade_date}\n`;
+    output += `- 交易天数: ${days.size} 天${amounts.length < days.size ? `，其中 ${days.size - amounts.length} 天没有主力净流入数据` : ''}\n`;
     output += `- 净流入天数: ${share(amounts.filter(amount => amount > 0).length)}\n`;
     output += `- 净流出天数: ${share(amounts.filter(amount => amount < 0).length)}\n`;
     output += `- 累计净流入: ${formatMoney(amounts.reduce((sum, amount) => sum + amount, 0))}\n\n`;
   }
 
-  // 构建数据表格
-  if (queryType === 'market') {
-    output += formatMarketFlowTable(sortedData);
-  } else if (queryType === 'sector') {
-    output += formatSectorFlowTable(sortedData);
-  } else {
-    output += formatStockFlowTable(sortedData);
-  }
-  
-  // 最近5个交易日资金流向趋势
-  if (dates.size === sortedData.length) {
+  output += heading + table(columns.map(([title]) => title), rows.map(row => columns.map(([, cell]) => cell(row))));
+
+  if (isSeries) {
     output += `\n## 📈 最近资金流向趋势\n\n`;
-    for (const item of sortedData.slice(0, 5)) {
-      const amount = parseNumber(item.net_amount);
-      const rate = parseNumber(item.net_amount_rate);
+    for (const row of rows.slice(0, 5)) {
+      const amount = parseNumber(row.net_amount);
+      const rate = parseNumber(row.net_amount_rate);
       output += amount === undefined
-        ? `${item.trade_date} 主力净流入 N/A\n`
-        : `${item.trade_date} ${flowIcon(amount)} 主力${amount >= 0 ? '净流入' : '净流出'} ${formatMoney(Math.abs(amount))}${rate === undefined ? '' : ` (${Math.abs(rate).toFixed(2)}%)`}\n`;
+        ? `${row.trade_date} 主力净流入 ${MISSING}\n`
+        : `${row.trade_date} ${flowIcon(amount)} 主力${amount >= 0 ? '净流入' : '净流出'} ${formatMoney(Math.abs(amount))}${rate === undefined ? '' : ` (${Math.abs(rate).toFixed(2)}%)`}\n`;
     }
   }
-
-  const sourceLabel =
-    queryType === 'market' ? 'Tushare · 东方财富 (moneyflow_mkt_dc)'
-    : queryType === 'sector' ? 'Tushare · 东方财富 (moneyflow_ind_dc)'
-    : 'Tushare 标准接口 (moneyflow，沪深A股主动买卖单统计)';
-  output += `\n---\n*数据来源: [${sourceLabel}](https://tushare.pro)*`;
-  
-  return output;
-}
-
-// 格式化大盘资金流向表格
-function formatMarketFlowTable(data: any[]): string {
-  let output = `## 📋 大盘资金流向明细\n\n`;
-  
-  output += `| 交易日期 | 上证收盘 | 上证涨跌% | 深证收盘 | 深证涨跌% | 主力净流入(万元) | 净占比% | 超大单净流入(万元) | 大单净流入(万元) |\n`;
-  output += `|---------|---------|---------|---------|---------|------------|--------|------------|----------|\n`;
-  
-  data.forEach(item => {
-    
-    output += `| ${item.trade_date} `;
-    output += `| ${formatNumber(item.close_sh)} `;
-    output += `| ${formatPercent(item.pct_change_sh)} `;
-    output += `| ${formatNumber(item.close_sz)} `;
-    output += `| ${formatPercent(item.pct_change_sz)} `;
-    output += `| ${flowIcon(item.net_amount)} ${formatMoney(item.net_amount)} `;
-    output += `| ${formatPercent(item.net_amount_rate)} `;
-    output += `| ${formatMoney(item.buy_elg_amount)} `;
-    output += `| ${formatMoney(item.buy_lg_amount)} |\n`;
-  });
-  
-  return output;
-}
-
-// 格式化个股资金流向表格
-function formatStockFlowTable(data: any[]): string {
-  let output = `## 📋 个股资金流向明细\n\n`;
-  output += `> 说明：主力净流入按「超大单净额 + 大单净额」计算；「全部单种净流入」直接使用 Tushare net_mf_amount，二者不混同。该接口不提供「收盘价 / 涨跌% / 净占比%」字段，故相关列显示为 N/A。\n\n`;
-  output += `| 交易日期 | 收盘价 | 涨跌% | 主力净流入(万元) | 全部单种净流入(万元) | 净占比% | 超大单净流入(万元) | 大单净流入(万元) | 中单净流入(万元) | 小单净流入(万元) |\n`;
-  output += `|---------|--------|------|------------|------------------|--------|------------|------------|------------|------------|\n`;
-  
-  data.forEach(item => {
-    
-    output += `| ${item.trade_date} `;
-    output += `| ${formatNumber(item.close)} `;
-    output += `| ${formatPercent(item.pct_change)} `;
-    output += `| ${flowIcon(item.net_amount)} ${formatMoney(item.net_amount)} `;
-    output += `| ${formatMoney(item.total_net_amount)} `;
-    output += `| ${formatPercent(item.net_amount_rate)} `;
-    output += `| ${formatMoney(item.buy_elg_amount)} `;
-    output += `| ${formatMoney(item.buy_lg_amount)} `;
-    output += `| ${formatMoney(item.buy_md_amount)} `;
-    output += `| ${formatMoney(item.buy_sm_amount)} |\n`;
-  });
-  
-  return output;
-}
-
-// 格式化板块资金流向表格
-function formatSectorFlowTable(data: any[]): string {
-  let output = `## 📋 板块资金流向明细\n\n`;
-  
-  output += `| 交易日期 | 板块涨跌% | 板块指数 | 主力净流入(万元) | 净占比% | 超大单净流入(万元) | 大单净流入(万元) | 中单净流入(万元) | 小单净流入(万元) | 排名 |\n`;
-  output += `|---------|----------|---------|------------|--------|------------|------------|------------|------------|------|\n`;
-  
-  data.forEach(item => {
-    
-    output += `| ${item.trade_date} `;
-    output += `| ${formatPercent(item.pct_change)} `;
-    output += `| ${formatNumber(item.close)} `;
-    output += `| ${flowIcon(item.net_amount)} ${formatMoney(item.net_amount)} `;
-    output += `| ${formatPercent(item.net_amount_rate)} `;
-    output += `| ${formatMoney(item.buy_elg_amount)} `;
-    output += `| ${formatMoney(item.buy_lg_amount)} `;
-    output += `| ${formatMoney(item.buy_md_amount)} `;
-    output += `| ${formatMoney(item.buy_sm_amount)} `;
-    output += `| ${item.rank || 'N/A'} |\n`;
-  });
-  
-  return output;
+  return `${output}\n---\n*数据来源: [${source}](https://tushare.pro)*`;
 }
 
 /** 输入为元。表头写明万元时，超过十亿的数值改用亿并带单位。 */
 function formatMoney(value: unknown): string {
   const yuan = parseNumber(value);
-  if (yuan === undefined) return 'N/A';
+  if (yuan === undefined) return MISSING;
   return Math.abs(yuan) >= 1e9 ? `${convertUnit(yuan, '元', '亿元').toFixed(2)}亿` : `${convertUnit(yuan, '元', '万元').toFixed(2)}万`;
 }
 
@@ -650,24 +415,14 @@ function flowIcon(value: unknown): string {
 
 function inUnit(value: unknown, from: Unit, to: Unit): string {
   const number = parseNumber(value);
-  return number === undefined ? 'N/A' : convertUnit(number, from, to).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+  return number === undefined ? MISSING : convertUnit(number, from, to).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
 }
 
-// 格式化数字
-function formatNumber(num: any): string {
-  if (num === null || num === undefined || num === '' || isNaN(parseFloat(num))) {
-    return 'N/A';
-  }
-  const number = parseFloat(num);
-  return number.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+function formatNumber(value: unknown): string {
+  return parseNumber(value)?.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) ?? MISSING;
 }
 
-// 格式化百分比
-function formatPercent(num: any): string {
-  if (num === null || num === undefined || num === '' || isNaN(parseFloat(num))) {
-    return 'N/A';
-  }
-  const number = parseFloat(num);
-  const sign = number > 0 ? '+' : '';
-  return `${sign}${number.toFixed(2)}%`;
-} 
+function formatPercent(value: unknown): string {
+  const number = parseNumber(value);
+  return number === undefined ? MISSING : `${number > 0 ? '+' : ''}${number.toFixed(2)}%`;
+}

@@ -114,6 +114,8 @@ test('renders stk_mins amount values from yuan as ten-thousand yuan', async () =
 });
 
 test('uses the shibor_lpr API and formats its date, 1Y, and 5Y fields', async () => {
+  const previousToken = process.env.TUSHARE_TOKEN;
+  process.env.TUSHARE_TOKEN = 'test-token';
   let requestBody;
   const result = await withMockFetch(async (_url, init) => {
     requestBody = JSON.parse(init.body);
@@ -133,7 +135,10 @@ test('uses the shibor_lpr API and formats its date, 1Y, and 5Y fields', async ()
     indicator: 'lpr',
     start_date: '20260701',
     end_date: '20260821',
-  }));
+  })).finally(() => {
+    if (previousToken == null) delete process.env.TUSHARE_TOKEN;
+    else process.env.TUSHARE_TOKEN = previousToken;
+  });
 
   assert.equal(requestBody.api_name, 'shibor_lpr');
   assert.deepEqual(requestBody.params, {
