@@ -328,11 +328,11 @@ test('every kind of query uses documented interfaces, parameters and fields', as
 });
 
 test('only client.ts talks to Tushare', () => {
-  // Files that still send their own requests. This list may only get shorter.
+  // Files that still use the address themselves. This list may only get shorter.
   const legacy = new Set(['companyPerformance', 'companyPerformance_hk', 'companyPerformance_us', 'fundData', 'fundManagerByName', 'indexData', 'stockData', 'stockDataMinutes'].map(name => `tools/${name}.ts`));
   const root = new URL('../src/providers/tushare/', import.meta.url);
   const files = readdirSync(root, { recursive: true }).map(name => String(name).replaceAll('\\', '/')).filter(name => name.endsWith('.ts'));
-  const senders = files.filter(name => /\bfetch\(|TUSHARE_CONFIG\.API_URL/.test(readFileSync(new URL(name, root), 'utf8')));
-  assert.ok(senders.includes('client.ts'));
+  const senders = files.filter(name => /\bAPI_URL\b|\bapi\.(?:tushare\.pro|waditu\.com)\b/.test(readFileSync(new URL(name, root), 'utf8')));
+  assert.ok(senders.includes('client.ts') && senders.includes('config.ts'));
   assert.deepEqual(senders.filter(name => name !== 'client.ts' && name !== 'config.ts' && !legacy.has(name)), []);
 });
