@@ -5,7 +5,7 @@ import test from 'node:test';
 import { shanghaiToday } from '../build/providers/tushare/dates.js';
 import { cashDividendsByYear, reportsKnownBy } from '../build/providers/tushare/tools/csiIndexConstituents.js';
 import { normalizeIssueSize } from '../build/providers/tushare/units.js';
-import { ask, cells, RATE_LIMITED, refusal, upstream } from './helpers/tushare.mjs';
+import { ask, cells, INTERFACES, RATE_LIMITED, refusal, upstream } from './helpers/tushare.mjs';
 
 /** Figures come from the samples in the Tushare documentation (doc_id in the comment) unless a comment says otherwise. */
 
@@ -299,6 +299,32 @@ test('a wrong or missing argument is explained and never sent', async t => {
     assert.doesNotMatch(refused.text, /undefined|没有可用的数据源/);
   }
   assert.deepEqual(requests, []);
+});
+
+test('every kind of query uses documented interfaces, parameters and fields', async t => {
+  // The stand-in fails the test on any undocumented name. The rest of csi_index_constituents is covered above.
+  const requests = upstream(t, Object.fromEntries(INTERFACES.map(name => [name, []])));
+  const code = '600519.SH';
+  const queries = {
+    macro_econ: ['shibor', 'lpr', 'gdp', 'cpi', 'ppi', 'cn_m', 'cn_pmi', 'cn_sf', 'shibor_quote', 'libor', 'hibor'].map(indicator => ({ indicator })),
+    margin_trade: [{ data_type: 'margin', exchange: 'SSE' }, { data_type: 'margin_secs', ts_code: code, exchange: 'SSE' }, { data_type: 'margin_detail', ts_code: code }, { data_type: 'slb_len_mm', ts_code: code }],
+    convertible_bond: ['issue', 'info', 'call', 'conversion', 'rate', 'rating', 'holders'].map(data_type => ({ data_type, ts_code: '110072.SH' })),
+    money_flow: [{ query_type: 'market' }, { query_type: 'hsgt_flow' }, { query_type: 'northbound', trade_date: '20240105' }, { query_type: 'sector', ts_code: 'BK0447.DC', content_type: '行业' },
+      ...['stock', 'northbound', 'stock_ths', 'concept_ths'].map(query_type => ({ query_type, ts_code: code }))],
+    block_trade: [{ code }],
+    dragon_tiger_inst: [{ trade_date: '20240105', ts_code: code }],
+    futures_data: [{ trade_date: '20240105', symbol: 'IF', broker: 'X' }],
+    hot_news_7x24: [{ limit: 5 }],
+    csi_index_constituents: [{ index_code: INDEX }],
+  };
+  for (const [tool, list] of Object.entries(queries)) {
+    for (const args of list) await ask(tool, { start_date: '20240101', end_date: '20240131', ...args });
+  }
+  assert.deepEqual([...new Set(requests.map(request => request.api_name))].sort(), [
+    'block_trade', 'cb_basic', 'cb_call', 'cb_issue', 'cb_rate', 'cb_rating', 'cb_share', 'cn_cpi', 'cn_gdp', 'cn_m', 'cn_pmi', 'cn_ppi', 'fut_holding', 'hibor', 'hk_hold', 'hsgt_top10',
+    'index_daily', 'index_weight', 'libor', 'margin', 'margin_detail', 'margin_secs', 'moneyflow', 'moneyflow_cnt_ths', 'moneyflow_hsgt', 'moneyflow_ind_dc', 'moneyflow_mkt_dc', 'moneyflow_ths',
+    'news', 'sf_month', 'shibor', 'shibor_lpr', 'shibor_quote', 'slb_len_mm', 'top10_cb_holders', 'top_inst',
+  ]);
 });
 
 test('only client.ts talks to Tushare', () => {

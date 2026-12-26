@@ -1,5 +1,21 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
 import { runWithRequestContext } from '../../build/config.js';
 import { dispatchTool } from '../../build/dispatch.js';
+
+const CONTRACT = JSON.parse(readFileSync(new URL('../fixtures/tushare-contract.json', import.meta.url), 'utf8')).interfaces;
+export const INTERFACES = Object.keys(CONTRACT);
+/** Every interface takes these two: https://tushare.pro/document/1?doc_id=130 */
+const PAGING = ['limit', 'offset'];
+
+/** Names the documentation does not have. Nothing else would report a typo or an invented filter. */
+function undocumented(api, kind, names) {
+  const known = Object.hasOwn(CONTRACT, api) ? CONTRACT[api][kind].split(' ') : undefined;
+  return known ? names.filter(name => !known.includes(name)).map(name => `${api}: ${name} is not among the documented ${kind}`) : [];
+}
+
+const real = { fetch: globalThis.fetch, log: console.log, warn: console.warn, error: console.error };
 
 /** The parameter that starts or ends a range is named after the period of the interface. */
 const FROM = ['start_date', 'start_m', 'start_q'];
@@ -15,17 +31,29 @@ const DATES = ['trade_date', 'ann_date', 'date', 'month', 'quarter', 'datetime',
  *   { rows, limit, date: field the range filters on, reply: (body, count) => Response | undefined }.
  * Rows come back in the order given; a row without the date field matches any
  * range. Returns the requests that were made.
+ *
+ * The test fails when a request or a row uses a name that the documentation of
+ * the interface does not have (test/fixtures/tushare-contract.json).
  */
 export function upstream(t, apis) {
-  const original = { fetch: globalThis.fetch, log: console.log, warn: console.warn, error: console.error };
-  t.after(() => { globalThis.fetch = original.fetch; Object.assign(console, { log: original.log, warn: original.warn, error: original.error }); });
+  const sources = Object.fromEntries(Object.entries(apis).map(([name, api]) => [name, Array.isArray(api) ? { rows: api } : api]));
+  const violations = Object.entries(sources).flatMap(([name, { rows = [] }]) => undocumented(name, 'fields', [...new Set(rows.flatMap(Object.keys))]));
+  t.after(() => {
+    globalThis.fetch = real.fetch;
+    Object.assign(console, { log: real.log, warn: real.warn, error: real.error });
+    assert.deepEqual([...new Set(violations)], []);
+  });
   console.log = console.warn = console.error = () => {};
   const requests = [];
   globalThis.fetch = async (_url, init) => {
     const body = JSON.parse(init.body);
     requests.push(body);
-    if (!Object.hasOwn(apis, body.api_name)) return refusal('请指定正确的接口名', 40101);
-    const api = Array.isArray(apis[body.api_name]) ? { rows: apis[body.api_name] } : apis[body.api_name];
+    violations.push(
+      ...undocumented(body.api_name, 'params', Object.keys(body.params).filter(name => !PAGING.includes(name))),
+      ...undocumented(body.api_name, 'fields', body.fields?.split(',') ?? []),
+    );
+    if (!Object.hasOwn(sources, body.api_name)) return refusal('请指定正确的接口名', 40101);
+    const api = sources[body.api_name];
     const special = api.reply?.(body, requests.filter(request => request.api_name === body.api_name).length);
     if (special) return special;
 
