@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -138,6 +138,14 @@ test('a damaged file, a full disk and a directory that cannot be written never f
   const blocked = new FileStore({ directory: join(directory, file), maxBytes: 1e9 });
   await blocked.write('x', 1);
   assert.equal(await blocked.read('x'), undefined);
+});
+
+test('a sweep never removes unrelated gzip files in a configured directory', async t => {
+  const { directory, store } = open(t, { maxBytes: 1 });
+  const other = join(directory, 'archive.json.gz');
+  writeFileSync(other, 'not managed by FinanceMCP');
+  await store.write('test', 1);
+  assert.ok(existsSync(other));
 });
 
 test('the least recently used files go first when space runs out', async t => {

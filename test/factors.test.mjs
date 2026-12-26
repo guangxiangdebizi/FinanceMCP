@@ -136,7 +136,8 @@ test('mistakes are named, and nothing is guessed', () => {
   assert.match(message('max(close,5)'), /两种读法.*ts_max\(x,5\).*max\(x,5\.0\)/);
   assert.match(message('macd(12,26,9)+1'), /多个输出.*macd\(\.\.\.\)\.dif/);
   assert.match(message('alpha12'), /wq12.*gtja12/);
-  assert.match(message('gtja30'), /不认识|没有收录/);
+  assert.match(message('gtja30'), /没有收录.*Fama-French/);
+  assert.match(message('gtja143'), /没有收录.*逐日连乘/);
   assert.match(message('mean(close,0)'), /窗口应为 1 到 5000/);
   assert.match(message('rank(close)'), /要和其他标的比较/);
   assert.match(message('(close'), /括号没有闭合/);

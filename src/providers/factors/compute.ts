@@ -196,5 +196,3 @@ export async function asInputAsync<T>(work: () => Promise<T>): Promise<T> {
 }
 
 export const COMPUTE_ENDPOINTS: readonly OpenEndpoint[] = [listEndpoint, computeEndpoint];
-
-

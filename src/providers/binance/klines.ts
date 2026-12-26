@@ -157,5 +157,3 @@ export async function haltNotice(symbol: string, newest: string | undefined, end
   if (halted) return `> ⚠️ ${symbol} 在 Binance 已停止交易${lastDay ? `，最后一根K线是 ${lastDay}，之后没有行情` : ''}。\n\n`;
   return newest === undefined ? `Binance 在所查区间没有 ${symbol} 的K线。\n\n` : '';
 }
-
-

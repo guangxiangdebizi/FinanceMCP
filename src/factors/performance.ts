@@ -147,12 +147,13 @@ export function measure(factor: readonly Series[], market: Market, { horizons, e
       });
     }
     const spaced = ics.filter((_, index) => index % horizon === 0);
-    const spread = Math.sqrt(spaced.reduce((sum, value) => sum + (value - mean(spaced)) ** 2, 0) / (spaced.length - 1));
+    const center = mean(spaced);
+    const spread = Math.sqrt(spaced.reduce((sum, value) => sum + (value - center) ** 2, 0) / (spaced.length - 1));
     return {
       horizon,
       dates: ics.length,
       ic: ics.length > 0 ? mean(ics) : NaN,
-      icir: spread > 0 ? mean(spaced) / spread : NaN,
+      icir: spread > 0 ? center / spread : NaN,
       t: ics.length > 2 ? neweyWest(ics, 2 * horizon) : NaN,
       positive: ics.filter(value => value > 0).length / ics.length,
       quantiles: sums.map(list => (list.length > 0 ? mean(list) : NaN)),

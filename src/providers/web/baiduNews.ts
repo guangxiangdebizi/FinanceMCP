@@ -36,7 +36,7 @@ export async function searchBaiduNews(keywords: string[]): Promise<NewsItem[]> {
 // 解析百度新闻页面内容
 function parseBaiduNews(html: string, searchQuery: string): NewsItem[] {
   const newsItems: NewsItem[] = [];
-  
+
   try {
     // 策略: 查找所有新闻结果的容器区块(div.result)，然后逐个解析
     const newsBlockRegex = /<div[^>]*class="[^"]*\bresult\b[^"]*"[^>]*>(.*?)<\/div>/gs;
@@ -76,11 +76,11 @@ function parseBaiduNews(html: string, searchQuery: string): NewsItem[] {
             }
         }
     }
-    
+
   } catch (error) {
     console.error('百度新闻页面解析出错:', error);
   }
-  
+
   return newsItems;
 }
 
@@ -89,26 +89,26 @@ function extractNewsFromBaiduItem(itemHtml: string, searchQuery: string): NewsIt
   try {
     // 标题和链接通常在 h3 > a 标签中
     const titleMatch = itemHtml.match(/<h3[^>]*><a[^>]*href="([^"]*)"[^>]*>([^<]*(?:<[^>]*>[^<]*)*)<\/a><\/h3>/);
-    
+
     // 摘要信息
     const summaryMatch = itemHtml.match(/<div[^>]*class="[^"]*c-abstract[^"]*"[^>]*>([^<]+(?:<br\s*\/?>[^<]+)*)<\/div>/);
-    
+
     // 时间信息
     const timeMatch = itemHtml.match(/<span[^>]*class="[^"]*c-color-gray2[^"]*"[^>]*aria-label="发布于：([^"]*)"[^>]*>([^<]*)<\/span>/);
-    
+
     if (titleMatch && titleMatch[1] && titleMatch[2]) {
       const url = titleMatch[1];
       const title = titleMatch[2].replace(/<[^>]*>/g, '').trim();
-      
+
       // 摘要是可选的，默认为标题
-      let summary = title; 
+      let summary = title;
       if (summaryMatch && summaryMatch[1]) {
           summary = summaryMatch[1].replace(/<br\s*\/?>/g, ' ').replace(/<[^>]*>/g, '').trim();
       }
 
       // 时间也是可选的
       const time = timeMatch ? timeMatch[2].trim() : '';
-      
+
       // 必须有标题和链接，且包含关键词
       if (title && url && containsKeywords(title + summary, searchQuery)) {
         return {
@@ -124,7 +124,7 @@ function extractNewsFromBaiduItem(itemHtml: string, searchQuery: string): NewsIt
   } catch (error) {
     console.error('解析百度新闻项出错:', error);
   }
-  
+
   return null;
 }
 
@@ -132,9 +132,9 @@ function extractNewsFromBaiduItem(itemHtml: string, searchQuery: string): NewsIt
 function containsKeywords(content: string, searchQuery: string): boolean {
   const keywords = searchQuery.split(' ').filter(k => k.trim().length > 0);
   const lowerContent = content.toLowerCase();
-  
+
   // OR逻辑：只要包含任意一个关键词即可
-  return keywords.some(keyword => 
+  return keywords.some(keyword =>
     lowerContent.includes(keyword.toLowerCase())
   );
-} 
+}

@@ -132,7 +132,7 @@ export const SNAPSHOT_ENDPOINTS: readonly OpenEndpoint[] = [{
         title: `${history.code} 技术面速览 ${shownTime(times[newest])}（${TIMEFRAME_LABELS[timeframe] ?? timeframe}，${ADJUST_LABELS[history.adjust]}）`,
         columns: columns(['group', '类别'], ['name', '指标'], ['value', '数值', 'number'], ['text', '现在的状态']),
         rows: [
-          { group: '价格', name: '收盘', value: significantValue(fields.close[newest]), text: '' },
+          { group: '价格', name: '收盘', value: fields.close[newest], text: '' },
           { group: '评级', name: '综合', value: score(rating.score), text: rating.label },
           { group: '评级', name: '均线', value: score(rating.average), text: votes('ma') },
           { group: '评级', name: '振荡指标', value: score(rating.oscillator), text: votes('oscillator') },

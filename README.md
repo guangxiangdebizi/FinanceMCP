@@ -39,6 +39,7 @@
 > **v5.0.0** 新增恒生聚源和 9 个免 Key 数据源，可以用 `FINANCE_DISABLED` 单独关闭；并**修正了多处算错的数字**：MACD 柱、RSI、北向资金、十大成交股、概念资金流、PMI 分项等，与 v4 的结果会不同，口径见 [计算口径与单位](docs/calculation-methods.md)。19 个 Tool 名称与参数不变。
 > **v5.0.1** 查询失败时会写明原因（Token 无效、网络错误码、超限等）；Binance 已停止交易的币对会给出提示；`nano.USDT` 指向现在的 XNO。
 > **v5.1.0** 配置恒生聚源后，5 个常用工具默认按可用数据源精简参数说明。其他配置可用 `FINANCE_TOOL_PROFILE=lean`。目录搜索支持 `detail="schema"`，可随首选结果获取入参。仅支持日线的适配器会拒绝周线和月线请求。
+> **v5.2.0** 新增 610 个可检索的指标与因子定义，支持自写公式、跨标的筛选、因子检验和本地缓存。修正行情单位、财报版本、基金持仓和上游错误提示。
 
 > [!NOTE]
 > 需要在 Trae、Cursor、Claude Code 和 Codex 之间共享模型 Prompt/KV-cache 路由及对话 lineage 时，可选启动独立的 [`finance-cache-gateway`](./docs/cache-gateway.md)。它使用单独的进程、端口和配置；不修改现有 MCP Tool、stdio 或 `/mcp` 接口，不启用时现有用法完全不变。
@@ -72,7 +73,7 @@ MarkiNote 则作为上层 **AI Agent 智能文档与知识管理系统**，负�
 | 📈 | **多市场覆盖** | A 股、港股、美股、指数、基金、债券、期货、外汇、宏观与加密资产 |
 | 🏦 | **恒生聚源** | 配置 Token 后，常用工具直接可用，另有 608 个只读接口可按关键词查找和调用，[用法](#gildata) |
 | 🆓 | **免 Key 公开数据** | 预测市场、加密行情、美股公告与财报、美债与政策利率、期货持仓、各国宏观、外汇，开箱即用 |
-| 🧮 | **技术指标引擎** | MACD、RSI、KDJ、BOLL、MA 自动扩展历史窗口后再计算，[口径公开](docs/calculation-methods.md) |
+| 🧮 | **技术指标引擎** | 自动预取历史，支持自写公式、K 线形态、Alpha 因子和技术面速览。[计算口径](docs/calculation-methods.md) |
 | 🚀 | **双传输模式** | 同时支持本地 stdio 与远程 Streamable HTTP |
 
 <a id="routing"></a>
@@ -87,6 +88,8 @@ flowchart LR
     R -->|可选扩展| Q[Qveris]
     R -->|可选扩展| H[恒生聚源]
     R -->|Crypto| B[Binance]
+    R -->|行情与目录| F[本地因子引擎及缓存]
+    T & H & B --> F --> O
     R -->|News / Time| L[公开源与本地计算]
     Q -. 未覆盖 / 超时 / 限流 .-> T
     T -. 不适用 .-> B
@@ -209,7 +212,7 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 
 | 用法 | 范围 |
 |---|---|
-| 常用工具，参数不变 | `stock_data`：A 股、港股、美股日线（不带技术指标）<br>`index_data`：境内指数日线<br>`company_performance`：A 股公司简介，利润表、资产负债表、现金流量表核心科目<br>`macro_econ`：CPI、PPI、GDP、货币供应量、PMI、社会融资规模<br>`finance_news`：按关键词查新闻 |
+| 常用工具，参数不变 | `stock_data`：A 股、港股、美股日、周、月线及技术指标<br>`index_data`：境内指数日、周、月线及技术指标<br>`company_performance`：A 股公司简介，利润表、资产负债表、现金流量表核心科目<br>`macro_econ`：CPI、PPI、GDP、货币供应量、PMI、社会融资规模<br>`finance_news`：按关键词查新闻 |
 | 目录工具，按需查找 | 聚源开放的全部只读接口，2026-12-24 实测为 **608 个**，涵盖股票、基金、债券、指数、港股、美股、期货期权、宏观行业、财务和资讯公告。数量由聚源决定，以你的密钥实际可见为准 |
 
 目录工具的用法：先用 `data_api_search` 搜关键词（例如“龙虎榜”），再用 `data_api_describe` 看参数，最后用 `data_api_call` 取数。接口再多，工具列表也只多这三个。
@@ -323,9 +326,9 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
 |---|---|---|
 | `current_timestamp` | UTC+8 当前时间戳 | 本地系统时钟 |
 | `finance_news` | 财经新闻关键词检索 | Twingly* · 百度新闻 · Qveris* · 恒生聚源 |
-| `stock_data` | 多市场历史行情与技术指标 | Tushare Pro · Qveris* · 恒生聚源（日线） · Binance Public API（加密资产） |
-| `stock_data_minutes` | A 股与加密资产分钟 K 线 | Tushare Pro · Qveris* · Binance Public API（加密资产） |
-| `index_data` | 指数行情、基本信息与估值 | Tushare Pro · Qveris* · 恒生聚源（日线） |
+| `stock_data` | 多市场历史行情与技术指标 | Tushare Pro · Qveris* · 恒生聚源（日、周、月线） · Binance Public API（加密资产） |
+| `stock_data_minutes` | A 股与加密资产分钟 K 线及指标 | Tushare Pro · Qveris* · Binance Public API（加密资产） |
+| `index_data` | 指数行情、基本信息与估值 | Tushare Pro · Qveris* · 恒生聚源（日、周、月线） |
 | `macro_econ` | GDP、CPI、PPI、PMI、Shibor、LPR、Libor、Hibor 等 | Tushare Pro · Qveris* · 恒生聚源（部分指标） |
 | `company_performance` | A 股公司、财务、分红、股东与估值数据 | Tushare Pro · Qveris* · 恒生聚源（简介与三张报表） |
 | `company_performance_hk` | 港股利润表、资产负债表与现金流量表 | Tushare Pro · Qveris* |
@@ -349,7 +352,25 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
 macd(12,26,9)   rsi(14)   kdj(9,3,3)   boll(20,2)   ma(5) ma(10) ma(20)
 ```
 
-`stock_data` 会自动预取指标所需的额外历史数据，计算完成后再裁剪到用户请求区间。带技术指标的请求保持使用原生数据源，确保既有计算与展示格式稳定。
+在 `stock_data`、`stock_data_minutes` 和 `index_data` 的行情请求里传 `indicators`。系统预取计算所需历史，只返回查询区间。参数可省略，分号后可以写公式，例如 `macd rsi(6,14) ma20; gap: close/ma(close,20)-1`。
+
+通过目录源 `factors` 使用以下接口。用 `data_api_describe` 查看每个接口的输入，或把下面的 JSON 直接交给 `data_api_call`。默认配置下，Binance 公开行情无需密钥。
+
+| 接口 | 用途 |
+|---|---|
+| `factors.list` | 按关键词或分类查名称、参数、公式和口径 |
+| `factors.compute` | 单标的时间序列或多标的同日对比 |
+| `factors.snapshot` | 技术面速览、形态和评级 |
+| `factors.screen` | 按 `where` 过滤，用 `rank_by` 排序 |
+| `factors.evaluate` | 检验历史因子与后续收益的关系，默认次日开盘成交 |
+
+```json
+{"name":"factors.compute","arguments":{"codes":["BTCUSDT"],"factors":"rsi(14) ma(5) macd","start_date":"2025-10-07","end_date":"2025-10-10"}}
+```
+
+610 按定义计数，包含 WorldQuant 101、国泰君安 189（不含第 30、143 号）和 42 个 Qlib Alpha158 模板。周期与输出列不重复计数。行业中性化、基准和横截面排名需要相应数据或标的池。详见[计算口径](docs/calculation-methods.md)。
+
+stdio 和 HTTP 默认将已结束交易日的行情与计算结果缓存在 `~/.finance-mcp/data`。行情按需补缺，计算结果按公式、实际输入和版本复用。用 `FINANCE_CACHE_DIR` 指定专用目录，`FINANCE_CACHE_MAX_MB` 调整空间预算（默认 2048 MiB，定期清理），`FINANCE_CACHE=off` 关闭磁盘缓存。
 
 ## 🛠️ 本地开发
 

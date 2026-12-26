@@ -79,6 +79,7 @@ function sized(name: string): FactorReference | undefined {
 
 export function referTo(name: string): FactorReference | undefined {
   const factor = findFactor(name);
+  if (!factor) checkAvailability(name);
   return factor ? { factor, params: [] } : sized(name);
 }
 
@@ -100,15 +101,19 @@ export const mentionsFactor = (text: string): boolean => MENTIONED.test(text.nor
 /** Published formulas that are left out, with the reason a caller gets. */
 const UNAVAILABLE: Readonly<Record<string, string>> = {
   gtja30: '要用 A 股每日的 Fama-French 三因子收益，这里没有数据源提供',
-  gtja143: '研报按逐日连乘定义，几十天后就趋近 0，没有信息量',
+  gtja143: '尚未实现研报中的逐日连乘递推',
 };
+
+function checkAvailability(name: string): void {
+  const number = NUMBERED[1][0].exec(name.toLowerCase())?.[1];
+  const reason = number && UNAVAILABLE[`gtja${number}`];
+  if (reason) throw new FormulaError(`${name} 没有收录：${reason}`);
+}
 
 export function requireFactor(name: string): FactorDefinition {
   const factor = findFactor(name);
   if (factor) return factor;
-  const number = NUMBERED[1][0].exec(name.toLowerCase())?.[1];
-  const reason = number && UNAVAILABLE[`gtja${number}`];
-  if (reason) throw new FormulaError(`${name} 没有收录：${reason}`);
+  checkAvailability(name);
   const hints = nearest(name.toLowerCase(), FACTOR_NAMES);
   throw new FormulaError(`未找到指标或因子${hints.length ? `，是不是想写 ${hints.join('、')}` : '，可用 factors.list 查名称'}`);
 }

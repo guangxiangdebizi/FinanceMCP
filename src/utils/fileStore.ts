@@ -82,7 +82,9 @@ export class FileStore {
     this.lastSweep = this.now();
     const { directory, maxBytes } = this.options;
     const names = await readdir(directory, { recursive: true }).catch(() => []);
-    const files = (await Promise.all(names.filter(name => name.endsWith(EXTENSION)).map(async name => {
+    // A configured directory may also contain unrelated compressed data.
+    const owned = names.filter(name => /^[a-f0-9]{2}[\\/][a-f0-9]{62}\.json\.gz$/.test(name));
+    const files = (await Promise.all(owned.map(async name => {
       const path = join(directory, name);
       const info = await stat(path).catch(() => undefined);
       return info ? [{ path, size: info.size, used: info.atimeMs }] : [];

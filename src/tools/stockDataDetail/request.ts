@@ -88,5 +88,3 @@ export function prepareStockDataRequest(input: StockDataArgs): PreparedQuotes {
 export function stockDataFailure(error: unknown) {
   return failed(error, { content: [{ type: 'text', text: '# 获取行情失败\n\n请检查代码、市场类型和日期。' }] });
 }
-
-
