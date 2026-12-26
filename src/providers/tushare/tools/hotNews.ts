@@ -1,53 +1,25 @@
-import { TUSHARE_CONFIG } from '../config.js';
-import { NewsItem } from '../../../tools/newsItem.js';
+import type { NewsItem } from '../../../tools/newsItem.js';
 import { failed } from '../../../utils/failure.js';
+import { callTushare } from '../client.js';
+
+const DEFAULT_LIMIT = 100;
+/** 接口文档：单次最大 1500 条新闻。 */
+const MAX_LIMIT = 1500;
 
 function normalizeText(text: string): string {
-  return (text || '')
-    .replace(/<[^>]+>/g, '')
-    .replace(/[\s\u3000]+/g, '')
-    .toLowerCase();
+  return text.replace(/<[^>]+>/g, '').replace(/[\s\u3000]+/g, '').toLowerCase();
 }
 
-function toBigrams(text: string): string[] {
-  const s = normalizeText(text);
-  const grams: string[] = [];
-  for (let i = 0; i < s.length - 1; i++) {
-    grams.push(s.slice(i, i + 2));
-  }
-  return grams.length ? grams : s ? [s] : [];
-}
-
-function jaccard(a: string[], b: string[]): number {
-  if (a.length === 0 && b.length === 0) return 1;
-  const setA = new Set(a);
-  const setB = new Set(b);
-  let inter = 0;
-  for (const g of setA) if (setB.has(g)) inter++;
-  const union = setA.size + setB.size - inter;
-  return union === 0 ? 0 : inter / union;
-}
-
-function isSimilar(a: string, b: string, threshold: number): boolean {
-  const sim = jaccard(toBigrams(a), toBigrams(b));
-  return sim >= threshold;
-}
-
-function deduplicateByContent(items: NewsItem[], threshold = 0.8): NewsItem[] {
-  const representatives: NewsItem[] = [];
-  for (const item of items) {
-    const content = `${item.title}\n${item.summary}`;
-    let dup = false;
-    for (const rep of representatives) {
-      const repContent = `${rep.title}\n${rep.summary}`;
-      if (isSimilar(content, repContent, threshold)) {
-        dup = true;
-        break;
-      }
-    }
-    if (!dup) representatives.push(item);
-  }
-  return representatives;
+/**
+ * Drops an item only when another one contains its whole text, so no fact is lost.
+ * A similarity score cannot tell templated flashes apart: it merged the trading
+ * halts of two funds and two different treasury issues.
+ */
+export function withoutRepeats<T extends { readonly title: string; readonly summary: string }>(items: readonly T[]): T[] {
+  const texts = items.map(item => normalizeText(`${item.title}${item.summary}`));
+  return items.filter((_item, index) => !texts.some((other, position) => (
+    position !== index && other.includes(texts[index]) && (other !== texts[index] || position < index)
+  )));
 }
 
 function formatShanghaiDateTime(date: Date): string {
@@ -62,125 +34,49 @@ function formatShanghaiDateTime(date: Date): string {
     `${value('hour')}:${value('minute')}:${value('second')}`;
 }
 
-async function fetchTushareNewsBatch(maxTotal: number, logs?: string[]): Promise<NewsItem[]> {
-  if (!TUSHARE_CONFIG.API_TOKEN) {
-    logs?.push('[WARN] 未配置 TUSHARE_TOKEN，无法从 Tushare 获取数据');
-    return [];
-  }
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), TUSHARE_CONFIG.TIMEOUT);
-  try {
-    const end = new Date();
-    const start = new Date(end.getTime() - 24 * 60 * 60 * 1000);
-    const body = {
-      api_name: 'news',
-      token: TUSHARE_CONFIG.API_TOKEN,
-      params: {
-        start_date: formatShanghaiDateTime(start),
-        end_date: formatShanghaiDateTime(end),
-        src: 'sina',
-      },
-      fields: 'datetime,content,title,channels'
-    } as const;
-    const resp = await fetch(TUSHARE_CONFIG.API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: controller.signal
-    });
-    if (!resp.ok) {
-      const msg = `Tushare请求失败: HTTP ${resp.status}`;
-      logs?.push(`[ERROR] ${msg}`);
-      throw new Error(msg);
-    }
-    const data = await resp.json();
-    if (data.code !== 0) {
-      const msg = `Tushare返回错误: ${data.msg || data.message || '未知错误'}`;
-      logs?.push(`[ERROR] ${msg}`);
-      throw new Error(msg);
-    }
-    const fields: string[] = data.data?.fields ?? [];
-    const items: any[][] = data.data?.items ?? [];
-    const idxDatetime = fields.indexOf('datetime');
-    const idxContent = fields.indexOf('content');
-    const idxTitle = fields.indexOf('title');
-    const results: NewsItem[] = [];
-    for (const row of items) {
-      if (results.length >= maxTotal) break;
-      const title = String(row[idxTitle] ?? '').trim();
-      const content = String(row[idxContent] ?? '').trim();
-      const datetime = String(row[idxDatetime] ?? '').trim();
-      results.push({
-        title,
-        summary: content,
-        url: '',
-        source: 'Tushare',
-        publishTime: datetime,
-        keywords: []
-      });
-    }
-    logs?.push(`[INFO] 从 Tushare 获取原始条数: ${results.length}`);
-    return results;
-  } catch (err) {
-    const msg = `获取Tushare新闻失败: ${err instanceof Error ? err.message : String(err)}`;
-    console.error(msg);
-    logs?.push(`[ERROR] ${msg}`);
-    throw err;
-  } finally {
-    clearTimeout(timeoutId);
-  }
+/** 最近 24 小时的快讯，最新的在前。接口没有说明返回顺序，所以取全后再排序。 */
+async function fetchLatestNews(limit: number): Promise<NewsItem[]> {
+  const end = new Date();
+  const start = new Date(end.getTime() - 24 * 60 * 60 * 1000);
+  const { data } = await callTushare(
+    'news',
+    { start_date: formatShanghaiDateTime(start), end_date: formatShanghaiDateTime(end), src: 'sina' },
+    'datetime,content,title,channels',
+  );
+  return data
+    .map(row => ({
+      title: String(row.title ?? '').trim(),
+      summary: String(row.content ?? '').trim(),
+      url: '',
+      source: 'Tushare',
+      publishTime: String(row.datetime ?? '').trim(),
+      keywords: [],
+    }))
+    .sort((a, b) => b.publishTime.localeCompare(a.publishTime))
+    .slice(0, limit);
 }
 
 export const hotNews = {
-  async run(_args?: { limit?: number }) {
+  async run(args?: { limit?: number }) {
     try {
-      const logs: string[] = [];
-      const rawLimit = typeof _args?.limit === 'number' && isFinite(_args.limit) ? Math.floor(_args.limit) : 100;
-      const limit = Math.min(1500, Math.max(1, rawLimit));
-      logs.push(`[START] hot_news_7x24 获取最新批次（limit=${limit}）`);
-      const raw = await fetchTushareNewsBatch(limit, logs);
-      const deduped = deduplicateByContent(raw, 0.8);
-      logs.push(`[INFO] 去重后条数: ${deduped.length}`);
-
-      if (deduped.length === 0) {
-        const hint = '可能原因：1) 未配置 Tushare Token；2) 被频控限制；3) 网络/服务异常。';
-        return { content: [
-          { type: 'text', text: `# 7x24 热点\n\n暂无数据\n${hint}` },
-          { type: 'text', text: `## 调用日志\n\n${logs.join('\n')}` }
-        ] };
+      const requested = typeof args?.limit === 'number' && Number.isFinite(args.limit) ? Math.floor(args.limit) : DEFAULT_LIMIT;
+      const news = await fetchLatestNews(Math.min(MAX_LIMIT, Math.max(1, requested)));
+      if (!news.length) {
+        return { content: [{ type: 'text', text: '# 7x24 热点\n\n暂无数据：最近 24 小时没有快讯记录。' }] };
       }
 
-      // 逐条仅展示摘要（如有标题可作为前缀），不展示来源/时间/分隔线
-      const formattedList = deduped.map(n => {
-        const title = n.title ? `${n.title}\n` : '';
-        return `${title}${n.summary}`.trim();
+      const items = withoutRepeats(news);
+      const repeated = news.length - items.length;
+      const list = items.map(item => {
+        const time = item.publishTime ? `[${item.publishTime}] ` : '';
+        return `${time}${item.title ? `${item.title}\n` : ''}${item.summary}`.trim();
       }).join('\n---\n\n');
-
-      // 底部统计：来源统计 + 时间范围/日期
-      const sourceCounts = new Map<string, number>();
-      const daySet = new Set<string>();
-      for (const n of deduped) {
-        sourceCounts.set(n.source, (sourceCounts.get(n.source) || 0) + 1);
-        const day = (n.publishTime || '').split(' ')[0] || '';
-        if (day) daySet.add(day);
-      }
-      const sourceStats = Array.from(sourceCounts.entries())
-        .sort((a,b) => b[1]-a[1])
-        .map(([s, c]) => `${s}: ${c}`)
-        .join('，');
-      const uniqueDays = Array.from(daySet.values()).sort();
-      const dayInfo = uniqueDays.length ? `日期：${uniqueDays.join('、')}` : `日期：未知`;
-
-      const footer = `\n\n—\n统计：共 ${deduped.length} 条；来源分布：${sourceStats || '无'}\n${dayInfo}\n数据来源：Tushare 新闻快讯 (<https://tushare.pro/document/2?doc_id=143>)`;
-
-      return {
-        content: [
-          { type: 'text', text: `# 7x24 热点（按80%相似度降重）\n\n${formattedList}${footer}` }
-        ]
-      };
+      const days = [...new Set(items.map(item => item.publishTime.split(' ')[0]).filter(Boolean))].sort();
+      const footer = `\n\n—\n统计：共 ${items.length} 条${repeated ? `，已去掉 ${repeated} 条重复内容` : ''}；来源分布：Tushare: ${items.length}\n`
+        + `日期：${days.join('、') || '未知'}\n数据来源：Tushare 新闻快讯 (<https://tushare.pro/document/2?doc_id=143>)`;
+      return { content: [{ type: 'text', text: `# 7x24 热点\n\n${list}${footer}` }] };
     } catch (error) {
       return failed(error, { content: [{ type: 'text', text: `# 7x24 热点 获取失败\n\n错误: ${error instanceof Error ? error.message : '未知错误'}` }] });
     }
   }
 };
-

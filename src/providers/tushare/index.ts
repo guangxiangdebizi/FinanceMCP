@@ -77,8 +77,8 @@ const RUNNERS: Readonly<Record<string, ToolRunner>> = {
   }),
   block_trade: args => blockTrade.run({
     code: args.code ? String(args.code) : undefined,
-    start_date: String(args.start_date),
-    end_date: String(args.end_date),
+    start_date: args.start_date ? String(args.start_date) : undefined,
+    end_date: args.end_date ? String(args.end_date) : undefined,
   }),
   money_flow: args => moneyFlow.run({
     query_type: args.query_type ? String(args.query_type) : undefined,
@@ -91,7 +91,7 @@ const RUNNERS: Readonly<Record<string, ToolRunner>> = {
   margin_trade: args => marginTrade.run({
     data_type: String(args.data_type),
     ts_code: args.ts_code ? String(args.ts_code) : undefined,
-    start_date: String(args.start_date),
+    start_date: args.start_date ? String(args.start_date) : undefined,
     end_date: args.end_date ? String(args.end_date) : undefined,
     exchange: args.exchange ? String(args.exchange) : undefined,
   }),
@@ -111,18 +111,17 @@ const RUNNERS: Readonly<Record<string, ToolRunner>> = {
     period: args.period ? String(args.period) : undefined,
   }),
   csi_index_constituents: args => csiIndexConstituents.run({
-    index_code: String(args.index_code),
-    start_date: String(args.start_date),
-    end_date: String(args.end_date),
+    index_code: args.index_code ? String(args.index_code) : undefined,
+    start_date: args.start_date ? String(args.start_date) : undefined,
+    end_date: args.end_date ? String(args.end_date) : undefined,
   }),
   dragon_tiger_inst: args => dragonTigerInst.run({
-    trade_date: String(args.trade_date),
+    trade_date: args.trade_date ? String(args.trade_date) : undefined,
     ts_code: args.ts_code ? String(args.ts_code) : undefined,
   }),
-  // limit 一直没有传给 Tushare 实现（v4 行为），固定取 100 条。
-  hot_news_7x24: () => hotNews.run({}),
+  hot_news_7x24: args => hotNews.run({ limit: args.limit }),
   futures_data: args => futuresData.run({
-    trade_date: String(args.trade_date),
+    trade_date: args.trade_date ? String(args.trade_date) : undefined,
     symbol: args.symbol ? String(args.symbol) : undefined,
     broker: args.broker ? String(args.broker) : undefined,
   }),

@@ -11,13 +11,14 @@ import { describeFailure } from '../build/utils/failure.js';
 const FIELDS = ['ts_code', 'trade_date'];
 const rows = Array.from({ length: 25 }, (_, index) => ({ ts_code: `S${index}`, trade_date: String(20260130 - Math.floor(index / 10)) }));
 
+const real = { fetch: globalThis.fetch, log: console.log, warn: console.warn };
+
 /**
  * Stands in for the upstream: `limit` rows per request, `offset` for the rest and
  * `has_more` as described in https://tushare.pro/document/1?doc_id=130.
  */
 function upstream(t, { limit = 10, reply = {}, hasMoreInside = true } = {}) {
-  const original = { fetch: globalThis.fetch, log: console.log, warn: console.warn };
-  t.after(() => { globalThis.fetch = original.fetch; console.log = original.log; console.warn = original.warn; });
+  t.after(() => { globalThis.fetch = real.fetch; console.log = real.log; console.warn = real.warn; });
   console.log = console.warn = () => {};
   const requests = [];
   globalThis.fetch = async (_url, init) => {
@@ -89,6 +90,10 @@ test('paging ends early once the newest day is complete', async t => {
   // Oldest first says nothing about the newest day, so paging has to go on.
   assert.equal(newestDayComplete([...rows].reverse()), false);
   assert.equal(newestDayComplete([]), false);
+  // Nor does a list by security: the next security may have rows of the newest day.
+  const byStock = ['20260130', '20260129', '20260130', '20260129'].map(trade_date => ({ trade_date }));
+  assert.equal(newestDayComplete(byStock), false);
+  assert.equal(newestDay({ data: byStock, fields: FIELDS, truncated: true }).truncated, true);
   assert.equal(newestDay({ data: rows.slice(0, 5), fields: FIELDS, truncated: true }).truncated, true);
 });
 

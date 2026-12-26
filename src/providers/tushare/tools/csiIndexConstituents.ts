@@ -1,161 +1,62 @@
+import { describeFailure, failed, invalidInput } from '../../../utils/failure.js';
+import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
 import { parseNumber } from '../../../utils/units.js';
-import { TUSHARE_CONFIG } from '../config.js';
+import { ProviderError } from '../../types.js';
+import { callTushare, incompleteNotice, newestDay, newestDayComplete, type TushareResult, type TushareRow } from '../client.js';
+import { shiftDate } from '../dates.js';
+import { MISSING, sumOf, totalOf } from '../figures.js';
+import { newestFirst } from '../rows.js';
 import { resolveStockCodes } from '../stockCodeResolver.js';
-import { failed } from '../../../utils/failure.js';
 
 type PriceSummary = {
-  open_at_start: number | null;
-  low_min: number | null;
-  low_min_date: string | null;
-  high_max: number | null;
-  high_max_date: string | null;
-  close_at_end: number | null;
+  open_at_start?: number;
+  low_min?: number;
+  low_min_date?: string;
+  high_max?: number;
+  high_max_date?: string;
+  close_at_end?: number;
 };
 
-type Constituent = {
-  ts_code: string;
-  weight: number;
-};
+const PRICE_FIELDS = 'trade_date,open,high,low,close,pct_chg';
+const FINA_FIELDS = 'ts_code,ann_date,end_date,roe,roa,netprofit_margin,ocfps,debt_to_assets,or_yoy,assets_turn,grossprofit_margin,saleexp_to_gr,adminexp_of_gr,finaexp_of_gr,eps';
 
-type ValuationSnapshot = {
-  pe_ttm: number | null;
-  pb: number | null;
-  dividend_yield_pct: number | null; // 股息率(%)，来自 dv_ratio
-};
-
-type FinaSnapshot = {
-  roe_pct: number | null; // ROE(%), 来自 fina_indicator.roe
-  roa_pct: number | null; // ROA(%), 来自 fina_indicator.roa
-  netprofit_margin_pct: number | null; // 净利率(%), 来自 fina_indicator.netprofit_margin
-  ocfps: number | null; // 每股经营现金流(元)，来自 fina_indicator.ocfps
-  debt_to_assets_pct: number | null; // 资产负债率(%)，来自 fina_indicator.debt_to_assets
-  revenue_yoy_pct: number | null; // 营业收入同比增长率(%)，来自 fina_indicator.or_yoy
-  assets_turn: number | null; // 总资产周转率(次)，来自 fina_indicator.assets_turn
-  grossprofit_margin_pct: number | null; // 销售毛利率(%)，来自 fina_indicator.grossprofit_margin
-  three_expense_ratio_pct: number | null; // 三费比率(%)
-  annual_eps: { year: string; eps: number } | null; // 每股收益(元)
-};
+/** 权重每月公布一次，最多回看这么多天。 */
+const WEIGHT_LOOKBACK_DAYS = 120;
+/** 覆盖最近两个年报，窗口按报告期计算。 */
+const REPORT_LOOKBACK_DAYS = 800;
+const VALUATION_LOOKBACK_DAYS = 10;
+/** 成分股可能有上千只，每只三个请求。分批发出，每个请求才有完整的超时时间。 */
+const PARALLEL_REQUESTS = 20;
 
 function normalizeIndexCode(input: string): string {
-  const s = (input || '').trim();
-  if (!s) return s;
-  if (s.includes('.') && s.split('.').length === 2) {
-    const [left, right] = s.split('.');
-    return `${left}.${right.toUpperCase()}`;
-  }
-  const low = s.toLowerCase();
-  if (low.startsWith('sz') || low.startsWith('sh')) {
-    const market = s.substring(0, 2).toUpperCase();
-    const digits = s.substring(2);
-    return `${digits}.${market}`;
-  }
-  return s;
+  const code = input.trim().toUpperCase();
+  const prefixed = /^(SH|SZ)(\d+)$/.exec(code);
+  return prefixed ? `${prefixed[2]}.${prefixed[1]}` : code;
 }
 
-function parseDateString(input: string): string {
-  const s = (input || '').trim();
-  if (!s) throw new Error('日期不能为空');
-  if (s.includes('-')) {
-    // YYYY-MM-DD -> YYYYMMDD
-    return s.replaceAll('-', '');
-  }
-  if (/^\d{8}$/.test(s)) return s;
-  throw new Error('日期格式不正确，应为 YYYYMMDD 或 YYYY-MM-DD');
+/** Accepts YYYYMMDD and YYYY-MM-DD, as the tool definition says. */
+function requireDate(value: string | undefined, field: string): string {
+  const date = normalizeOptionalDate(value?.trim().replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1$2$3'), field);
+  if (!date) throw invalidInput(`请填写 ${field}，格式 YYYYMMDD 或 YYYY-MM-DD`);
+  return date;
 }
 
-function addDaysYYYYMMDD(base: string, deltaDays: number): string {
-  const year = Number(base.slice(0, 4));
-  const month = Number(base.slice(4, 6)) - 1;
-  const day = Number(base.slice(6, 8));
-  const dt = new Date(Date.UTC(year, month, day));
-  dt.setUTCDate(dt.getUTCDate() + deltaDays);
-  const y = dt.getUTCFullYear();
-  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(dt.getUTCDate()).padStart(2, '0');
-  return `${y}${m}${d}`;
-}
-
-function mapTushareItemsToObjects(fields: string[], items: any[]): Record<string, any>[] {
-  return items.map((row: any[]) => {
-    const obj: Record<string, any> = {};
-    fields.forEach((f, idx) => {
-      obj[f] = row[idx];
-    });
-    return obj;
-  });
-}
-
-async function callTushare(api_name: string, params: Record<string, any>, fields?: string) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), TUSHARE_CONFIG.TIMEOUT);
-  try {
-    const body = {
-      api_name,
-      token: TUSHARE_CONFIG.API_TOKEN,
-      params,
-      ...(fields ? { fields } : {})
-    };
-
-    const resp = await fetch(TUSHARE_CONFIG.API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: controller.signal
-    });
-    if (!resp.ok) throw new Error(`Tushare API请求失败: ${resp.status}`);
-    const data = await resp.json();
-    if (data.code !== 0) throw new Error(`Tushare API错误: ${data.msg}`);
-    const fieldsArr: string[] = data.data?.fields ?? [];
-    const items: any[] = data.data?.items ?? [];
-    return mapTushareItemsToObjects(fieldsArr, items);
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
-
-function summarizePrices(rows: Record<string, any>[]): PriceSummary {
-  if (!rows || rows.length === 0) {
-    return {
-      open_at_start: null,
-      low_min: null,
-      low_min_date: null,
-      high_max: null,
-      high_max_date: null,
-      close_at_end: null
-    };
-  }
-  // 确保按日期升序
-  const sorted = [...rows].sort((a, b) => String(a.trade_date).localeCompare(String(b.trade_date)));
-  const openAtStart = sorted[0]?.open != null ? Number(sorted[0].open) : null;
-  const closeAtEnd = sorted[sorted.length - 1]?.close != null ? Number(sorted[sorted.length - 1].close) : null;
-
-  let lowMin: number | null = null;
-  let lowMinDate: string | null = null;
-  let highMax: number | null = null;
-  let highMaxDate: string | null = null;
-
-  for (const r of sorted) {
-    const low = r.low != null ? Number(r.low) : null;
-    const high = r.high != null ? Number(r.high) : null;
-    const date = String(r.trade_date);
-    if (low != null && (lowMin == null || low < lowMin)) {
-      lowMin = low;
-      lowMinDate = date;
-    }
-    if (high != null && (highMax == null || high > highMax)) {
-      highMax = high;
-      highMaxDate = date;
-    }
-  }
-
-  return {
-    open_at_start: openAtStart,
-    low_min: lowMin,
-    low_min_date: lowMinDate,
-    high_max: highMax,
-    high_max_date: highMaxDate,
-    close_at_end: closeAtEnd
+function summarizePrices(rows: readonly TushareRow[]): PriceSummary {
+  const sorted = newestFirst(rows).reverse();
+  const summary: PriceSummary = {
+    open_at_start: parseNumber(sorted[0]?.open),
+    close_at_end: parseNumber(sorted[sorted.length - 1]?.close),
   };
+  for (const row of sorted) {
+    const [low, high] = [parseNumber(row.low), parseNumber(row.high)];
+    if (low !== undefined && (summary.low_min === undefined || low < summary.low_min)) {
+      Object.assign(summary, { low_min: low, low_min_date: String(row.trade_date) });
+    }
+    if (high !== undefined && (summary.high_max === undefined || high > summary.high_max)) {
+      Object.assign(summary, { high_max: high, high_max_date: String(row.trade_date) });
+    }
+  }
+  return summary;
 }
 
 /**
@@ -173,107 +74,43 @@ export function compoundReturn(rows: readonly Record<string, unknown>[]): number
   return growth - 1;
 }
 
-async function getIndexDaily(ts_code: string, start: string, end: string) {
-  const rows = await callTushare(
-    'index_daily',
-    { ts_code, start_date: start, end_date: end },
-    'trade_date,open,high,low,close,pct_chg'
-  );
-  return rows;
+/** 截止日前最近一次公布的权重。接口支持日期区间，不必逐日尝试。 */
+async function getLatestWeights(index_code: string, end: string) {
+  const latest = newestDay(await callTushare(
+    'index_weight',
+    { index_code, start_date: shiftDate(end, { days: -WEIGHT_LOOKBACK_DAYS }), end_date: end },
+    'index_code,con_code,trade_date,weight',
+    { enough: newestDayComplete },
+  ));
+  const constituents = latest.data
+    .map(row => ({ code: normalizeIndexCode(String(row.con_code ?? '')), weight: parseNumber(row.weight) }))
+    .filter(({ code }) => code)
+    .sort((a, b) => (b.weight ?? -1) - (a.weight ?? -1));
+  return { date: latest.date, constituents, notice: incompleteNotice(latest) };
 }
 
-async function getStockDaily(ts_code: string, start: string, end: string) {
-  const rows = await callTushare(
-    'daily',
-    { ts_code, start_date: start, end_date: end },
-    'trade_date,open,high,low,close,pct_chg'
-  );
-  return rows;
-}
-
-async function getDailyBasicMapByDate(date: string): Promise<Record<string, ValuationSnapshot>> {
-  // 拉取指定交易日全市场基础指标，构建 ts_code -> 估值映射
-  const rows = await callTushare(
-    'daily_basic',
-    { trade_date: date },
-    'ts_code,pe_ttm,pb,dv_ratio'
-  );
-  const out: Record<string, ValuationSnapshot> = {};
-  for (const r of rows) {
-    const code = String(r.ts_code || '').trim();
-    if (!code) continue;
-    const peTtm = r.pe_ttm != null ? Number(r.pe_ttm) : null;
-    const pb = r.pb != null ? Number(r.pb) : null;
-    const dvRatio = r.dv_ratio != null ? Number(r.dv_ratio) : null; // 按百分比数值
-    out[code] = {
-      pe_ttm: isFinite(Number(peTtm)) ? peTtm : null,
-      pb: isFinite(Number(pb)) ? pb : null,
-      dividend_yield_pct: isFinite(Number(dvRatio)) ? dvRatio : null
-    };
+/** 截止日或之前最近一个有估值的交易日，全市场一次取回。 */
+async function getLatestValuations(end: string): Promise<{ date?: string; rows: Map<string, TushareRow> }> {
+  for (let days = 0; days <= VALUATION_LOOKBACK_DAYS; days++) {
+    const date = shiftDate(end, { days: -days });
+    const data = whole(await callTushare('daily_basic', { trade_date: date }, 'ts_code,pe_ttm,pb,dv_ratio'));
+    if (data.length) return { date, rows: new Map(data.map(row => [String(row.ts_code), row])) };
   }
-  return out;
+  return { rows: new Map() };
 }
 
-async function getNearestDailyBasicMap(end: string, maxBackDays: number = 10): Promise<{ date: string | null; map: Record<string, ValuationSnapshot> }> {
-  for (let i = 0; i <= maxBackDays; i++) {
-    const d = addDaysYYYYMMDD(end, -i);
-    try {
-      const map = await getDailyBasicMapByDate(d);
-      if (Object.keys(map).length > 0) {
-        return { date: d, map };
-      }
-    } catch {
-      // 忽略该日错误，继续回退
-    }
-  }
-  return { date: null, map: {} };
+/** 截止日当天还看不到之后才公布的报告，所以先按公告日排除，再取报告期最近的一份。 */
+export function reportsKnownBy<T extends Readonly<Record<string, unknown>>>(rows: readonly T[], end: string): T[] {
+  const key = (row: T) => `${row.end_date}|${row.ann_date}`;
+  return rows
+    .filter(row => row.end_date && row.ann_date && String(row.ann_date) <= end)
+    .sort((a, b) => key(b).localeCompare(key(a)));
 }
 
-async function getFinaIndicatorLatest(ts_code: string, end: string): Promise<FinaSnapshot | null> {
-  // 限定窗口，避免返回过多数据：向前约 800 天
-  const start = addDaysYYYYMMDD(end, -800);
-  try {
-    const rows = await callTushare(
-      'fina_indicator',
-      { ts_code, start_date: start, end_date: end },
-      'ts_code,ann_date,end_date,roe,roa,netprofit_margin,ocfps,debt_to_assets,or_yoy,assets_turn,grossprofit_margin,saleexp_to_gr,adminexp_of_gr,finaexp_of_gr,eps'
-    );
-    if (!rows || rows.length === 0) return null;
-    const sorted = [...rows].sort((a, b) => {
-      const aKey = String(a.ann_date || a.end_date || '');
-      const bKey = String(b.ann_date || b.end_date || '');
-      return bKey.localeCompare(aKey);
-    });
-    const top = sorted[0] || {};
-    const roe = top.roe != null ? Number(top.roe) : null; // 已为百分比
-    const roa = top.roa != null ? Number(top.roa) : null; // 已为百分比
-    const npm = top.netprofit_margin != null ? Number(top.netprofit_margin) : null; // 已为百分比
-    const ocfps = top.ocfps != null ? Number(top.ocfps) : null; // 元
-    const dta = top.debt_to_assets != null ? Number(top.debt_to_assets) : null; // 百分比
-    const orYoy = top.or_yoy != null ? Number(top.or_yoy) : null; // 百分比
-    const assetsTurn = top.assets_turn != null ? Number(top.assets_turn) : null; // 次
-    const grossMargin = top.grossprofit_margin != null ? Number(top.grossprofit_margin) : null; // 百分比
-    const saleToGr = top.saleexp_to_gr != null ? Number(top.saleexp_to_gr) : null; // 百分比
-    const adminToGr = top.adminexp_of_gr != null ? Number(top.adminexp_of_gr) : null; // 百分比
-    const finaToGr = top.finaexp_of_gr != null ? Number(top.finaexp_of_gr) : null; // 百分比
-    const expenses = [saleToGr, adminToGr, finaToGr];
-    const threeExpense = expenses.every(v => v != null && isFinite(v)) ? expenses.reduce<number>((acc, v) => acc + v!, 0) : null;
-    const annual = sorted.find(row => String(row.end_date).endsWith('1231') && parseNumber(row.eps) !== undefined);
-    return {
-      roe_pct: isFinite(Number(roe)) ? roe : null,
-      roa_pct: isFinite(Number(roa)) ? roa : null,
-      netprofit_margin_pct: isFinite(Number(npm)) ? npm : null,
-      ocfps: isFinite(Number(ocfps)) ? ocfps : null,
-      debt_to_assets_pct: isFinite(Number(dta)) ? dta : null,
-      revenue_yoy_pct: isFinite(Number(orYoy)) ? orYoy : null,
-      assets_turn: isFinite(Number(assetsTurn)) ? assetsTurn : null,
-      grossprofit_margin_pct: isFinite(Number(grossMargin)) ? grossMargin : null,
-      three_expense_ratio_pct: threeExpense,
-      annual_eps: annual ? { year: String(annual.end_date).slice(0, 4), eps: parseNumber(annual.eps)! } : null
-    };
-  } catch {
-    return null;
-  }
+async function getReports(ts_code: string, end: string): Promise<TushareRow[]> {
+  // start_date 和 end_date 是报告期，不是公告日
+  const params = { ts_code, start_date: shiftDate(end, { days: -REPORT_LOOKBACK_DAYS }), end_date: end };
+  return reportsKnownBy(whole(await callTushare('fina_indicator', params, FINA_FIELDS)), end);
 }
 
 export function parseCashDividendPerShare(value: unknown): number | null {
@@ -284,137 +121,184 @@ export function parseCashDividendPerShare(value: unknown): number | null {
 
 type DividendRow = Readonly<Record<string, unknown>>;
 
-/** 每个会计年度的税前每股派息合计。同一报告期有多条进度记录，只取最后一条公告。 */
+/**
+ * 每个会计年度的税前每股派息合计。同一报告期有多条进度记录，只取最后一条有派息的公告。
+ * 全部记录都是 0 才算不派息，那是结果，不是缺失。
+ */
 export function cashDividendsByYear(rows: readonly DividendRow[]): Map<string, number> {
-  const latest = new Map<string, DividendRow>();
+  const latest = new Map<string, number>();
   for (const row of [...rows].sort((left, right) => String(left.ann_date ?? '').localeCompare(String(right.ann_date ?? '')))) {
-    if (row.end_date && parseCashDividendPerShare(row.cash_div_tax) !== null) latest.set(String(row.end_date), row);
+    const [period, dividend] = [String(row.end_date ?? ''), parseNumber(row.cash_div_tax)];
+    if (period && dividend !== undefined && (dividend > 0 || !latest.has(period))) latest.set(period, dividend);
   }
   const totals = new Map<string, number>();
-  for (const [period, row] of latest) {
+  for (const [period, dividend] of latest) {
     const year = period.slice(0, 4);
-    totals.set(year, (totals.get(year) ?? 0) + Number(row.cash_div_tax));
+    totals.set(year, (totals.get(year) ?? 0) + dividend);
   }
   return totals;
 }
 
-async function getCashDividendsByYear(ts_code: string): Promise<Map<string, number>> {
+async function getDividendsByYear(ts_code: string, end: string): Promise<Map<string, number>> {
   // dividend 接口不支持日期区间，按代码取全部后在本地归年
-  return cashDividendsByYear(await callTushare('dividend', { ts_code }, 'ts_code,ann_date,end_date,div_proc,cash_div,cash_div_tax'));
+  const rows = whole(await callTushare('dividend', { ts_code }, 'ts_code,ann_date,end_date,div_proc,cash_div,cash_div_tax'));
+  return cashDividendsByYear(rows.filter(row => String(row.ann_date ?? '') <= end));
 }
 
-async function getIndexWeights(index_code: string, end: string): Promise<Constituent[]> {
-  const norm = normalizeIndexCode(index_code);
-  // 回退最多120天找到最近一次权重
-  for (let i = 0; i <= 120; i++) {
-    const d = addDaysYYYYMMDD(end, -i);
-    const rows = await callTushare(
-      'index_weight',
-      { index_code: norm, trade_date: d },
-      'index_code,con_code,trade_date,weight'
-    );
-    if (rows && rows.length > 0) {
-      const arr = rows
-        .map(r => ({ ts_code: String(r.con_code || r.ts_code || '').trim(), weight: Number(r.weight ?? 0) }))
-        .filter(c => !!c.ts_code);
-      // 按权重降序
-      arr.sort((a, b) => b.weight - a.weight);
-      return arr;
-    }
+class PartialAnswer extends Error {}
+
+/** 只取到一部分的行情会算出错误的最低价、最高价和涨跌幅，所以当作没有取到。 */
+function whole({ data, truncated }: TushareResult): TushareRow[] {
+  if (truncated) throw new PartialAnswer();
+  return data;
+}
+
+/** 每只成分股要单独请求，部分失败时其余结果照常给出，并说明缺了什么、为什么。 */
+class Gaps {
+  private readonly failures = new Map<string, { count: number; reason: string }>();
+
+  async collect<I, T>(what: string, inputs: readonly I[], request: (input: I) => Promise<T>): Promise<(T | undefined)[]> {
+    const answers: (T | undefined)[] = [];
+    let next = 0;
+    const worker = async () => {
+      while (next < inputs.length) {
+        const position = next++;
+        answers[position] = await request(inputs[position]).catch((error: unknown) => this.record(what, error));
+      }
+    };
+    await Promise.all(Array.from({ length: PARALLEL_REQUESTS }, worker));
+    return answers;
   }
-  return [];
+
+  private record(what: string, error: unknown): undefined {
+    const reason = error instanceof PartialAnswer ? '只取到一部分' : describeFailure(error)?.reason ?? '原因未知';
+    this.failures.set(what, { count: (this.failures.get(what)?.count ?? 0) + 1, reason });
+  }
+
+  notice(): string {
+    if (!this.failures.size) return '';
+    const parts = [...this.failures].map(([what, { count, reason }]) => `${what} ${count} 项（${reason}）`);
+    return `> ⚠️ 部分数据没有取到，表中显示为 ${MISSING}：${parts.join('；')}。\n\n`;
+  }
+}
+
+type Stock = {
+  code: string;
+  weight?: number;
+  prices: PriceSummary;
+  change: number | null;
+  valuation?: TushareRow;
+  report?: TushareRow;
+  payout?: { year: string; percent: number };
+};
+
+const digits = (value: unknown, places: number) => {
+  const number = parseNumber(value);
+  return number === undefined ? MISSING : String(Number(number.toFixed(places)));
+};
+const percent = (value: number | null) => (value === null ? MISSING : `${(value * 100).toFixed(2)}%`);
+
+const COLUMNS: ReadonlyArray<readonly [title: string, cell: (stock: Stock) => string]> = [
+  ['代码', stock => stock.code],
+  ['权重(%)', stock => digits(stock.weight, 4)],
+  ['起始开盘', stock => digits(stock.prices.open_at_start, 4)],
+  ['区间最低', stock => digits(stock.prices.low_min, 4)],
+  ['区间最高', stock => digits(stock.prices.high_max, 4)],
+  ['结束收盘', stock => digits(stock.prices.close_at_end, 4)],
+  ['区间涨跌幅', stock => percent(stock.change)],
+  ['PE(TTM)', stock => digits(stock.valuation?.pe_ttm, 4)],
+  ['PB', stock => digits(stock.valuation?.pb, 4)],
+  ['股息率(%)', stock => digits(stock.valuation?.dv_ratio, 2)],
+  ['报告期', stock => stock.report?.end_date ?? MISSING],
+  ['ROE(%)', stock => digits(stock.report?.roe, 2)],
+  ['ROA(%)', stock => digits(stock.report?.roa, 2)],
+  ['净利率(%)', stock => digits(stock.report?.netprofit_margin, 2)],
+  ['每股经营现金流', stock => digits(stock.report?.ocfps, 4)],
+  ['资产负债率(%)', stock => digits(stock.report?.debt_to_assets, 2)],
+  ['营收同比(%)', stock => digits(stock.report?.or_yoy, 2)],
+  ['资产周转率', stock => digits(stock.report?.assets_turn, 3)],
+  ['毛利率(%)', stock => digits(stock.report?.grossprofit_margin, 2)],
+  ['三费比率(%)', stock => digits(totalOf([stock.report?.saleexp_to_gr, stock.report?.adminexp_of_gr, stock.report?.finaexp_of_gr]), 2)],
+  ['现金分红率(%)', stock => digits(stock.payout?.percent, 2)],
+  ['分红年度', stock => stock.payout?.year ?? MISSING],
+];
+
+/** 现金分红率 = 同一会计年度的税前每股派息合计 / 该年度每股收益 */
+function payoutOf(reports: readonly TushareRow[], dividends?: ReadonlyMap<string, number>): Stock['payout'] {
+  const annual = reports.find(row => String(row.end_date).endsWith('1231') && parseNumber(row.eps) !== undefined);
+  if (!annual) return undefined;
+  const year = String(annual.end_date).slice(0, 4);
+  const [dividend, eps] = [dividends?.get(year), parseNumber(annual.eps)!];
+  return dividend === undefined || eps <= 0 ? undefined : { year, percent: (dividend / eps) * 100 };
 }
 
 export const csiIndexConstituents = {
-  async run(args: { index_code: string; start_date: string; end_date: string; }) {
+  async run(args: { index_code?: string; start_date?: string; end_date?: string }) {
     try {
-      const normIndex = normalizeIndexCode(args.index_code);
-      const start = parseDateString(args.start_date);
-      const end = parseDateString(args.end_date);
+      const index = normalizeIndexCode(args.index_code ?? '');
+      if (!index) throw invalidInput('请填写 index_code，如 000300.SH');
+      const start = requireDate(args.start_date, 'start_date');
+      const end = requireDate(args.end_date, 'end_date');
+      const range = { start_date: start, end_date: end };
 
-      if (!TUSHARE_CONFIG.API_TOKEN) {
-        throw new Error('请配置TUSHARE_TOKEN环境变量');
+      const [indexPrices, weights] = await Promise.all([
+        callTushare('index_daily', { ts_code: index, ...range }, PRICE_FIELDS),
+        getLatestWeights(index, end),
+      ]);
+      if (!weights.constituents.length) {
+        // Another source may know this index, so the search goes on there.
+        throw new ProviderError('empty', `${end} 之前 ${WEIGHT_LOOKBACK_DAYS} 天没有 ${index} 的成分权重`);
       }
 
-      // 指数行情
-      const indexDaily = await getIndexDaily(normIndex, start, end);
-      const indexSummary = summarizePrices(indexDaily);
-      const indexRet = compoundReturn(indexDaily);
+      const { constituents } = weights;
+      const codes = constituents.map(({ code }) => code);
+      const gaps = new Gaps();
+      const [[valuations], prices, reports, dividends] = await Promise.all([
+        gaps.collect('估值', [end], getLatestValuations),
+        gaps.collect('行情', codes, async code => whole(await callTushare('daily', { ts_code: code, ...range }, PRICE_FIELDS))),
+        gaps.collect('财务指标', codes, code => getReports(code, end)),
+        gaps.collect('分红', codes, code => getDividendsByYear(code, end)),
+      ]);
 
-      // 成分权重（以end为基准回退查找）
-      const weights = await getIndexWeights(normIndex, end);
-      if (weights.length === 0) {
+      const stocks: Stock[] = constituents.map(({ code, weight }, position) => {
+        const rows = prices[position] ?? [];
+        const known = reports[position] ?? [];
         return {
-          content: [
-            { type: 'text', text: `# ${normIndex} 指数区间与成分股摘要\n\n❌ 未能获取到指数成分权重（仅支持中证指数公司CSI），请检查指数代码或日期范围。` }
-          ]
+          code, weight,
+          prices: summarizePrices(rows),
+          change: compoundReturn(rows),
+          valuation: valuations?.rows.get(code),
+          report: known[0],
+          payout: payoutOf(known, dividends[position]),
         };
-      }
-
-      // 使用全部成分股（按权重降序）
-      const allConstituents = weights;
-
-      // 并发拉取全部成分股行情
-      const stockRows = await Promise.all(allConstituents.map(c => getStockDaily(normalizeIndexCode(c.ts_code), start, end).catch(() => [])));
-      const stockSummaries = stockRows.map(rows => summarizePrices(rows));
-
-      // 估值：以结束日向前回退查找最近可用 daily_basic（最多回退10日）
-      const { date: basicDate, map: basicMap } = await getNearestDailyBasicMap(end, 10);
-
-      // 财务指标：为每只股票获取最近披露的 ROE/ROA/净利率/资产周转率/毛利率/三费比率/EPS（按公告日或报告期倒序取最近）
-      const finaSnapshots = await Promise.all(
-        allConstituents.map(c => getFinaIndicatorLatest(normalizeIndexCode(c.ts_code), end).catch(() => null))
-      );
-
-      // 现金分红率 = 同一会计年度的税前每股派息合计 / 该年度每股收益
-      const dividends = await Promise.all(
-        allConstituents.map(c => getCashDividendsByYear(normalizeIndexCode(c.ts_code)).catch(() => null))
-      );
-
-      // 组装输出
-      const pct = (v: number | null) => v == null ? 'N/A' : (v * 100).toFixed(2) + '%';
-      const num = (v: number | null) => v == null ? 'N/A' : String(Number(v.toFixed(4)));
-
-      let out = `# ${normIndex} 指数区间与成分股摘要\n\n` +
-        `仅支持中证指数公司(CSI)指数。查询区间: ${start} - ${end}\n\n` +
-        `## 指数价格摘要\n` +
-        `- 起始开盘: ${num(indexSummary.open_at_start)}\n` +
-        `- 区间最低: ${num(indexSummary.low_min)} (${indexSummary.low_min_date || 'N/A'})\n` +
-        `- 区间最高: ${num(indexSummary.high_max)} (${indexSummary.high_max_date || 'N/A'})\n` +
-        `- 结束收盘: ${num(indexSummary.close_at_end)}\n` +
-        `- 区间涨跌幅: ${pct(indexRet)}\n\n` +
-        `## 成分股列表（按权重降序）\n`;
-
-      out += `| 代码 | 权重(%) | 起始开盘 | 区间最低 | 区间最高 | 结束收盘 | 区间涨跌幅 | PE(TTM) | PB | 股息率(%) | ROE(%) | ROA(%) | 净利率(%) | 每股经营现金流 | 资产负债率(%) | 营收同比(%) | 资产周转率 | 毛利率(%) | 三费比率(%) | 现金分红率(%) |\n`;
-      out += `|-----|---------|-----------|-----------|-----------|-----------|-----------|---------|----|-----------|--------|--------|-----------|--------------|--------------|-----------|------------|-----------|------------|--------------|\n`;
-      allConstituents.forEach((c, i) => {
-        const s = stockSummaries[i];
-        const r = compoundReturn(stockRows[i]);
-        const code = normalizeIndexCode(c.ts_code);
-        const val = basicMap[code] || basicMap[c.ts_code] || null;
-        const fmt = (v: number | null | undefined, digits = 4) => v == null ? 'N/A' : String(Number(v.toFixed(digits)));
-        const f = finaSnapshots[i];
-        const fmtPct = (v: number | null | undefined, digits = 2) => v == null ? 'N/A' : String(Number(v.toFixed(digits)));
-        const annual = f?.annual_eps;
-        const dps = annual ? dividends[i]?.get(annual.year) : undefined;
-        const payoutPct = annual && annual.eps > 0 && dps !== undefined ? Number(((dps / annual.eps) * 100).toFixed(2)) : null;
-        out += `| ${code} | ${num(c.weight)} | ${num(s.open_at_start)} | ${num(s.low_min)} | ${num(s.high_max)} | ${num(s.close_at_end)} | ${pct(r)} | ${fmt(val?.pe_ttm)} | ${fmt(val?.pb)} | ${val?.dividend_yield_pct == null ? 'N/A' : Number(val.dividend_yield_pct.toFixed(2))} | ${fmtPct(f?.roe_pct)} | ${fmtPct(f?.roa_pct)} | ${fmtPct(f?.netprofit_margin_pct)} | ${fmt(f?.ocfps)} | ${fmtPct(f?.debt_to_assets_pct)} | ${fmtPct(f?.revenue_yoy_pct)} | ${fmt(f?.assets_turn, 3)} | ${fmtPct(f?.grossprofit_margin_pct)} | ${fmtPct(f?.three_expense_ratio_pct)} | ${payoutPct == null ? 'N/A' : payoutPct} |\n`;
       });
 
-      // 收集所有成分股代码并生成说明
-      const stockCodes = allConstituents.map(c => normalizeIndexCode(c.ts_code));
-      const stockExplanation = await resolveStockCodes(stockCodes);
-      
-      return {
-        content: [ { type: 'text', text: out + stockExplanation } ]
-      };
+      const summary = summarizePrices(indexPrices.data);
+      let out = `# ${index} 指数区间与成分股摘要\n\n` +
+        `仅支持中证指数公司(CSI)指数。查询区间: ${start} - ${end}\n\n${incompleteNotice(indexPrices)}` +
+        `## 指数价格摘要\n` +
+        `- 起始开盘: ${digits(summary.open_at_start, 4)}\n` +
+        `- 区间最低: ${digits(summary.low_min, 4)} (${summary.low_min_date ?? MISSING})\n` +
+        `- 区间最高: ${digits(summary.high_max, 4)} (${summary.high_max_date ?? MISSING})\n` +
+        `- 结束收盘: ${digits(summary.close_at_end, 4)}\n` +
+        `- 区间涨跌幅: ${percent(compoundReturn(indexPrices.data))}\n\n` +
+        `## 成分股列表（按权重降序）\n\n` +
+        `- 权重日期: ${weights.date}，共 ${constituents.length} 只，权重合计 ${digits(sumOf(constituents.map(item => item.weight)), 2)}%\n` +
+        `- 估值日期: ${valuations?.date ?? MISSING}（PE、PB、股息率）\n` +
+        `- 财务指标取截止日前已公布的最近一期，每只股票的报告期可能不同。一季报、半年报、三季报是年初至今的数值，不能和年报直接比较。\n` +
+        `- 价格未复权，区间涨跌幅已剔除除权影响。\n\n` +
+        weights.notice + gaps.notice();
+
+      out += `| ${COLUMNS.map(([title]) => title).join(' | ')} |\n|${COLUMNS.map(() => '-----').join('|')}|\n`;
+      for (const stock of stocks) out += `| ${COLUMNS.map(([, cell]) => cell(stock)).join(' | ')} |\n`;
+
+      return { content: [{ type: 'text', text: out + await resolveStockCodes(codes) }] };
     } catch (error) {
+      if (error instanceof ProviderError) throw error;
       return failed(error, {
-        content: [ { type: 'text', text: `❌ CSI指数成分摘要查询失败: ${error instanceof Error ? error.message : String(error)}` } ],
+        content: [{ type: 'text', text: `❌ CSI指数成分摘要查询失败: ${error instanceof Error ? error.message : String(error)}` }],
         isError: true
       });
     }
   }
 };
-
-

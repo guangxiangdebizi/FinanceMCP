@@ -90,9 +90,14 @@ export async function callTushare(
   }
 }
 
-/** Rows arrive newest first, so the newest day is complete as soon as an older one has begun. */
+/**
+ * True once the newest day is certainly complete: the rows run from new to old
+ * and an older day has begun. The order is checked because interfaces differ
+ * (index_weight lists old days first); in any other order all pages are needed.
+ */
 export function newestDayComplete(rows: readonly TushareRow[]): boolean {
-  return rows.length > 0 && String(rows[0].trade_date) > String(rows[rows.length - 1].trade_date);
+  const dates = rows.map(row => String(row.trade_date));
+  return dates.length > 0 && dates[0] > dates[dates.length - 1] && dates.every((date, index) => index === 0 || dates[index - 1] >= date);
 }
 
 /** The rows of the newest day. `truncated` stays set only if that day itself may be cut. */
