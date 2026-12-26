@@ -11,6 +11,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     summary: '0（极度恐惧）到 100（极度贪婪）的每日情绪指数',
     category: '加密货币',
     aliases: '恐慌 恐惧 贪婪 情绪 指数 比特币 币圈 fear greed index',
+    market: '加密货币',
     properties: { limit: limitProperty(30, 365) },
     async run(args, client) {
       const body = await client.json(`https://api.alternative.me/fng/?${query({ limit: args.limit ?? 30 })}`, { ttlMs: 10 * 60 * 1000 });

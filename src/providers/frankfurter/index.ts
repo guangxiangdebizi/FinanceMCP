@@ -2,7 +2,7 @@ import { columns, createOpenProvider, DATE_PROPERTY, isoRange, matching, num, ty
 import { ProviderError } from '../types.js';
 
 /** Every currency the ECB quotes, under the names people ask for. */
-const CURRENCY_NAMES = '美元 人民币 日元 欧元 港币 港元 英镑 澳元 加元 瑞郎 韩元 新加坡元 新西兰元 泰铢 印尼盾 马来西亚林吉特 菲律宾比索 印度卢比 墨西哥比索 '
+const CURRENCY_NAMES = '美元 人民币 日元 欧元 港币 港元 英镑 澳元 加元 瑞郎 瑞士法郎 韩元 新加坡元 新西兰元 泰铢 印尼盾 马来西亚林吉特 菲律宾比索 印度卢比 墨西哥比索 '
   + '巴西雷亚尔 土耳其里拉 南非兰特 以色列谢克尔 挪威克朗 瑞典克朗 丹麦克朗 冰岛克朗 波兰兹罗提 捷克克朗 匈牙利福林 罗马尼亚列伊';
 
 const currencyOf = (value: unknown) => matching(value, /^[A-Za-z]{3}$/, '货币代码应为 3 位字母，如 USD').toUpperCase();
@@ -14,6 +14,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     summary: '人民币、美元、欧元、日元、港元等约 30 种货币的最新或历史日汇率，1999 年起',
     category: '外汇',
     aliases: `汇率 外汇 兑换 换算 走势 ${CURRENCY_NAMES} frankfurter ecb exchange rate`,
+    notFor: /中间价|牌价|离岸|CNH|远期|掉期|利率/i,
     properties: {
       base: { type: 'string', maxLength: 3, description: '基准货币，默认 USD' },
       symbols: { type: 'array', items: { type: 'string', maxLength: 3 }, description: "目标货币，如 ['CNY','JPY']，最多 6 个，默认 ['CNY']" },

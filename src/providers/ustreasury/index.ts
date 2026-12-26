@@ -45,6 +45,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     summary: '每日各期限美债收益率（1 个月到 30 年），附 10 年减 2 年利差',
     category: CATEGORY,
     aliases: '美债 国债 收益率 利率 十年期 10年期 两年期 倒挂 利差 期限 无风险利率 treasury yield curve',
+    market: '美国',
     properties: {
       year: { type: 'integer', minimum: FIRST_YEAR, maximum: 2100, description: '年份；不填返回最近的交易日，年初会接上一年' },
       limit: limitProperty(20, 260),
@@ -74,6 +75,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     summary: '美国联邦政府每日未偿债务总额',
     category: CATEGORY,
     aliases: '美债 国债 规模 债务 总额 政府负债 us national debt',
+    market: '美国',
     properties: { limit: limitProperty(20, 1000) },
     async run(args, client) {
       const body = await client.json(`${FISCAL}/debt_to_penny?${query({ sort: '-record_date', 'page[size]': args.limit ?? 20 })}`, { ttlMs: HOUR });
@@ -95,6 +97,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     summary: '存量美债按品种统计的平均利率，每月更新，反映政府利息负担',
     category: CATEGORY,
     aliases: '美债 国债 利息 平均利率 付息成本 treasury average interest rate',
+    market: '美国',
     properties: { limit: limitProperty(20, 500) },
     async run(args, client) {
       const body = await client.json(`${FISCAL}/avg_interest_rates?${query({ sort: '-record_date', 'page[size]': args.limit ?? 20 })}`, { ttlMs: HOUR });

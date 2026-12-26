@@ -22,6 +22,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     summary: '美国期货市场的投机与套保多空持仓，每周更新两次，覆盖黄金、原油、美元指数、美股指数、比特币等',
     category: '期货持仓',
     aliases: '持仓报告 投机 套保 基金 多头 空头 净多 黄金 原油 白银 铜 外汇 cot cftc commitments of traders',
+    market: '美国',
     properties: {
       market: {
         type: 'string',

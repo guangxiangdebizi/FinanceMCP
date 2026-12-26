@@ -69,6 +69,7 @@ export const financialConcept: OpenEndpoint = {
   summary: '一家美国上市公司某个财务科目的历年或历季数值，直接取自 SEC 的 XBRL 申报数据',
   category: CATEGORY,
   aliases: '美股 财报 营收 收入 净利润 总资产 现金流 每股收益 历史 sec xbrl revenue net income',
+  market: '美股',
   properties: {
     company: COMPANY,
     concept: {

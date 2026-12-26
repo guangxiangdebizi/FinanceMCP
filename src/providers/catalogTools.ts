@@ -1,6 +1,7 @@
 import { VIEW_PROPERTY } from '../render/views.js';
 import { isBlank, validateAgainstSchema } from '../utils/jsonSchemaLite.js';
 import { CatalogSearchIndex, type LocalCatalog } from './catalogSearch.js';
+import { marketFit } from './marketScope.js';
 import { CatalogEntry, DataProvider, ProviderCatalog, ProviderContext, ProviderError, ProviderResult, ToolRequest } from './types.js';
 
 export const TOOL_PROFILES = ['auto', 'core', 'full', 'lean'] as const;
@@ -119,8 +120,11 @@ function selectSource(sources: readonly CatalogSource[], id: unknown, name: stri
 
 type FoundEntry = CatalogEntry & { readonly source: string; readonly access: string };
 
-/** A public interface has to match this much of the question before it is listed next to a keyed catalog. */
+/** A public interface has to match this much of the question to count as an answer to it. */
 const MIN_COVERAGE = 0.34;
+/** A company name or a short question leaves less, so when nothing else is found the nearest ones are offered as such. */
+const MAX_WEAK_MATCHES = 3;
+const WEAK_NOTE = '没有完全对应的接口，以下只有部分字词相符，请先核对说明是否适用';
 
 /** A market or issuer match alone does not imply the requested data is available. */
 const TOPICS = [
@@ -133,7 +137,11 @@ function topicMatch(query: string, entry: CatalogEntry): boolean {
   return TOPICS.some(topic => topic.test(query) && topic.test(content));
 }
 
-/** Free interfaces share one ranking and go first; keyed catalogs rank themselves and fill in alternately. */
+/**
+ * Free interfaces share one ranking and go first; keyed catalogs rank themselves and
+ * fill in alternately. A free interface limited to a market the question does not
+ * name goes after them, and one for a different market is left out.
+ */
 async function searchAll(
   sources: readonly CatalogSource[], args: Readonly<Record<string, unknown>>, contextOf: ContextOf,
 ): Promise<{ entries: FoundEntry[]; notes: string[] }> {
@@ -143,23 +151,34 @@ async function searchAll(
   const found = (source: CatalogSource, entry: CatalogEntry): FoundEntry => (
     { ...entry, source: source.id, access: source.credentials.length > 0 ? '使用你的凭证' : '免费' }
   );
-  const owners = new Map(sources.flatMap(source => (localCatalog(source)?.documents ?? []).map(document => [document, source] as const)));
-  const ownerOf = new Map([...owners].map(([document, source]) => [document.entry.name, source]));
-  const open = new CatalogSearchIndex([...owners.keys()]).searchScored(query, { category, limit })
-    .filter(item => item.coverage >= MIN_COVERAGE)
-    .map(item => found(ownerOf.get(item.entry.name)!, item.entry));
+  const documents = new Map(sources.flatMap(source => (localCatalog(source)?.documents ?? [])
+    .map(document => [document.entry.name, { source, document }] as const)));
+  const matches = new CatalogSearchIndex([...documents.values()].map(item => item.document))
+    .searchScored(query, { category, limit: documents.size })
+    .map(({ entry, coverage }) => {
+      const { source, document } = documents.get(entry.name)!;
+      const answers = coverage >= MIN_COVERAGE && !document.notFor?.test(query);
+      return { entry: found(source, entry), coverage, answers, fit: marketFit(document.market, query) };
+    });
+  const openWith = (fit: string) => matches.filter(item => item.answers && item.fit === fit).map(item => item.entry);
 
   const remote = sources.filter(source => !localCatalog(source));
   const answers = await Promise.allSettled(remote.map(source => source.catalog.search(query, { category, limit }, contextOf(source))));
   const failures = answers.flatMap((answer, index) => (answer.status === 'rejected' ? [{ source: remote[index], error: answer.reason as unknown }] : []));
   const unexpected = failures.find(({ error }) => !(error instanceof ProviderError));
   if (unexpected) throw unexpected.error;
-  const lists = [open, ...answers.map((answer, index) => (answer.status === 'fulfilled' ? answer.value.map(entry => found(remote[index], entry)) : []))];
+  const keyed = answers.map((answer, index) => (answer.status === 'fulfilled' ? answer.value.map(entry => found(remote[index], entry)) : []));
+  const lists = [openWith('named'), ...keyed, openWith('open')];
   const ranked = Array.from({ length: limit }, (_, rank) => lists.flatMap(list => list.slice(rank, rank + 1))).flat();
   // Stable partition keeps free-first and source ordering for equally relevant candidates.
   const entries = ranked.sort((a, b) => Number(topicMatch(query, b)) - Number(topicMatch(query, a))).slice(0, limit);
-  if (entries.length === 0 && failures.length > 0) throw failures[0].error;
-  return { entries, notes: failures.map(({ source, error }) => `${source.label} 的目录这次没有返回结果：${(error as ProviderError).message}`) };
+  const notes = failures.map(({ source, error }) => `${source.label} 的目录这次没有返回结果：${(error as ProviderError).message}`);
+  if (entries.length > 0) return { entries, notes };
+  // When the nearest interface covers a different market, the rest shares a word or two but not the subject.
+  const nearest = matches[0]?.fit === 'other' ? [] : matches.filter(item => item.coverage > 0 && item.fit !== 'other');
+  const weak = nearest.slice(0, Math.min(limit, MAX_WEAK_MATCHES)).map(item => item.entry);
+  if (weak.length === 0 && failures.length > 0) throw failures[0].error;
+  return { entries: weak, notes: weak.length > 0 ? [WEAK_NOTE, ...notes] : notes };
 }
 
 function searchResult(entries: readonly (CatalogEntry | FoundEntry)[], notes: readonly string[]): ProviderResult {

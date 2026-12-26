@@ -2,6 +2,7 @@ import { isBlank, validateAgainstSchema } from '../utils/jsonSchemaLite.js';
 import { convertUnit, parseNumber } from '../utils/units.js';
 import { CatalogSearchIndex, type LocalCatalog } from './catalogSearch.js';
 import type { SourceProvider } from './extension.js';
+import type { MarketName } from './marketScope.js';
 import { getJson, getText, type OpenRequestOptions } from './openHttp.js';
 import { type ColumnMeta, type DataTable, ProviderError, type ProviderResult } from './types.js';
 
@@ -19,6 +20,10 @@ export interface OpenEndpoint {
   readonly category: string;
   /** Other words people use for this data. */
   readonly aliases: string;
+  /** The only market it covers, so that a question about another one does not end up here. */
+  readonly market?: MarketName;
+  /** Questions that share its words but ask for something it does not have. */
+  readonly notFor?: RegExp;
   readonly properties: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly required?: readonly string[];
   run(args: Readonly<Record<string, any>>, client: OpenClient): Promise<{ readonly table: DataTable; readonly notes?: readonly string[] }>;
@@ -35,7 +40,7 @@ export function createOpenCatalog(id: string, label: string, endpoints: readonly
     const name = `${id}.${endpoint.name}`;
     return [name, { endpoint, entry: { name, title, summary, category }, inputSchema: { type: 'object', properties, required } }] as const;
   }));
-  const documents = [...items.values()].map(({ endpoint, entry }) => ({ entry, aliases: endpoint.aliases }));
+  const documents = [...items.values()].map(({ endpoint: { aliases, market, notFor }, entry }) => ({ entry, aliases, market, notFor }));
   const index = new CatalogSearchIndex(documents);
   const find = (name: string) => {
     const item = items.get(name);

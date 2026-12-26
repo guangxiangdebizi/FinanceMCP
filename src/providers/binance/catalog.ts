@@ -22,6 +22,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     summary: '一个或多个交易对的最新价、24 小时涨跌幅、最高最低价和成交额',
     category: CATEGORY,
     aliases: '比特币 以太坊 现价 最新价 实时 价格 涨跌 币价 btc eth 虚拟货币 数字货币 binance',
+    market: '加密货币',
     properties: {
       symbols: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 30 }, description: "交易对列表，如 ['BTCUSDT','ETH-USDT']，最多 20 个" },
     },
@@ -54,7 +55,8 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     title: '币安现货盘口深度',
     summary: '交易对当前的买卖挂单',
     category: CATEGORY,
-    aliases: '比特币 盘口 深度 挂单 买一 卖一 流动性 binance depth',
+    aliases: '盘口 深度 挂单 买一 卖一 流动性 binance depth',
+    market: '加密货币',
     properties: { symbol: { type: 'string', maxLength: 30, description: '交易对，如 BTCUSDT' }, limit: limitProperty(10, 100) },
     required: ['symbol'],
     async run(args, client) {

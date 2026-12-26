@@ -83,10 +83,10 @@ async function resolveOutcome(args: Readonly<Record<string, any>>, client: OpenC
 const ENDPOINTS: readonly OpenEndpoint[] = [
   {
     name: 'search',
-    title: 'Polymarket 预测市场搜索',
+    title: 'Polymarket 预测市场概率搜索',
     summary: '按关键词找进行中的预测市场，返回各结果的隐含概率和成交额',
     category: CATEGORY,
-    aliases: '预测 概率 赔率 押注 选举 大选 美联储 降息 加息 比特币 事件 polymarket prediction market odds',
+    aliases: '预测 预期 概率 赔率 押注 选举 大选 胜选 冠军 胜率 美联储 降息 加息 比特币 事件 polymarket prediction market odds',
     properties: {
       keyword: { type: 'string', maxLength: 100, description: '英文关键词，如 fed、bitcoin、recession' },
       limit: limitProperty(20, 50),
@@ -119,7 +119,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
   {
     name: 'event',
     title: 'Polymarket 单个事件的全部结果',
-    summary: '一个事件下所有市场的概率和状态，例如某次美联储会议的各种利率结果',
+    summary: '一个事件下所有市场的概率和状态，例如某次美联储会议的各种结果',
     category: CATEGORY,
     aliases: '预测 事件 概率分布 会议 选举 polymarket event',
     properties: { slug: { ...SLUG, description: '事件 slug，取自 polymarket.search 的“事件 slug”列，或网址 polymarket.com/event/ 后面的部分' } },

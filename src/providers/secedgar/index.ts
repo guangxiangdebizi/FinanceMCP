@@ -16,6 +16,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     summary: '一家美国上市公司最近提交给 SEC 的文件，含年报、季报、重大事项、内部人交易和原文链接',
     category: CATEGORY,
     aliases: '美股 公告 年报 季报 10-K 10-Q 8-K 内部人 高管 减持 增持 披露 文件 sec edgar filings',
+    market: '美股',
     properties: {
       company: COMPANY,
       form: { type: 'string', maxLength: 20, description: '文件类型，如 10-K（年报）、10-Q（季报）、8-K（重大事项）、4（内部人交易）；不填返回全部' },
@@ -56,6 +57,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     summary: '在 2001 年以来的 SEC 文件正文中搜索英文词语，返回公司、文件类型和链接',
     category: CATEGORY,
     aliases: '美股 公告 全文 搜索 关键词 提到 关税 风险 sec edgar full text',
+    market: '美股',
     properties: {
       phrase: { type: 'string', maxLength: 200, description: '英文词语，按整句匹配' },
       form: { type: 'string', maxLength: 20, description: '文件类型，如 10-K、8-K' },

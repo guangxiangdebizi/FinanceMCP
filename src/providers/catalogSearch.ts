@@ -1,3 +1,4 @@
+import type { MarketName } from './marketScope.js';
 import { CatalogEntry, ProviderCatalog } from './types.js';
 
 export interface SearchDocument {
@@ -6,6 +7,10 @@ export interface SearchDocument {
   readonly details?: string;
   /** Other words people use for the same data. */
   readonly aliases?: string;
+  /** The only market this interface covers. */
+  readonly market?: MarketName;
+  /** Questions that share its words but ask for something it does not have. */
+  readonly notFor?: RegExp;
 }
 
 /** A catalog written in this repository. Its entries are known without a request and named "<source>.<interface>". */
@@ -36,7 +41,7 @@ const SYNONYMS: readonly { readonly pattern: RegExp; readonly terms: string }[] 
   { pattern: DAILY_TURNOVER, terms: '日行情' },
   { pattern: /股价|k\s*线|日线|收盘|开盘|涨跌|走势|点位/i, terms: '日行情' },
   { pattern: /股东(?:人|户|总)数|持股户数/, terms: '股东户数' },
-  { pattern: /实时|盘中|盘口|现价|最新价/, terms: '实时行情' },
+  { pattern: /实时|盘中|盘口|现价|最新价|多少钱|什么价/, terms: '实时行情' },
   { pattern: /分时|分钟/, terms: '分时行情' },
   { pattern: /大盘|上证|深证|沪深\s*300|创业板指|中证/, terms: '指数日行情' },
   { pattern: /财报|三大报表|资产负债|利润表|现金流量表|营收|营业收入|净利润/, terms: '财务报表' },
