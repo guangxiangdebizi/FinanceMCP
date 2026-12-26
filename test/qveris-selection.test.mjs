@@ -51,6 +51,13 @@ test('filters the interface cannot take are named', async t => {
   assert.deepEqual([calls[0].from, calls[0].to], ['20190101', '20191231']);
 });
 
+test('a missing interval parameter matters only when something else than daily was asked for', async t => {
+  qveris(t, [{ tool_id: 'x.prices.v1', name: 'Price history', params: [symbol] }]);
+  const prices = async timeframe => (await invoke('stock_data', { code: 'AAPL', market_type: 'us', timeframe })).text;
+  assert.doesNotMatch(await prices('daily'), /所选接口不能/);
+  assert.match(await prices('weekly'), /所选接口不能按周期筛选/);
+});
+
 test('index types map to a real interval, or to none', async t => {
   const history = { tool_id: 'x.index.v1', name: 'Index history', params: [symbol, { name: 'interval', type: 'string', description: 'Bar size, e.g. daily' }] };
   for (const [dataType, interval] of [['global', 'daily'], ['weekly', 'weekly'], ['valuation', undefined], ['basic', undefined]]) {

@@ -164,9 +164,11 @@ test('"not now" is asked once more, a refusal or a timeout is not', async t => {
     if (message) assert.match(text, message);
     else assert.deepEqual([isError, rows[0].value], [false, 10]);
   }
-  const requests = stubFetch(t, busy(503));
-  assert.match((await callOpen('alternativeme.fear_greed')).text, /服务暂时不可用（HTTP 503），请稍后再试/);
-  assert.equal(requests.length, 2);
+  for (const status of [500, 503]) {
+    const requests = stubFetch(t, busy(status));
+    assert.match((await callOpen('alternativeme.fear_greed')).text, new RegExp(`服务暂时不可用（HTTP ${status}），请稍后再试`));
+    assert.equal(requests.length, 2);
+  }
 });
 
 test('a body of an unknown shape is reported as such, by every interface', async t => {

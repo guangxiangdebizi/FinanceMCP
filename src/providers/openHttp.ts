@@ -48,7 +48,7 @@ function statusError(label: string, response: Response): ProviderError {
   const { status } = response;
   const rule = STATUS_RULES.find(item => status >= item.from && status <= item.to);
   const asked = retryAfterMs(response);
-  const code = rule?.from === status ? '' : `（HTTP ${status}）`;
+  const code = rule && rule.from === rule.to ? '' : `（HTTP ${status}）`;
   const when = asked === undefined ? '稍后' : ` ${Math.ceil(convertUnit(asked, '毫秒', '秒'))} 秒后`;
   const advice = rule?.transient || asked !== undefined ? `，请${when}再试` : '';
   return new ProviderError(

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { findSplits, splitLabel } from '../build/providers/secedgar/facts.js';
 import { callOpen, freezeDate, stubFetch } from './helpers/open-sources.mjs';
 
 const TODAY = '2026-12-26T08:00:00Z';
@@ -78,6 +79,37 @@ test('years before a split are marked with the ratio they miss', async t => {
   ]);
   assert.match(notes.join('\n'), /数值没有换算，不能与其他行直接比较/);
   assert.doesNotMatch(notes.join('\n'), /已含重述/);
+});
+
+test('split ratios survive rounding, small figures and slips of scale', () => {
+  const facts = rows => rows.map(([start, end, val, filed]) => ({ start, end, val, form: '10-Q', filed }));
+  const splits = (rows, unit) => findSplits(facts(rows), unit).map(split => `${splitLabel(split)} ${split.since}`);
+
+  // Tesla rounds to the million: 177 → 887 is 5.011, and still 5:1.
+  assert.deepEqual(splits([
+    ['2019-07-01', '2019-09-30', 184000000, '2019-10-29'], ['2019-07-01', '2019-09-30', 922000000, '2020-10-26'],
+    ['2019-01-01', '2019-12-31', 177000000, '2020-02-13'], ['2019-01-01', '2019-12-31', 887000000, '2021-02-08'],
+  ], 'shares'), ['5:1 拆股 2020-10-26']);
+
+  // Chipotle, 50:1: with two decimals left, 11.32 → 0.23 looks like 49. The sharpest pair decides.
+  assert.deepEqual(splits([
+    ['2023-01-01', '2023-06-30', 22.81, '2023-07-28'], ['2023-01-01', '2023-06-30', 0.46, '2024-07-25'],
+    ['2023-07-01', '2023-09-30', 11.32, '2023-10-27'], ['2023-07-01', '2023-09-30', 0.23, '2024-10-30'],
+    ['2022-01-01', '2022-12-31', 32.04, '2024-02-08'], ['2022-01-01', '2022-12-31', 0.64, '2025-02-05'],
+  ], 'USD/shares'), ['50:1 拆股 2024-07-25']);
+
+  // Citigroup, one new share for ten old ones, seen in a loss as well.
+  assert.deepEqual(splits([
+    ['2009-01-01', '2009-12-31', -0.8, '2011-02-25'], ['2009-01-01', '2009-12-31', -7.99, '2012-02-24'],
+    ['2010-01-01', '2010-06-30', 0.24, '2010-08-06'], ['2010-01-01', '2010-06-30', 2.39, '2011-08-05'],
+  ], 'USD/shares'), ['1:10 并股 2011-08-05']);
+
+  // Coca-Cola filed 4,330 where it meant 4,330,000,000. That is not a split, and neither is one corrected figure.
+  assert.deepEqual(splits([
+    ['2017-01-01', '2017-06-30', 4330000000, '2017-07-27'], ['2017-01-01', '2017-06-30', 4330, '2018-07-26'],
+    ['2017-07-01', '2017-09-29', 4320000000, '2017-10-26'], ['2017-07-01', '2017-09-29', 4320, '2018-10-30'],
+  ], 'shares'), []);
+  assert.deepEqual(splits([['2023-01-01', '2023-03-31', 2.5, '2023-04-27'], ['2023-01-01', '2023-03-31', 1.25, '2024-04-25']], 'USD/shares'), []);
 });
 
 test('without evidence of a split the caution stays general', async t => {

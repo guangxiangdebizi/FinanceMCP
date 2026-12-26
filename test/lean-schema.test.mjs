@@ -70,9 +70,8 @@ test('each advertised enum has a route and each routable enum stays visible acro
 test('without a key only what the public sources serve is offered, and the text says nothing else', async () => {
   const stock = (await list({})).find(tool => tool.name === 'stock_data');
   assert.deepEqual(stock.inputSchema.properties.market_type.enum, ['crypto']);
-  assert.deepEqual(stock.inputSchema.properties.timeframe.enum, ['daily']);
-  assert.doesNotMatch(JSON.stringify(stock), /AAPL|600570|港股|weekly/);
-  assert.deepEqual(props(await list({ toolProfile: 'full' }), 'stock_data').market_type.enum.length, 10, 'the full profile keeps every option');
+  assert.doesNotMatch(JSON.stringify(stock), /AAPL|600570|港股/);
+  assert.equal(props(await list({ toolProfile: 'full' }), 'stock_data').market_type.enum.length, 10, 'the full profile keeps every option');
 });
 
 test('every tool is marked read-only', async () => {

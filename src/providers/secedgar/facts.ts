@@ -108,14 +108,19 @@ export interface Split {
   readonly since: string;
 }
 
-/** How many times one figure is the other, if that is a whole number once the rounding of the smaller one is allowed for. */
-function wholeRatio(before: number, after: number, rounding: number): number | undefined {
+/** Half of the last reported digit: 0.005 for a per-share figure, half a million for 177,000,000 shares. */
+function rounding(value: number, perShare: boolean): number {
+  return perShare ? 0.005 : 10 ** /0*$/.exec(String(Math.abs(value)))![0].length / 2;
+}
+
+/** The whole number by which two figures differ, and how far rounding alone may move it. A step of 1000 is a change of scale, not a split. */
+function wholeRatio(before: number, after: number, perShare: boolean): { ratio: number; tolerance: number } | undefined {
   if (before === 0 || after === 0 || Math.sign(before) !== Math.sign(after)) return undefined;
   const [small, large] = [Math.abs(before), Math.abs(after)].sort((left, right) => left - right);
   const whole = Math.round(large / small);
-  const tolerance = 0.002 + rounding / small;
-  if (whole < 2 || tolerance > 0.05 || Math.abs(large / small / whole - 1) > tolerance) return undefined;
-  return Math.abs(before) > Math.abs(after) ? whole : 1 / whole;
+  const tolerance = 0.002 + rounding(small, perShare) / small + rounding(large, perShare) / large;
+  if (whole < 2 || whole % 1000 === 0 || tolerance > 0.05 || Math.abs(large / small / whole - 1) > tolerance) return undefined;
+  return { ratio: (Math.abs(before) > Math.abs(after)) === perShare ? whole : 1 / whole, tolerance };
 }
 
 /**
@@ -125,7 +130,6 @@ function wholeRatio(before: number, after: number, rounding: number): number | u
  */
 export function findSplits(facts: readonly Fact[], unit: string): Split[] {
   if (!dependsOnShares(unit)) return [];
-  const perShare = isPerShare(unit);
   const filings = new Map<string, Fact[]>();
   for (const fact of facts) {
     const key = `${fact.start ?? ''}/${fact.end}`;
@@ -134,19 +138,21 @@ export function findSplits(facts: readonly Fact[], unit: string): Split[] {
   const changes = [...filings].flatMap(([period, items]) => {
     const ordered = [...items].sort((left, right) => left.filed.localeCompare(right.filed));
     return ordered.slice(1).flatMap((after, index) => {
-      const before = ordered[index];
-      const ratio = perShare ? wholeRatio(before.val, after.val, 0.005) : wholeRatio(after.val, before.val, 0);
-      return ratio ? [{ period, ratio, before: before.filed, after: after.filed }] : [];
+      const found = wholeRatio(ordered[index].val, after.val, isPerShare(unit));
+      return found ? [{ ...found, period, before: ordered[index].filed, after: after.filed }] : [];
     });
   }).sort((left, right) => left.after.localeCompare(right.after));
 
-  const splits: { ratio: number; since: string; periods: Set<string> }[] = [];
-  for (const { period, ratio, before, after } of changes) {
-    const same = splits.find(split => split.ratio === ratio && before < split.since);
-    if (same) same.periods.add(period);
-    else splits.push({ ratio, since: after, periods: new Set([period]) });
+  // Small figures blur the ratio (49 for 50), so changes that overlap in time are one split, and the sharpest one gives its ratio.
+  const splits: (typeof changes)[] = [];
+  for (const change of changes) {
+    const same = splits.find(([first]) => change.before < first.after && Math.abs(change.ratio / first.ratio - 1) < 0.05);
+    if (same) same.push(change);
+    else splits.push([change]);
   }
-  return splits.filter(split => split.periods.size > 1).map(({ ratio, since }) => ({ ratio, since }));
+  return splits.filter(group => new Set(group.map(change => change.period)).size > 1).map(group => ({
+    ratio: group.reduce((best, change) => (change.tolerance < best.tolerance ? change : best)).ratio, since: group[0].after,
+  }));
 }
 
 export const splitLabel = ({ ratio }: Split) => (ratio > 1 ? `${ratio}:1 拆股` : `1:${Math.round(1 / ratio)} 并股`);

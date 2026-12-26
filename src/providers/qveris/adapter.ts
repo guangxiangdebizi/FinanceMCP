@@ -419,7 +419,10 @@ function mapCapabilityParameters(
   return parameters;
 }
 
-/** What the caller asked for, in the words of a note. `market` and `limit` only help to pick an interface. */
+/**
+ * What the caller asked for, in the words of a note. `market` and `limit` only help
+ * to pick an interface, and one without an interval parameter is a daily one.
+ */
 const REPORTED_FIELDS: readonly { readonly label: string; readonly fields: readonly (keyof CanonicalRequest)[] }[] = [
   { label: '日期范围', fields: ['startDate', 'endDate'] },
   { label: '周期', fields: ['interval'] },
@@ -429,7 +432,7 @@ const REPORTED_FIELDS: readonly { readonly label: string; readonly fields: reado
 function ignoredFields(capability: QverisCapability, request: CanonicalRequest): string[] {
   const sent = JSON.stringify(mapCapabilityParameters(capability, request));
   return REPORTED_FIELDS
-    .filter(({ fields }) => fields.some(field => request[field] !== undefined
+    .filter(({ fields }) => fields.some(field => request[field] !== undefined && request[field] !== 'daily'
       && JSON.stringify(mapCapabilityParameters(capability, { ...request, [field]: undefined })) === sent))
     .map(({ label }) => label);
 }
