@@ -111,9 +111,9 @@ const RUNNERS: Readonly<Record<string, ToolRunner>> = {
     period: args.period ? String(args.period) : undefined,
   }),
   csi_index_constituents: args => csiIndexConstituents.run({
-    index_code: String(args.index_code),
-    start_date: String(args.start_date),
-    end_date: String(args.end_date),
+    index_code: args.index_code ? String(args.index_code) : undefined,
+    start_date: args.start_date ? String(args.start_date) : undefined,
+    end_date: args.end_date ? String(args.end_date) : undefined,
   }),
   dragon_tiger_inst: args => dragonTigerInst.run({
     trade_date: args.trade_date ? String(args.trade_date) : undefined,

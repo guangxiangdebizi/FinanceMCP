@@ -44,3 +44,16 @@ export function normalizeStockBar(row: QuoteRow): { shares?: number; amountWan?:
   ));
   return match ? { shares: Math.round(match.shares), amountWan: convertUnit(match.yuan, '元', '万元') } : {};
 }
+
+/** No convertible bond is smaller than a million yuan. Read as 亿元, the same figure would be a million times too large. */
+const SMALLEST_ISSUE_YUAN = 1e6;
+
+/**
+ * cb_issue documents its amounts in 元, but every row of its published sample is
+ * in 亿元 (110072.SH: 33.7). The two readings are eight digits apart, so the size
+ * of the figure settles it. Returns 亿元.
+ */
+export function normalizeIssueSize(value: unknown): number | undefined {
+  const size = parseNumber(value);
+  return size === undefined || Math.abs(size) < SMALLEST_ISSUE_YUAN ? size : convertUnit(size, '元', '亿元');
+}
