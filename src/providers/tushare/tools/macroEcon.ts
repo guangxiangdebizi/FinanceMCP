@@ -1,3 +1,4 @@
+import { recordResult } from '../../../toolResult.js';
 import { failed } from '../../../utils/failure.js';
 import {
   InvalidToolInputError,
@@ -197,7 +198,7 @@ export const macroEcon = {
       );
 
       if (indicator.ended && range.start_date > indicator.ended) {
-        return { content: [{ type: 'text', text: ` ${indicator.title}\n\n暂无数据：${indicator.note}` }] };
+        return recordResult(` ${indicator.title}\n\n暂无数据：${indicator.note}`, false);
       }
 
       const result = await fetchIndicator(indicator, {

@@ -1,6 +1,6 @@
 {
   "name": "finance-mcp",
-  "version": "5.2.0",
+  "version": "5.3.0",
   "description": "Multi-source financial data MCP server: Tushare, Qveris, Gildata, Binance and keyless public data",
   "type": "module",
   "engines": {
@@ -33,6 +33,7 @@
     "start:cache": "node build/cacheGateway.js",
     "start:sse": "npx supergateway --stdio \"node build/index.js\" --port 3100",
     "test": "npm run build && node --test test/*.test.mjs",
+    "eval:offline": "npm run build && node --test test/capability-matrix.test.mjs test/lean-schema.test.mjs test/catalog-markets.test.mjs test/gildata-catalog-search.test.mjs test/open-sources.test.mjs && node scripts/eval-catalog.mjs",
     "test:cache": "npm run build && node --test test/cache-gateway.test.mjs"
   },
   "dependencies": {

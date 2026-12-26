@@ -1,3 +1,4 @@
+import { recordResult } from '../../../toolResult.js';
 import { failed, invalidInput } from '../../../utils/failure.js';
 import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
 import { convertUnit, parseNumber, type Unit } from '../../../utils/units.js';
@@ -160,7 +161,7 @@ async function answer(
   if (!result.data.length) {
     const when = args.trade_date ?? `${window.start_date} 至 ${window.end_date}`;
     const text = `# ${subject}${args.ts_code ? ` — ${args.ts_code}` : ''}\n\n暂无数据：${when} 没有记录。${hint}\n\n---\n*数据来源: Tushare ${api}*`;
-    return { content: [{ type: 'text', text }] };
+    return recordResult(text, false);
   }
   const [title, ...body] = format(result).split('\n\n');
   return { content: [{ type: 'text', text: `${title}\n\n${note}${incompleteNotice(result)}${body.join('\n\n')}` }] };

@@ -1,4 +1,4 @@
-import type { MarketName } from './marketScope.js';
+import { marketFit, type MarketName } from './marketScope.js';
 import { CatalogEntry, ProviderCatalog } from './types.js';
 
 export interface SearchDocument {
@@ -28,7 +28,7 @@ export interface ScoredEntry {
   readonly coverage: number;
 }
 
-type IndexedDocument = Pick<SearchDocument, 'entry' | 'appliesTo' | 'notFor'> & {
+type IndexedDocument = Pick<SearchDocument, 'entry' | 'market' | 'appliesTo' | 'notFor'> & {
   readonly terms: ReadonlyMap<string, number>;
   readonly length: number;
 };
@@ -133,7 +133,7 @@ export class CatalogSearchIndex {
   private readonly averageLength: number;
 
   constructor(documents: readonly SearchDocument[]) {
-    this.documents = documents.map(({ entry, details, aliases, appliesTo, notFor }) => {
+    this.documents = documents.map(({ entry, details, aliases, market, appliesTo, notFor }) => {
       const terms = new Map<string, number>();
       let length = 0;
       const fields = { ...entry, category: entry.category ?? '', details: details ?? '', aliases: aliases ?? '' };
@@ -144,7 +144,7 @@ export class CatalogSearchIndex {
         }
       }
       for (const term of terms.keys()) this.documentFrequency.set(term, (this.documentFrequency.get(term) ?? 0) + 1);
-      return { entry, terms, length, appliesTo, notFor };
+      return { entry, terms, length, market, appliesTo, notFor };
     });
     this.averageLength = this.documents.reduce((sum, item) => sum + item.length, 0) / Math.max(1, this.documents.length);
   }
@@ -153,7 +153,7 @@ export class CatalogSearchIndex {
     return this.searchScored(query, options).map(item => item.entry);
   }
 
-  searchScored(query: string, options: { category?: string; limit: number }): ScoredEntry[] {
+  searchScored(query: string, options: { category?: string; limit: number; retainMarketEvidence?: boolean }): ScoredEntry[] {
     const exact = query.trim().toLowerCase();
     const terms = queryTerms(query);
     const own = [...terms].filter(([, weight]) => weight === 1).map(([term]) => term);
@@ -174,11 +174,12 @@ export class CatalogSearchIndex {
       return specialized ? 1 : 2;
     };
     return this.documents
-      .filter(({ entry, terms: indexed, appliesTo, notFor }) => {
+      .filter(({ entry, terms: indexed, market: declared, appliesTo, notFor }) => {
         if (entry.name.toLowerCase() === exact) return true;
         if (subjects.length && !subjects.some(term => indexed.has(term))) return false;
         // Enforce exclusions before ranking, including single-source searches and weak suggestions.
         if (notFor?.test(normalized) || (appliesTo && !appliesTo(normalized))) return false;
+        if (declared && !options.retainMarketEvidence && marketFit(declared, normalized) === 'other') return false;
         if (!market) return true;
         const scope = marketOf(entry.title + ' ' + entry.summary);
         return !scope || scope === market;

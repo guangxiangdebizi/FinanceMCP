@@ -1,3 +1,4 @@
+import { recordResult } from '../../../toolResult.js';
 import { barNotices, factorsOf, numberColumn, quoteTable, shownTime, type QuoteColumn } from '../../../quotes/table.js';
 import { until } from '../../../quotes/transform.js';
 import { minutesFailure, prepareMinutesRequest, type StockDataMinutesArgs } from '../../../tools/stockDataDetail/minutesRequest.js';
@@ -15,7 +16,7 @@ export const stockDataMinutes = {
       const quotes = await readMinuteQuotes(request);
       const title = `# ${request.code} 分钟K线（${request.timeframe}，未复权）\n\n查询区间: ${shownTime(start)} 至 ${shownTime(end)}（北京时间）\n`;
       const bars = quotes && until(quotes.bars, end);
-      if (!quotes || !bars || bars.times.length === 0) return { content: [{ type: 'text', text: `${title}\n这段时间没有K线（非交易时段或停牌）。` }] };
+      if (!quotes || !bars || bars.times.length === 0) return recordResult(`${title}\n这段时间没有K线（非交易时段或停牌）。`, false);
 
       const { times, fields } = bars;
       const wan = fields.amount.map(value => (Number.isFinite(value) ? convertUnit(value, '元', '万元') : NaN));

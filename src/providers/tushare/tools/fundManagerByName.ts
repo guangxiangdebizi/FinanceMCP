@@ -1,3 +1,4 @@
+import { recordResult } from '../../../toolResult.js';
 import { failed, invalidInput } from '../../../utils/failure.js';
 import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
 import { callTushare, incompleteNotice, type TushareRow } from '../client.js';
@@ -111,7 +112,7 @@ export async function runFundManagerByName(args: { name: string; ann_date?: stri
       'ts_code,ann_date,name,gender,birth_year,edu,nationality,begin_date,end_date,resume',
     );
     const body = result.data.length ? formatManagers(result.data) : '没有找到相关的基金经理信息。\n';
-    return { content: [{ type: 'text', text: `# 基金经理查询结果\n\n查询基金经理: ${name}\n\n${incompleteNotice(result, 'ann_date')}${body}` }] };
+    return recordResult(`# 基金经理查询结果\n\n查询基金经理: ${name}\n\n${incompleteNotice(result, 'ann_date')}${body}`, result.data.length > 0);
   } catch (error) {
     return failed(error, {
       content: [{ type: 'text', text: `查询基金经理信息时发生错误: ${error instanceof Error ? error.message : String(error)}` }],

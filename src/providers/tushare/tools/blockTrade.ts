@@ -1,3 +1,4 @@
+import { recordResult } from '../../../toolResult.js';
 import { failed, invalidInput } from '../../../utils/failure.js';
 import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
 import { parseNumber } from '../../../utils/units.js';
@@ -20,10 +21,11 @@ export const blockTrade = {
       const result = await callTushare('block_trade', { start_date: start, end_date: end, ...(code && { ts_code: code }) });
       const target = code ?? '全市场';
       const heading = `# 📊 ${target} 大宗交易数据\n\n查询期间: ${start} - ${end}\n`;
+      if (!result.data.length && result.truncated) return recordResult(heading + '未能取全，无法确认是否有交易记录。', false);
       const text = result.data.length
         ? heading + await formatTrades(result, !code)
         : `${heading}\n暂无大宗交易记录\n\n在指定时间范围内，${code ? '该股票' : '全市场'}没有大宗交易数据。`;
-      return { content: [{ type: 'text', text }] };
+      return recordResult(text, result.data.length > 0, 'no_records');
     } catch (error) {
       console.error('大宗交易查询错误:', error);
       return failed(error, {

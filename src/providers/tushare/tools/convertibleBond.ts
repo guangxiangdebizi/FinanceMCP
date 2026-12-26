@@ -1,3 +1,4 @@
+import { recordResult } from '../../../toolResult.js';
 import { describeFailure, failed, invalidInput } from '../../../utils/failure.js';
 import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
 import { convertUnit, parseNumber, type Unit } from '../../../utils/units.js';
@@ -74,14 +75,14 @@ export const convertibleBond = {
       if (!DATA_TYPES.includes(args.data_type)) throw invalidInput(`参数 data_type 应为 ${DATA_TYPES.join('、')} 之一`);
 
       const dataset = Object.hasOwn(BOND_DATASETS, args.data_type) ? BOND_DATASETS[args.data_type] : undefined;
-      if (!dataset) return { content: [{ type: 'text', text: await issueReport(args) }] };
+      if (!dataset) return await issueReport(args);
 
       if (!args.ts_code) throw invalidInput(`data_type=${args.data_type} 需要填写 ts_code（可转债代码），如 110072.SH`);
       const result = await callTushare(dataset.api, { ts_code: args.ts_code, ...dataset.params?.(args) }, dataset.fields);
       const text = result.data.length
         ? withNotice(dataset.format(result.data, args.ts_code), incompleteNotice(result, dataset.dateField))
         : `# 可转债${dataset.subject} — ${args.ts_code}\n\n暂无数据：没有这只可转债的${dataset.subject}，请确认代码。`;
-      return { content: [{ type: 'text', text }] };
+      return recordResult(text, result.data.length > 0);
     } catch (error) {
       console.error('可转债数据查询错误:', error);
       return failed(error, {
@@ -127,11 +128,12 @@ function announcedIn({ ts_code, start_date, end_date }: Args): Record<string, st
   return { start_date: start_date ?? `${Number(end.slice(0, 4)) - 1}0101`, end_date: end };
 }
 
-async function issueReport(args: Args): Promise<string> {
+async function issueReport(args: Args) {
   const sections = args.data_type === 'info' ? [SECTIONS.basic, SECTIONS.issue] : [SECTIONS.issue];
   const answers = await Promise.allSettled(sections.map(section => section.load(args)));
   const refused = answers.find(answer => answer.status === 'rejected');
-  if (refused && answers.every(answer => answer.status === 'rejected')) throw refused.reason;
+  const hasRows = answers.some(answer => answer.status === 'fulfilled' && answer.value.data.length > 0);
+  if (refused && !hasRows) throw refused.reason;
 
   let output = ` 🪙 可转债数据报告${args.ts_code ? ` - ${args.ts_code}` : ''}\n\n`;
   output += `📅 查询时间: ${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}\n\n`;
@@ -142,7 +144,7 @@ async function issueReport(args: Args): Promise<string> {
     const { start_date, end_date } = announcedIn(args);
     output += `发行数据的公告日期范围: ${start_date} 至 ${end_date}\n\n`;
   }
-  return output + sections.map(({ title, dateField, format }, index) => {
+  const text = output + sections.map(({ title, dateField, format }, index) => {
     const answer = answers[index];
     // 一部分没取到时说明原因，已经取到的部分照常给出
     if (answer.status === 'rejected') return ` 📊 ${title}\n\n这一部分没有取到：${describeFailure(answer.reason)?.reason ?? '原因未知'}。\n\n`;
@@ -150,6 +152,7 @@ async function issueReport(args: Args): Promise<string> {
     if (!data.length) return ` 📊 ${title}\n\n没有找到记录。\n\n`;
     return ` 📊 ${title} (${data.length}条记录)\n\n${incompleteNotice(answer.value, dateField)}${format(data)}`;
   }).join('\n---\n\n');
+  return recordResult(text, hasRows);
 }
 
 type Line = readonly [label: string, value: (row: TushareRow) => string | undefined];

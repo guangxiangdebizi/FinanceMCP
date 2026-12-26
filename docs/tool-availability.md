@@ -57,7 +57,7 @@ Use `FINANCE_TOOL_PROFILE` or `X-Finance-Tool-Profile` to select a profile.
 - `auto` uses compact definitions for the five common tools backed by Gildata when it is configured, and for any of them that would otherwise offer a value no enabled source can take. Without a key, `stock_data` offers crypto only.
 - `lean` applies those definitions to other sources too, with catalogs still available.
 - `core` uses automatic common-tool definitions and hides catalogs.
-- `full` keeps legacy common-tool descriptions and catalogs. Some options may have no route.
+- `full` keeps detailed descriptions where compatible with the available routes, and includes catalogs.
 
 Each capability row represents one supported combination. A value is exposed if at
 least one enabled route can take it. Conditional restrictions are explained in the
@@ -67,6 +67,22 @@ route will no longer accept weekly or monthly requests and return daily prices.
 Every tool carries `annotations.readOnlyHint: true`, because none of them writes,
 trades or changes an account.
 
+## Discovery over HTTP and stdio
+
+Both transports use the same MCP server for the [2026-07-28 revision](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
+Send the protocol version, client information and capabilities in each request's
+`params._meta`. The HTTP POST must also include `Mcp-Protocol-Version`, `Mcp-Method`
+and, for tool calls, `Mcp-Name`. Accept both JSON and event streams. Modern requests
+do not create a session. The legacy HTTP handshake and empty resource/prompt lists
+remain available for clients using earlier revisions.
+
+`server/discover` and `tools/list` provide [private cache hints](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching)
+for one minute by default (`FINANCE_LIST_TTL_MS`, positive integer). These are client
+hints only: the server rebuilds the list per request. Never share caches across
+credentials. Invalidate cached lists on changes to credentials, priority, disabled
+sources, profile or server version. For browser clients on other hosts configure
+`MCP_ALLOWED_ORIGIN_HOSTS` with the allowed hostnames for modern requests.
+
 ## When a source fails
 
 The router asks the next source after every failure except one: `invalid_input`
@@ -74,7 +90,35 @@ means the arguments themselves are wrong, so the caller gets that message. A cod
 parameter that only one source cannot handle is `unsupported`, and the search goes
 on. Whether a tool failed is decided by a marker (`failed()` in
 `src/utils/failure.ts`) or MCP's own `isError`, never by the wording of the text.
-"No matching records" is an answer, not a failure.
+Routed results carry `structuredContent.status`, `source` (provider ID or null) and
+`route` (ordered provider IDs, statuses and safe reasons). `data` and `no_records`
+stop the search. Only a complete empty event response (block trades or top seats)
+confirms no records. `uncovered` and `failed` try another provider. When only
+ambiguous empty answers remain, a source's explanation may be retained as text;
+check the status rather than inferring a zero from it.
+
+### Daily A-share prices
+
+Explicit `adjust` is a constraint, not a preference. Qveris cannot attest to its
+dynamic endpoint's adjustment, so only implicit requests can use it. If omitted,
+the legacy source defaults still apply. Inspect `structuredContent.basis`:
+`adjust`, `baseDate`, `frequency`, `currency`, `volumeUnit` and `amountUnit`.
+Unavailable metadata is marked unknown. The unadjusted basis has no reference day.
+Forward adjustment uses the last observed trading day within the request, as in
+[Tushare's formula](https://tushare.pro/document/2?doc_id=146). FinanceMCP's
+`hfq` uses the first loaded day, which may include indicator warm-up, not an
+absolute inception factor. When an adjacent factor is missing, the engine can
+derive the step from the previous closing price and the exchange's ex-rights
+reference. Rounded prices may differ between sources.
+
+For Tushare and Gildata, `_meta["finance-mcp/dailyQuote"]` contains the basis,
+`live`, `truncated` and the full fetched `series` within the requested date
+range, oldest first. Units refer to this series, not the scaled text headers.
+Volume is as traded in shares, amount in quote currency, missing numbers null.
+See [Tushare's daily fields](https://tushare.pro/document/2?doc_id=27) for the
+upstream units. A compact text view does not reduce the series.
+
+## Catalog calls
 
 `data_api_search` defaults to a summary table. With `detail: "schema"`, the text
 after the source heading is JSON containing the top match, its `inputSchema`,
@@ -82,6 +126,12 @@ after the source heading is JSON containing the top match, its `inputSchema`,
 weak suggestions remain or schema lookup fails, inspect the summary table and
 its warning instead. A search never changes the tool list. Include an explicit
 market in the query when known.
+
+`data_api_describe.name` accepts a string or an array of names. Arrays return
+JSON after the heading, in first-occurrence order. Each item contains its own
+source and input schema or an error. A supplied `source` applies to every name.
+For endpoint argument errors, `data_api_call` returns the schema visible to the
+same request when available; it never repeats the actual data call.
 
 ## Views
 

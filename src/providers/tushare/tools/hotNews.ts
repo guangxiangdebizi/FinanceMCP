@@ -1,3 +1,4 @@
+import { recordResult } from '../../../toolResult.js';
 import type { NewsItem } from '../../../tools/newsItem.js';
 import { failed } from '../../../utils/failure.js';
 import { callTushare } from '../client.js';
@@ -62,7 +63,7 @@ export const hotNews = {
       const requested = typeof args?.limit === 'number' && Number.isFinite(args.limit) ? Math.floor(args.limit) : DEFAULT_LIMIT;
       const news = await fetchLatestNews(Math.min(MAX_LIMIT, Math.max(1, requested)));
       if (!news.length) {
-        return { content: [{ type: 'text', text: '# 7x24 热点\n\n暂无数据：最近 24 小时没有快讯记录。' }] };
+        return recordResult('# 7x24 热点\n\n暂无数据：最近 24 小时没有快讯记录。', false);
       }
 
       const items = withoutRepeats(news);

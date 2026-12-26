@@ -1,3 +1,4 @@
+import { recordResult } from '../../../toolResult.js';
 import { failed, invalidInput } from '../../../utils/failure.js';
 import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
 import { parseNumber } from '../../../utils/units.js';
@@ -173,7 +174,7 @@ export const fundData = {
       const series = types.filter(type => INTERFACES[type].series).map(type => INTERFACES[type].title);
       const note = series.length && isOpen(query) ? `> 未指定起始日期，${series.join('、')}默认从 ${defaultStart(query)} 起。\n\n` : '';
       const target = query.ts_code ? `基金代码: ${query.ts_code}\n\n` : '';
-      return { content: [{ type: 'text', text: `# 基金数据查询结果\n\n${target}${note}${body}` }] };
+      return recordResult(`# 基金数据查询结果\n\n${target}${note}${body}`, hasRows);
     } catch (error) {
       console.error('基金数据查询错误:', error);
       return failed(error, {

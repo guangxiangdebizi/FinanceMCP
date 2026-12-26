@@ -6,7 +6,7 @@ import { runCryptoDaily } from './daily.js';
 import { runCryptoMinutes } from './minutes.js';
 import { binanceQuotes } from './quotes.js';
 
-import { matchesCapability, type Capability, type SourceProvider } from '../extension.js';
+import { declareCapabilities, type Capability, type SourceProvider } from '../extension.js';
 
 const capabilities: Capability[] = [
   { tool: 'stock_data', when: { market_type: ['crypto'], adjust: ['none', undefined] } },
@@ -25,9 +25,7 @@ export const binanceProvider: SourceProvider = {
   credentials: [],
   failureReasons: BUILTIN_FAILURE_REASONS,
   builtin: true,
-  tools: Object.keys(RUNNERS),
-  capabilities,
-  supports: request => capabilities.some(row => matchesCapability(row, request)),
+  ...declareCapabilities(capabilities, Object.keys(RUNNERS)),
   execute: request => runBuiltinTool(RUNNERS, request),
   catalog: binanceCatalog,
   quotes: binanceQuotes,

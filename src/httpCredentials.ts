@@ -63,7 +63,7 @@ function displayHeader(name: string): string {
 export function corsAllowedHeaders(): string[] {
   return [
     'Content-Type', 'Accept', 'Authorization', 'Mcp-Session-Id', 'Mcp-Protocol-Version', 'Last-Event-ID',
-    'X-Tenant-Id',
+    'Mcp-Method', 'Mcp-Name', 'X-Tenant-Id',
     ...[...credentialHeaders(), PRIORITY_HEADER, DISABLED_SETTING.header, TOOL_PROFILE_SETTING.header, VIEW_SETTING.header, ...CONFIG_HEADERS].map(displayHeader),
   ];
 }

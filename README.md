@@ -40,6 +40,7 @@
 > **v5.0.1** 查询失败时会写明原因（Token 无效、网络错误码、超限等）；Binance 已停止交易的币对会给出提示；`nano.USDT` 指向现在的 XNO。
 > **v5.1.0** 配置恒生聚源后，5 个常用工具默认按可用数据源精简参数说明。其他配置可用 `FINANCE_TOOL_PROFILE=lean`。目录搜索支持 `detail="schema"`，可随首选结果获取入参。仅支持日线的适配器会拒绝周线和月线请求。
 > **v5.2.0** 新增 610 个可检索的指标与因子定义，支持自写公式、跨标的筛选、因子检验和本地缓存。修正行情单位、财报版本、基金持仓和上游错误提示。
+> **v5.3.0** HTTP 与 stdio 均支持 MCP 2026-07-28。各档位按可用数据源收窄参数，明确指定复权方式后不再静默降级。区分事件无记录和数据源未覆盖，目录支持批量查看入参。新增 Bitpont 的 Aave V3 USDC 快照对比。
 
 > [!NOTE]
 > 需要在 Trae、Cursor、Claude Code 和 Codex 之间共享模型 Prompt/KV-cache 路由及对话 lineage 时，可选启动独立的 [`finance-cache-gateway`](./docs/cache-gateway.md)。它使用单独的进程、端口和配置；不修改现有 MCP Tool、stdio 或 `/mcp` 接口，不启用时现有用法完全不变。
@@ -221,9 +222,15 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 
 **减少模型上下文占用**。配置聚源后，默认按当前数据源收窄上述五个工具的参数和示例。只配置聚源时，公司财务只列公司简介和三张核心报表，需传 `ts_code`。公开源仍可用，例如未关闭 Binance 时还能查加密资产。配置其他数据源会合并它们支持的组合。日线接口不会代替周线或月线回答。具体权限仍由上游决定。
 
-其他配置也可设置 `FINANCE_TOOL_PROFILE=lean` 或请求头 `X-Finance-Tool-Profile: lean` 启用精简说明。`full` 保留原常用工具说明，`core` 关闭目录。它们与结果排版参数 `view` 独立。
+其他配置也可设置 `FINANCE_TOOL_PROFILE=lean` 或请求头 `X-Finance-Tool-Profile: lean` 启用精简说明。`full` 尽量保留详细说明，不再展示没有可用数据源的枚举；`core` 关闭目录。它们与结果排版参数 `view` 独立。
 
 已知市场时可调用 `data_api_search`，例如 `{"query":"港股公司简介","detail":"schema"}`。返回首选接口的完整入参和其他候选名称。只有弱匹配时，返回摘要表格和提示，不附调用参数。核对市场与业务后可直接用 `data_api_call`。换候选时再调用 `data_api_describe`。省略 `detail` 仍返回原摘要表格。
+
+`data_api_describe` 的 `name` 也可用数组，例如 `{"name":["factors.list","secedgar.filings"]}`。批量结果按首次出现的顺序去重，个别接口不可用时保留其他结果。调用已知接口时，如果入参校验失败，错误消息会附上当前可见的 JSON Schema。
+
+常用工具的路由结果在 `structuredContent` 中提供 `source`、`route` 和 `status`。例如，大宗交易或龙虎榜查完没有记录是 `no_records`，不再换源；`uncovered` 表示数据源不能确认覆盖，会尝试后备源；`failed` 表示查询失败。参数错误需修改后重试。
+
+对 A 股日线，`stock_data` 可指定 `adjust` 为 `qfq`、`hfq` 或 `none`。不指定时按实际数据源返回；`structuredContent.basis` 标明口径、基准日、频率和单位。Tushare 和聚源的 `_meta["finance-mcp/dailyQuote"]` 提供按日期升序的行情序列，不受表格展示行数限制。详见[数据源与口径](docs/tool-availability.md)。
 
 ### 无 Key 数据源
 
@@ -306,6 +313,8 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
 | `PORT` | `3000` | HTTP 服务端口 |
 | `MCP_HTTP_HOST` | `127.0.0.1` | HTTP 监听地址；容器部署使用 `0.0.0.0` |
 | `MCP_ALLOWED_HOSTS` | 回环地址白名单 | 逗号分隔的 Host 主机名白名单（不含端口）；非回环部署建议显式配置 |
+| `MCP_ALLOWED_ORIGIN_HOSTS` | 回环主机名 | MCP 2026-07-28 HTTP 请求允许的浏览器 Origin 主机名，逗号分隔，不含协议和端口 |
+| `FINANCE_LIST_TTL_MS` | `60000` | 新版发现与工具列表的私有缓存有效期（正整数毫秒）；切换凭证、配置或版本后请重新拉取 |
 
 </details>
 

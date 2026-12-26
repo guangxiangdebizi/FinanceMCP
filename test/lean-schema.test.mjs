@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runWithRequestContext } from '../build/config.js';
-import { getAvailableToolList, dispatchTool } from '../build/dispatch.js';
+import { getAvailableToolList, dispatchTool, toolList } from '../build/dispatch.js';
 import { listProviders } from '../build/providers/registry.js';
 import { hasCredentials } from '../build/providers/credentials.js';
 import { CatalogSearchIndex } from '../build/providers/catalogSearch.js';
@@ -47,13 +47,12 @@ test('each advertised enum has a route and each routable enum stays visible acro
     repo:'204001.SH', futures:'CU2501.SHF', fund:'159919.SZ', convertible_bond:'113008.SH', options:'10001313.SH' };
   // Without a profile this has to hold for every caller, not only next to the source that prefers short schemas.
   for (const config of [{}, q, t, {...q,...t}, g, {...g,disabled:'binance'}, {...g,...q}, {...g,...t}, {...q,toolProfile:'lean'}, {toolProfile:'lean'}]) {
-    const full = await list({...config, toolProfile:'full'});
     await runWithRequestContext(config, async () => {
       const current = getAvailableToolList();
       for (const tool of ['stock_data','company_performance','macro_econ','index_data']) {
         if (!current.some(t => t.name === tool)) continue;
         const providers = listProviders().filter(p => p.tools.includes(tool) && hasCredentials(p) && p.id !== config.disabled);
-        for (const [field, def] of Object.entries(props(full,tool))) {
+        for (const [field, def] of Object.entries(props(toolList,tool))) {
           if (!def.enum || field === 'view') continue;
           const feasible = def.enum.filter(value => Object.entries(codes).some(([market_type,code]) => {
             const args = { ts_code:'600570.SH', code:tool==='index_data'?'000300.SH':code, market_type, [field]:value };
@@ -72,7 +71,8 @@ test('without a key only what the public sources serve is offered, and the text 
   const stock = (await list({})).find(tool => tool.name === 'stock_data');
   assert.deepEqual(stock.inputSchema.properties.market_type.enum, ['crypto']);
   assert.doesNotMatch(JSON.stringify(stock), /AAPL|600570|港股/);
-  assert.equal(props(await list({ toolProfile: 'full' }), 'stock_data').market_type.enum.length, 10, 'the full profile keeps every option');
+  assert.deepEqual(props(await list({ toolProfile: 'full' }), 'stock_data').market_type.enum, ['crypto']);
+  assert.deepEqual(props(await list({}), 'stock_data_minutes').market_type.enum, ['crypto']);
 });
 
 test('every tool is marked read-only', async () => {

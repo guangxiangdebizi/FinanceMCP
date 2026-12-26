@@ -2,11 +2,20 @@ import { InMemoryTransport, Server } from '@modelcontextprotocol/server';
 import { dispatchTool, getAvailableToolList } from './dispatch.js';
 import { SERVER_VERSION } from './version.js';
 
+function discoveryHints() {
+  const value = Number(process.env.FINANCE_LIST_TTL_MS);
+  const hint = {
+    cacheScope: 'private' as const,
+    ttlMs: Number.isSafeInteger(value) && value > 0 ? value : 60_000,
+  };
+  return { 'server/discover': hint, 'tools/list': hint };
+}
+
 /** The MCP server behind both transports. */
 export function createMcpServer(): Server {
   const server = new Server(
     { name: 'FinanceMCP', version: SERVER_VERSION },
-    { capabilities: { tools: {} } },
+    { capabilities: { tools: {} }, cacheHints: discoveryHints() },
   );
 
   server.setRequestHandler('tools/list', async () => ({ tools: getAvailableToolList() as any }));

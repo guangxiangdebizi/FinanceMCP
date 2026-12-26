@@ -1,4 +1,4 @@
-import { matchesCapability, matchesConditions, type SourceProvider } from '../extension.js';
+import { declareCapabilities, matchesCapability, matchesConditions, type SourceProvider } from '../extension.js';
 import { DataTable, ProviderContext, ProviderError, ProviderResult, ToolRequest } from '../types.js';
 import { InvalidToolInputError, normalizeOptionalDate } from '../../utils/inputValidation.js';
 import { isBlank } from '../../utils/jsonSchemaLite.js';
@@ -168,10 +168,8 @@ export function createGildataProvider(options: GildataProviderOptions = {}): Sou
     label: '恒生聚源',
     defaultPriority: 50,
     credentials: [GILDATA_CREDENTIAL],
-    tools: [...new Set(TOOL_MAPPINGS.map(mapping => mapping.tool))],
-    capabilities: TOOL_MAPPINGS,
+    ...declareCapabilities(TOOL_MAPPINGS),
     preferLeanSchema: true,
-    supports: request => TOOL_MAPPINGS.some(row => matchesCapability(row, request)),
     async execute(request, ctx) {
       const mapping = TOOL_MAPPINGS.find(row => matchesCapability(row, request));
       if (!mapping) throw rejection(request);

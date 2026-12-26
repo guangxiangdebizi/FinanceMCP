@@ -1,3 +1,4 @@
+import { recordResult } from '../../../toolResult.js';
 import { failed, invalidInput } from '../../../utils/failure.js';
 import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
 import { parseNumber } from '../../../utils/units.js';
@@ -28,7 +29,7 @@ export const futuresData = {
         : `# 📊 期货持仓数据 — ${date}${symbol ? ` (${symbol})` : ''}\n\n暂无数据。可能原因：查询条件无匹配、` +
           `非交易日或数据尚未更新，或当前 Tushare Token 无 fut_holding 访问权限` +
           `（该接口需 2000 积分；权限不足时 Tushare 可能静默返回空数据）。`;
-      return { content: [{ type: 'text', text }] };
+      return recordResult(text, result.data.length > 0);
     } catch (error) {
       console.error('期货持仓数据查询错误:', error);
       return failed(error, {

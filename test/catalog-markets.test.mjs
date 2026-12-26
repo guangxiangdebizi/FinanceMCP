@@ -55,6 +55,16 @@ test('an interface for one market is not offered for another one', async () => {
   assert.equal((await free('比特币现在多少钱')).names[0], 'binance.ticker_24h');
 });
 
+test('explicit source selection never makes another market a callable answer', async () => {
+  for (const [source, query] of [
+    ['ustreasury', '中国10年期国债收益率'], ['binance', '港股价格'], ['secedgar', 'A股公司的现金流量表'],
+  ]) {
+    const result = await runWithRequestContext({}, () => dispatchTool('data_api_search', { source, query, detail: 'schema' }));
+    assert.equal(result.isError, true);
+    assert.doesNotMatch(result.content[0].text, /inputSchema/);
+  }
+});
+
 test('next to a keyed catalog, a free interface needs its market named to go first', async t => {
   const { endpoint } = await startUpstream(t, () => ({ result: { tools: catalogTools } }));
   const sources = [createGildataProvider({ endpoint }), ...open];

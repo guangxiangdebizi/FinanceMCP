@@ -13,6 +13,7 @@ import {
   requestContextFrom,
 } from "./httpCredentials.js";
 import { negotiateInitialize } from "./mcpServer.js";
+import { serveModernPost } from "./httpProtocol.js";
 import { openStore } from './quotes/store.js';
 
 openStore();
@@ -115,6 +116,7 @@ app.post('/mcp', (req: Request, res: Response) => {
 });
 
 async function handleMcpPost(req: Request, res: Response) {
+  if (await serveModernPost(req, res)) return;
   const body = req.body;
   if (!body) return res.status(400).json({ jsonrpc: '2.0', error: { code: -32600, message: 'Empty body' }, id: null });
 
