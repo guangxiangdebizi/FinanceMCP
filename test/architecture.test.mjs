@@ -113,7 +113,6 @@ test('new code converts units only through utils/units.ts', () => {
     'providers/gildata/normalize.ts',
     'providers/tushare/tools/fundData.ts',
     'providers/tushare/tools/indexData.ts',
-    'providers/tushare/tools/marginTrade.ts',
     'tools/companyPerformanceDetail/auditFormatters.ts',
     'tools/companyPerformanceDetail/balanceFormatters.ts',
     'tools/companyPerformanceDetail/businessFormatters.ts',

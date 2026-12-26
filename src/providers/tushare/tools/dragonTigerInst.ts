@@ -1,7 +1,9 @@
+import { failed, invalidInput } from '../../../utils/failure.js';
+import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
 import { parseNumber } from '../../../utils/units.js';
-import { TUSHARE_CONFIG } from '../config.js';
-import { resolveStockCodes, extractStockCodes } from '../stockCodeResolver.js';
-import { failed } from '../../../utils/failure.js';
+import { callTushare, incompleteNotice } from '../client.js';
+import { shown } from '../figures.js';
+import { resolveStockCodes } from '../stockCodeResolver.js';
 
 type Listing = { code: string; reason: string; buy: number; sell: number };
 
@@ -23,94 +25,41 @@ export function totalsByListing(rows: readonly Record<string, unknown>[]): Listi
   return [...listings.values()];
 }
 
+/** 同一席位可能两个榜都上，没有这一列就会看成重复的行。 */
+const SIDES: Readonly<Record<string, string>> = { 0: '买入前五', 1: '卖出前五' };
+const COLUMNS = ['ts_code', 'exalter', 'side', 'buy', 'buy_rate', 'sell', 'sell_rate', 'net_buy', 'reason'];
+
 export const dragonTigerInst = {
-  async run(args: { trade_date: string; ts_code?: string }) {
+  async run(args: { trade_date?: string; ts_code?: string }) {
     try {
-      if (!args.trade_date || args.trade_date.trim().length !== 8) {
-        throw new Error('trade_date 必须为YYYYMMDD');
+      const date = normalizeOptionalDate(args.trade_date, 'trade_date');
+      if (!date) throw invalidInput('请填写 trade_date，格式 YYYYMMDD');
+      const code = args.ts_code?.trim().toUpperCase() || undefined;
+      const title = `# 龙虎榜机构明细 ${date}${code ? ` - ${code}` : ''}`;
+
+      const result = await callTushare('top_inst', { trade_date: date, ...(code && { ts_code: code }) });
+      const { data, fields } = result;
+      if (!data.length) return { content: [{ type: 'text', text: `${title}\n\n暂无数据` }] };
+
+      const headers = COLUMNS.filter(name => fields.includes(name));
+      let table = `| ${headers.join(' | ')} |\n`;
+      table += `|${headers.map(() => '--------').join('|')}|\n`;
+      for (const row of data) {
+        table += `| ${headers.map(name => shown(name === 'side' ? SIDES[row.side] ?? row.side : row[name])).join(' | ')} |\n`;
       }
 
-      if (!TUSHARE_CONFIG.API_TOKEN) {
-        throw new Error('请配置TUSHARE_TOKEN环境变量');
-      }
+      const fmt = (n: number) => n.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+      const summary = `\n\n## 资金统计（元）\n\n| 代码 | 上榜原因 | 买入额 | 卖出额 | 净买入 |\n|---|---|---|---|---|\n${totalsByListing(data)
+        .map(item => `| ${item.code} | ${item.reason} | ${fmt(item.buy)} | ${fmt(item.sell)} | ${fmt(item.buy - item.sell)} |`).join('\n')
+      }\n\n同一席位同时进入买入和卖出前五时只计一次。不同上榜原因的统计天数不同，不能相加。`;
 
-      const params: any = {
-        api_name: 'top_inst',
-        token: TUSHARE_CONFIG.API_TOKEN,
-        params: {
-          trade_date: args.trade_date
-        }
-      };
-      if (args.ts_code) params.params.ts_code = args.ts_code;
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), TUSHARE_CONFIG.TIMEOUT);
-      try {
-        const resp = await fetch(TUSHARE_CONFIG.API_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(params),
-          signal: controller.signal
-        });
-        if (!resp.ok) throw new Error(`Tushare API请求失败: ${resp.status}`);
-        const data = await resp.json();
-        if (data.code !== 0) throw new Error(`Tushare API错误: ${data.msg}`);
-
-        const fields: string[] = data.data?.fields ?? [];
-        const items: any[] = data.data?.items ?? [];
-        if (items.length === 0) {
-          return {
-            content: [
-              { type: 'text', text: `# 龙虎榜机构明细 ${args.trade_date}${args.ts_code ? ` - ${args.ts_code}` : ''}\n\n暂无数据` }
-            ]
-          };
-        }
-
-        // 字段顺序按需求固定（移除 trade_date 列）
-        const desired = ['ts_code','exalter','buy','buy_rate','sell','sell_rate','net_buy','reason'];
-        const headers = desired.filter(h => fields.includes(h));
-
-        let table = `| ${headers.join(' | ')} |\n`;
-        table += `|${headers.map(() => '--------').join('|')}|\n`;
-        for (const row of items) {
-          const obj: Record<string, any> = {};
-          fields.forEach((f: string, idx: number) => obj[f] = row[idx]);
-          const line = headers.map(h => {
-            const v = obj[h];
-            return (v === null || v === undefined || v === '') ? 'N/A' : String(v);
-          });
-          table += `| ${line.join(' | ')} |\n`;
-        }
-
-        const title = `# 龙虎榜机构明细 ${args.trade_date}${args.ts_code ? ` - ${args.ts_code}` : ''}`;
-        const fmt = (n: number) => n.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
-        const totals = totalsByListing(items.map(row => Object.fromEntries(fields.map((field, index) => [field, row[index]]))));
-        const summary = `\n\n## 资金统计（元）\n\n| 代码 | 上榜原因 | 买入额 | 卖出额 | 净买入 |\n|---|---|---|---|---|\n${totals
-          .map(item => `| ${item.code} | ${item.reason} | ${fmt(item.buy)} | ${fmt(item.sell)} | ${fmt(item.buy - item.sell)} |`).join('\n')
-        }\n\n同一席位同时进入买入和卖出前五时只计一次。不同上榜原因的统计天数不同，不能相加。`;
-
-        // 收集所有股票代码并生成说明
-        const stockCodes: string[] = [];
-        for (const row of items) {
-          const obj: Record<string, any> = {};
-          fields.forEach((f: string, idx: number) => obj[f] = row[idx]);
-          if (obj.ts_code) {
-            stockCodes.push(String(obj.ts_code));
-          }
-        }
-        const stockExplanation = await resolveStockCodes(stockCodes);
-        
-        return { content: [ { type: 'text', text: `${title}\n\n${table}${summary}${stockExplanation}` } ] };
-      } finally {
-        clearTimeout(timeoutId);
-      }
+      const explanation = await resolveStockCodes(data.map(row => row.ts_code).filter(Boolean).map(String));
+      return { content: [{ type: 'text', text: `${title}\n\n${incompleteNotice(result)}${table}${summary}${explanation}` }] };
     } catch (error) {
       return failed(error, {
-        content: [ { type: 'text', text: `❌ 查询失败: ${error instanceof Error ? error.message : String(error)}` } ],
+        content: [{ type: 'text', text: `❌ 查询失败: ${error instanceof Error ? error.message : String(error)}` }],
         isError: true
       });
     }
   }
 };
-
-

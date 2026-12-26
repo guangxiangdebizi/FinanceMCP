@@ -8,11 +8,11 @@ export const marginTrade = {
     properties: {
       data_type: {
         type: "string",
-        description: "数据类型，可选值：margin_secs(融资融券标的股票)、margin(融资融券交易汇总)、margin_detail(融资融券交易明细)、slb_len_mm(做市借券交易汇总)"
+        description: "数据类型，可选值：margin_secs(融资融券标的股票)、margin(融资融券交易汇总)、margin_detail(融资融券交易明细)、slb_len_mm(做市借券交易汇总，Tushare 已停止更新，只有历史数据)"
       },
       ts_code: {
         type: "string",
-        description: "股票代码，如'000001.SZ'、'600000.SH'等（部分接口可选）"
+        description: "股票代码，如'000001.SZ'、'600000.SH'等。margin_detail 必填，margin_secs 和 slb_len_mm 可选；margin 是交易所汇总，不能填写"
       },
       start_date: {
         type: "string",
