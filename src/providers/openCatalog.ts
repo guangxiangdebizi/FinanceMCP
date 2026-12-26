@@ -3,7 +3,7 @@ import { convertUnit, parseNumber } from '../utils/units.js';
 import { CatalogSearchIndex, type LocalCatalog } from './catalogSearch.js';
 import type { SourceProvider } from './extension.js';
 import { getJson, getText, type OpenRequestOptions } from './openHttp.js';
-import { type ColumnMeta, type DataTable, ProviderError, type ProviderResult } from './types.js';
+import { type ColumnMeta, type DataTable, type ProviderContext, ProviderError, type ProviderResult } from './types.js';
 
 export interface OpenClient {
   json(url: string, options?: Pick<OpenRequestOptions, 'ttlMs' | 'headers'>): Promise<any>;
@@ -21,7 +21,7 @@ export interface OpenEndpoint {
   readonly aliases: string;
   readonly properties: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly required?: readonly string[];
-  run(args: Readonly<Record<string, any>>, client: OpenClient): Promise<{ readonly table: DataTable; readonly notes?: readonly string[] }>;
+  run(args: Readonly<Record<string, any>>, client: OpenClient, ctx: ProviderContext): Promise<{ readonly table: DataTable; readonly notes?: readonly string[] }>;
 }
 
 export function createOpenCatalog(id: string, label: string, endpoints: readonly OpenEndpoint[]): LocalCatalog {
@@ -55,7 +55,7 @@ export function createOpenCatalog(id: string, label: string, endpoints: readonly
       const { table, notes } = await endpoint.run(args, {
         json: (url, options) => getJson(url, { ...base, ...options }),
         text: (url, options) => getText(url, { ...base, ...options }),
-      });
+      }, ctx);
       if (table.rows.length === 0) throw new ProviderError('empty', `${name} 没有符合条件的数据`);
       return { kind: 'tables', tables: [table], notes };
     },

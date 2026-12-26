@@ -1,3 +1,4 @@
+import { createBarService } from './barService.js';
 import { DISABLED_SETTING, getEnabledProviders, getSourcePriority, getToolProfile, getView, isDisabled } from './config.js';
 import { executeCatalogTool, isCatalogTool, listCatalogTools } from './providers/catalogTools.js';
 import { createProviderContext, hasCredentials } from './providers/credentials.js';
@@ -59,8 +60,9 @@ function refusal(error: unknown): ToolResult {
 
 async function dispatchCatalogTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
   try {
+    const quotes = createBarService();
     const { provider, result } = await executeCatalogTool(
-      { tool: name, args }, getCatalogProviders(), createProviderContext, getToolProfile(),
+      { tool: name, args }, getCatalogProviders(), provider => ({ ...createProviderContext(provider), quotes }), getToolProfile(),
     );
     return annotateResult(renderResult(result, getView(args.view)), provider);
   } catch (error) {

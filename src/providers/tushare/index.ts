@@ -1,6 +1,7 @@
 import { toStockDataMinutesArgs } from '../../tools/stockDataDetail/minutesRequest.js';
 import { toStockDataArgs } from '../../tools/stockDataDetail/request.js';
 import { BUILTIN_FAILURE_REASONS, runBuiltinTool, type ToolRunner } from '../builtin.js';
+import { tushareBars } from './barSource.js';
 import { TUSHARE_CREDENTIAL, withTushareToken } from './config.js';
 import { MARKETS } from './quotes.js';
 import { blockTrade } from './tools/blockTrade.js';
@@ -148,4 +149,5 @@ export const tushareProvider: SourceProvider = {
     return !rules.length || rules.some(row => matchesCapability(row, request));
   },
   execute: (request, ctx) => withTushareToken(ctx, () => runBuiltinTool(RUNNERS, request)),
+  quotes: tushareBars,
 };

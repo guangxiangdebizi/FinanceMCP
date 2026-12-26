@@ -4,6 +4,7 @@
  * registered as is.
  */
 import type { Capability } from './capabilities.js';
+import type { BarSource } from '../quotes/types.js';
 import type { ToolResult } from '../toolResult.js';
 import type { DataProvider, ProviderErrorKind, ProviderResult } from './types.js';
 
@@ -43,6 +44,8 @@ export interface SourceProvider extends DataProvider {
   describeTool?(tool: ToolDefinition): ToolDefinition;
   /** Returns `tables`, so callers may pick a view while this source is the first choice. */
   readonly returnsTables?: boolean;
+  /** Price history in a common shape, for features that work across sources. */
+  readonly quotes?: BarSource;
   /** Wraps the tools shipped with FinanceMCP; see routeToolCall's third argument. */
   readonly builtin?: boolean;
 }

@@ -86,6 +86,14 @@ const VALUATION: Readonly<Record<string, readonly [column: string, unit?: Unit]>
   cap: ['total_mv', '万元'], float_cap: ['circ_mv', '万元'], turnover: ['turnover_rate'],
   pe_ttm: ['pe_ttm'], pb: ['pb'], ps_ttm: ['ps_ttm'], dv_ttm: ['dv_ttm'],
 };
+const LIMITS: Readonly<Record<string, readonly [column: string, unit?: Unit]>> = { up_limit: ['up_limit'], down_limit: ['down_limit'] };
+
+/** Further interfaces with one row per stock and day, and the fields they add. */
+export const EXTRAS = [{ api: 'daily_basic', fields: VALUATION }, { api: 'stk_limit', fields: LIMITS }] as const;
+export const extrasFor = (market: string, fields: ReadonlySet<string> | undefined) => (
+  market === 'cn' ? EXTRAS.filter(extra => Object.keys(extra.fields).some(name => fields?.has(name))) : []
+);
+export const extraColumns = (extra: typeof EXTRAS[number]) => `ts_code,trade_date,${Object.values(extra.fields).map(([name]) => name).join(',')}`;
 
 type DatedRow = TushareRow & { readonly time: string };
 type Rows = { readonly rows: readonly DatedRow[]; readonly truncated?: boolean };
@@ -121,7 +129,7 @@ function readRows({ api, fields, code, start, end, market, params, timeColumn = 
 
 const column = (rows: readonly TushareRow[], read: (row: TushareRow) => number | undefined) => Float64Array.from(rows, row => read(row) ?? NaN);
 
-const inBaseUnit = (value: unknown, unit: Unit) => {
+export const inBaseUnit = (value: unknown, unit: Unit) => {
   const number = parseNumber(value);
   return number === undefined ? undefined : convertUnit(number, unit, '元');
 };
@@ -137,15 +145,16 @@ function baseFields(rows: readonly TushareRow[], market: Market): Fields {
   return market.multiplied ? fields : withVwap(fields);
 }
 
-async function valuation(request: BarRequest, times: readonly string[]): Promise<Fields> {
-  const wanted = Object.entries(VALUATION).filter(([name]) => request.fields?.has(name));
-  if (request.market !== 'cn' || wanted.length === 0) return {};
-  const columns = Object.values(VALUATION).map(([name]) => name).join(',');
-  const { rows } = await readRows({ ...request, api: 'daily_basic', fields: `ts_code,trade_date,${columns}` });
-  const dates = rows.map(row => row.time);
-  return Object.fromEntries(wanted.map(([name, [source, unit]]) => [name, alignTo(times, {
-    times: dates, values: column(rows, row => (unit ? inBaseUnit(row[source], unit) : parseNumber(row[source]))),
-  })]));
+/** Fields that only some formulas need. Without the permission for them the formula says what it misses; the prices still stand. */
+async function extraFields(request: BarRequest, times: readonly string[]): Promise<Fields> {
+  const parts = await Promise.all(extrasFor(request.market, request.fields).map(async extra => {
+    const { rows } = await readRows({ ...request, api: extra.api, fields: extraColumns(extra) }).catch(() => ({ rows: [] as readonly DatedRow[] }));
+    const dates = rows.map(row => row.time);
+    return Object.fromEntries(Object.entries(extra.fields).map(([name, [source, unit]]) => [name, alignTo(times, {
+      times: dates, values: column(rows, row => (unit ? inBaseUnit(row[source], unit) : parseNumber(row[source]))),
+    })]));
+  }));
+  return Object.assign({}, ...parts);
 }
 
 /** Index levels on the stock's own trading days, so that a return across a halt spans the same days for both. */
@@ -174,15 +183,13 @@ export interface Quotes {
 const day = (time: string) => `${time.slice(0, 4)}-${time.slice(4, 6)}-${time.slice(6, 8)}`;
 
 /** Adjusted fields, or the unadjusted ones with the reason. */
-function adjusted(raw: Fields, times: readonly string[], adjust: Adjustment, market: Market, rows: readonly TushareRow[], factors: readonly DatedRow[] | undefined) {
+function adjusted(raw: Fields, times: readonly string[], adjust: Adjustment, market: Market, chain: ReturnType<typeof factorChain>, answered: boolean) {
   if (adjust === 'none') {
     const split = market.multiplied ? -1 : likelySplit(raw);
     const note = `${day(times[split] ?? '')} 价格突变而成交额没有，多半是拆股或送股；不复权时跨过这一天的指标会失真${market.factor ? '，可以加 adjust=qfq' : ''}`;
     return { fields: raw, adjust, notes: split > 0 ? [note] : [] };
   }
-  const known = factors && alignTo(times, { times: factors.map(row => row.time), values: column(factors, row => parseNumber(row[market.factor!.column])) });
-  const chain = factorChain(raw.close, known, market.exRights && column(rows, row => parseNumber(row.pre_close)));
-  if (!chain) return { fields: raw, adjust: 'none' as const, notes: [factors ? '有的交易日缺少复权因子，价格未复权' : '复权因子没有取到，价格未复权'] };
+  if (!chain) return { fields: raw, adjust: 'none' as const, notes: [answered ? '有的交易日缺少复权因子，价格未复权' : '复权因子没有取到，价格未复权'] };
   return { fields: adjustFields(raw, chain.factor, adjust), adjust, notes: chain.derived ? ['复权因子不全，缺的日子用交易所公布的除权昨收价推算'] : [] };
 }
 
@@ -191,7 +198,8 @@ export async function readQuotes(request: BarRequest): Promise<Quotes | undefine
   const { code } = request;
   const market = MARKETS[request.market];
   const adjust = request.adjust ?? market.adjust ?? 'none';
-  const factorOf = adjust === 'none' ? undefined : market.factor;
+  const withFactor = Boolean(request.fields?.has('factor') && market.factor);
+  const factorOf = adjust === 'none' && !withFactor ? undefined : market.factor;
   const [quotes, factors] = await Promise.all([
     readRows({ ...request, api: market.api, fields: market.fields }),
     // Prices are still useful when the factors cannot be read; the answer says what they are.
@@ -201,12 +209,18 @@ export async function readQuotes(request: BarRequest): Promise<Quotes | undefine
   if (rows.length === 0) return undefined;
 
   const times = rows.map(row => row.time);
-  const prices = adjusted(baseFields(rows, market), times, adjust, market, rows, factors?.rows);
-  const [extra, reference] = await Promise.all([valuation(request, times), references(request, times)]);
+  const raw = baseFields(rows, market);
+  const chain = factorOf && factorChain(
+    raw.close,
+    factors && alignTo(times, { times: factors.rows.map(row => row.time), values: column(factors.rows, row => parseNumber(row[factorOf.column])) }),
+    market.exRights && column(rows, row => parseNumber(row.pre_close)),
+  );
+  const prices = adjusted(raw, times, adjust, market, chain, Boolean(factors));
+  const [extra, reference] = await Promise.all([extraFields(request, times), references(request, times)]);
   const daily: Bars = {
     code,
     times,
-    fields: { ...prices.fields, ...extra, ...reference.fields },
+    fields: { ...prices.fields, ...extra, ...reference.fields, ...(withFactor && chain && { factor: chain.factor }) },
     units: { volume: market.volume?.name ?? '', amount: market.currency },
     adjust: prices.adjust,
     live: isOpenDay(request.market, times[times.length - 1]),

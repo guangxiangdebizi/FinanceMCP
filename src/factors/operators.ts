@@ -64,6 +64,16 @@ const always = () => true;
 /** TongDaXin writes a window of 0 for "since the first bar". */
 const fromStart = ([n]: readonly number[]) => n === 0;
 
+/**
+ * Adjusted prices that are equal on paper differ in the last bits, and a typical price that did not move
+ * would count as up or down. Real quotes never lie this close together.
+ */
+const EQUAL = 1e-9;
+const NOISE = 1e-12;
+const size = (a: number, b: number) => Math.max(Math.abs(a), Math.abs(b));
+const same = (a: number, b: number) => Math.abs(a - b) <= EQUAL * size(a, b);
+const minus = (a: number, b: number) => (Math.abs(a - b) <= NOISE * size(a, b) ? 0 : a - b);
+
 const fold = (x: Series, from: number, to: number, start: number, step: (state: number, value: number) => number) => {
   let state = start;
   for (let i = from; i < to; i += 1) state = step(state, x[i]);
@@ -74,17 +84,17 @@ const holds = (value: number) => value !== 0;
 
 const POINT: readonly PointOperator[] = [
   point('+', 'x x', '加', (a, b) => a + b),
-  point('-', 'x x', '减', (a, b) => a - b),
+  point('-', 'x x', '减', minus),
   point('*', 'x x', '乘', (a, b) => a * b),
   point('/', 'x x', '除，分母为 0 时没有值', (a, b) => a / b),
   point('% mod', 'x x', '取余', (a, b) => a % b),
   point('^ pow power', 'x x', '乘方', (a, b) => a ** b),
-  point('<', 'x x', '小于', strict((a, b) => Number(a < b))),
-  point('<=', 'x x', '不大于', strict((a, b) => Number(a <= b))),
-  point('>', 'x x', '大于', strict((a, b) => Number(a > b))),
-  point('>=', 'x x', '不小于', strict((a, b) => Number(a >= b))),
-  point('==', 'x x', '等于', strict((a, b) => Number(a === b))),
-  point('!=', 'x x', '不等于', strict((a, b) => Number(a !== b))),
+  point('<', 'x x', '小于', strict((a, b) => Number(a < b && !same(a, b)))),
+  point('<=', 'x x', '不大于', strict((a, b) => Number(a < b || same(a, b)))),
+  point('>', 'x x', '大于', strict((a, b) => Number(a > b && !same(a, b)))),
+  point('>=', 'x x', '不小于', strict((a, b) => Number(a > b || same(a, b)))),
+  point('==', 'x x', '等于', strict((a, b) => Number(same(a, b)))),
+  point('!=', 'x x', '不等于', strict((a, b) => Number(!same(a, b)))),
   point('&& and', 'x x*', '并且', strict((...values) => Number(values.every(holds)))),
   point('|| or', 'x x*', '或者', strict((...values) => Number(values.some(holds)))),
   point('not', 'x', '取反', strict(a => Number(a === 0))),
@@ -125,11 +135,11 @@ const TIME: readonly TimeOperator[] = [
   }),
   time('delta diff', 'x n=1', '与 n 日前之差', n => n, ([x], n) => {
     const before = k.delay(x, n);
-    return x.map((value, index) => value - before[index]);
+    return x.map((value, index) => minus(value, before[index]));
   }),
   time('pct pct_change', 'x n=1', '比 n 日前变化多少，0.05 表示 5%', n => n, ([x], n) => {
     const before = k.delay(x, n);
-    return x.map((value, index) => value / before[index] - 1);
+    return x.map((value, index) => minus(value / before[index], 1));
   }),
   time('sum ts_sum', 'x n', 'n 日之和；n=0 从头累计', full,
     ([x], n) => (n === 0 ? k.accumulate(x, 0, add) : k.sum(x, n)),
@@ -216,7 +226,7 @@ const TIME: readonly TimeOperator[] = [
 
 function crossing(a: Series, b: Series): Series {
   return a.map((value, index) => {
-    const [now, before] = [value - b[index], index === 0 ? NaN : a[index - 1] - b[index - 1]];
+    const [now, before] = [minus(value, b[index]), index === 0 ? NaN : minus(a[index - 1], b[index - 1])];
     return Number.isNaN(now) || Number.isNaN(before) ? NaN : Number(now > 0 && before <= 0);
   });
 }

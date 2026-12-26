@@ -11,11 +11,24 @@ export interface Instrument {
   field(name: string): Series | undefined;
 }
 
+/**
+ * How the entries of a panel fit together. One security can appear several times, once for each stretch of
+ * days with the same adjustment factor; `owner` says which security an entry belongs to and `from` where its
+ * own stretch starts. Earlier bars of the entry only warm the operators up.
+ */
+export interface Calendar {
+  readonly dates: number;
+  /** For every entry the date of each of its bars. */
+  readonly rows: readonly Int32Array[];
+  readonly owner: Int32Array;
+  readonly from: Int32Array;
+}
+
 export interface Panel {
   readonly instruments: readonly Instrument[];
-  /** Number of dates on the shared calendar, and for every instrument the date of each of its bars. */
-  readonly calendar?: { readonly dates: number; readonly rows: readonly Int32Array[] };
-  /** Group label of every instrument, by grouping name. */
+  /** Only a panel with a calendar can compare securities with each other. */
+  readonly calendar?: Calendar;
+  /** Group label of every security, by grouping name. */
   readonly groups?: Readonly<Record<string, readonly string[]>>;
 }
 
@@ -58,35 +71,45 @@ function applyCross(operator: CrossOperator, input: readonly Series[], numbers: 
   const { calendar } = panel;
   if (!calendar) throw new FormulaError(`${operator.names[0]} 要和其他标的比较，单只标的算不出来`);
   const labels = group === undefined ? undefined : panel.groups?.[group];
-  const starts = new Int32Array(calendar.dates + 1);
-  input.forEach((series, which) => series.forEach((value, index) => {
-    if (Number.isFinite(value)) starts[calendar.rows[which][index] + 1] += 1;
-  }));
-  for (let date = 0; date < calendar.dates; date += 1) starts[date + 1] += starts[date];
+  if (operator.args.includes('g') && !labels) throw new FormulaError(`${operator.names[0]} 需要行业分类，当前股票池没有`);
 
+  const { dates, rows, owner, from: own } = calendar;
+  const each = (visit: (which: number, date: number, value: number) => void) => input.forEach((series, which) => {
+    for (let index = own[which]; index < series.length; index += 1) if (Number.isFinite(series[index])) visit(owner[which], rows[which][index], series[index]);
+  });
+  const starts = new Int32Array(dates + 1);
+  each((_, date) => { starts[date + 1] += 1; });
+  for (let date = 0; date < dates; date += 1) starts[date + 1] += starts[date];
   const next = starts.slice(0, -1);
-  const [values, owner, position] = [new Float64Array(starts[calendar.dates]), new Int32Array(starts[calendar.dates]), new Int32Array(starts[calendar.dates])];
-  input.forEach((series, which) => series.forEach((value, index) => {
-    if (!Number.isFinite(value)) return;
-    const slot = next[calendar.rows[which][index]]++;
+  const [values, member] = [new Float64Array(starts[dates]), new Int32Array(starts[dates])];
+  each((security, date, value) => {
+    const slot = next[date]++;
     values[slot] = value;
-    owner[slot] = which;
-    position[slot] = index;
-  }));
+    member[slot] = security;
+  });
 
-  const result = input.map(series => empty(series.length));
-  for (let date = 0; date < calendar.dates; date += 1) {
+  // The result belongs to the security, whatever the prices of its entries were scaled to.
+  const securities = owner.reduce((count, which) => Math.max(count, which + 1), 0);
+  const results = Array.from({ length: securities }, () => empty(dates));
+  for (let date = 0; date < dates; date += 1) {
     const [from, to] = [starts[date], starts[date + 1]];
     if (from === to) continue;
-    // Without industry data the whole universe is one group; the caller is told.
-    const groups = operator.args.includes('g')
-      ? Array.from(owner.subarray(from, to), which => labels?.[which] ?? '')
-      : undefined;
+    const groups = labels && Array.from(member.subarray(from, to), which => labels[which]);
     operator.run(values.slice(from, to), numbers, groups).forEach((value, offset) => {
-      result[owner[from + offset]][position[from + offset]] = clean(value);
+      results[member[from + offset]][date] = clean(value);
     });
   }
-  return result;
+  return input.map((series, which) => series.map((_, index) => results[owner[which]][rows[which][index]]));
+}
+
+/** One row of dates per security, put together from the stretches its entries are responsible for. */
+export function byDate(results: readonly Series[], { dates, rows, owner, from }: Calendar): Series[] {
+  const securities = owner.reduce((count, which) => Math.max(count, which + 1), 0);
+  const table = Array.from({ length: securities }, () => empty(dates));
+  results.forEach((series, which) => {
+    for (let index = from[which]; index < series.length; index += 1) table[owner[which]][rows[which][index]] = series[index];
+  });
+  return table;
 }
 
 function readField(name: string, panel: Panel): Series[] {
