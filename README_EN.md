@@ -204,6 +204,8 @@ With a token there are two ways to use it:
 
 Search with `data_api_search` (Chinese keywords work best, e.g. `龙虎榜`), read the parameters with `data_api_describe`, then fetch with `data_api_call`. The tool list grows by these three only, however many interfaces there are.
 
+For current Aave V3 USDC supply APY, variable borrowing APR and pool liquidity, call `data_api_call` with `{"name":"bitpont.aave_usdc","arguments":{}}`. The default compares [Ethereum](https://www.bitpont.com/earn/ethereum/aave/usdc/) and [Base](https://www.bitpont.com/earn/base/aave/usdc/). Set `network` inside `arguments` to `ethereum` or `base` for one chain. No wallet address or key is needed.
+
 With Gildata configured, the five regular tools above automatically narrow their options and examples to the available sources. Gildata alone requires `ts_code` for the company profile and three core statements. Public sources such as Binance may still handle other markets. Daily-only adapters reject weekly and monthly requests. Set `FINANCE_TOOL_PROFILE=lean` or `X-Finance-Tool-Profile: lean` to use concise descriptions with other sources too. Use `full` for legacy common-tool descriptions or `core` to hide catalogs.
 
 For example, `data_api_search` with `{"query":"港股公司简介","detail":"schema"}` includes the first candidate's input schema. Check the market and topic before using `data_api_call`. Describe a different candidate if needed. Omitting `detail` keeps the summary table.

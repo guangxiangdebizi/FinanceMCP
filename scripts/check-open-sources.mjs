@@ -23,6 +23,7 @@ const EXAMPLES = {
   'polymarket.order_book': async () => ({ slug: (await top()).slug, limit: 3 }),
   'binance.ticker_24h': { symbols: ['BTCUSDT', 'ETH-USDT'] },
   'binance.order_book': { symbol: 'BTCUSDT', limit: 3 },
+  'bitpont.aave_usdc': {},
   'alternativeme.fear_greed': { limit: 3 },
   'secedgar.filings': { company: 'AAPL', form: '10-K', limit: 3 },
   'secedgar.financial_concept': [

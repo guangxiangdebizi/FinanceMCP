@@ -18,8 +18,8 @@ const MARKETS = {
     others: words(STOCK_MARKETS),
   },
   加密货币: {
-    named: words('加密|数字货币|虚拟货币|币圈|币安|币价|比特币|以太|狗狗币|稳定币|\\b(?:BTC|ETH|SOL|XRP|DOGE|BNB|USDT|crypto)'),
-    others: words(STOCK_MARKETS, '美股|股市|大盘|\\bVIX\\b'),
+    named: words('加密|数字货币|虚拟货币|币圈|币安|币价|比特币|以太|狗狗币|稳定币|\\b(?:BTC|ETH|SOL|XRP|DOGE|BNB|USDT|USDC|AAVE|crypto)'),
+    others: words(STOCK_MARKETS, '美股|股市|大盘|LPR|SHIBOR|HIBOR|SOFR|EFFR|\\bVIX\\b'),
   },
 } as const;
 

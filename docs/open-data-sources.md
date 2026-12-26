@@ -13,6 +13,7 @@
 | Polymarket | 搜索、热门市场、事件概率、概率走势、盘口 | 不通 | [条款](https://polymarket.com/tos)禁止资本市场专业机构和行情分发商使用其数据，除非另有书面许可 |
 | Binance 现货 | 24 小时行情、盘口；K 线走 `stock_data` | 通 | [官方纯行情域名](https://developers.binance.com/docs/binance-spot-api-docs/faqs/market_data_only)，不需要账号 |
 | Alternative.me | 加密恐惧与贪婪指数 | 通 | [可商用，须在数据旁注明来源](https://alternative.me/crypto/fear-and-greed-index/) |
+| Bitpont | Aave V3 原生 USDC 存款 APY、浮动借款 APR、可用流动性及储备状态 | 未测试 | [使用条款](https://www.bitpont.com/terms/)，注意 API 访问限制 |
 | SEC EDGAR | 公告列表、财务科目历史、全文检索 | 通 | [每秒最多 10 次请求](https://www.sec.gov/about/developer-resources)，建议设置 `SEC_USER_AGENT` |
 | 美国财政部 | 收益率曲线、国债总额、平均利率 | 通 | [可自由使用和再分发](https://fiscaldata.treasury.gov/api-documentation/) |
 | 纽约联储 | 联邦基金利率、SOFR 等 | 通 | [可用于商业，须附声明](https://www.newyorkfed.org/privacy/termsofuse) |
@@ -21,6 +22,8 @@
 | Frankfurter | 欧洲央行参考汇率 | 通，较慢 | [可商用](https://frankfurter.dev/) |
 
 \* 2026-12-23 从上海一条宽带直连各站点测得，只测了一次，不代表所有网络。
+
+用 `data_api_call` 传入 `{"name":"bitpont.aave_usdc","arguments":{}}` 可对比[以太坊](https://www.bitpont.com/earn/ethereum/aave/usdc/)与 [Base](https://www.bitpont.com/earn/base/aave/usdc/) 的当前储备。只查一条链时，在 `arguments` 中传入 `"network":"ethereum"` 或 `"network":"base"`。无需钱包地址。
 
 条款会变，商用前请自行核对。
 
