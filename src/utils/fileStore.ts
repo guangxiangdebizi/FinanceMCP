@@ -34,13 +34,18 @@ export class FileStore {
     return join(this.options.directory, name.slice(0, 2), name.slice(2) + EXTENSION);
   }
 
+  private markUsed(path: string): Promise<void> {
+    const now = new Date(this.now());
+    return utimes(path, now, now);
+  }
+
   async read<T>(key: string): Promise<{ readonly value: T; readonly savedAt: number } | undefined> {
     const path = this.path(key);
     try {
       const entry = JSON.parse((await decompress(await readFile(path))).toString('utf8'));
       if (entry.key !== key) return undefined;
-      const age = this.now() - (await stat(path)).atimeMs;
-      if (age > HOUR) await utimes(path, new Date(this.now()), new Date(entry.savedAt));
+      // Many file systems do not record when a file was read, so the time of last use is set here.
+      if (this.now() - (await stat(path)).atimeMs > HOUR) await this.markUsed(path);
       return entry;
     } catch (error) {
       // A missing file is the normal case; an unreadable one is as good as missing and gets replaced.
@@ -58,6 +63,7 @@ export class FileStore {
       await mkdir(dirname(path), { recursive: true });
       await writeFile(draft, await compress(JSON.stringify({ key, savedAt: this.now(), value })));
       await rename(draft, path);
+      await this.markUsed(path);
     } catch (error) {
       await rm(draft, { force: true }).catch(() => undefined);
       const { code } = error as NodeJS.ErrnoException;
