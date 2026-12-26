@@ -83,6 +83,8 @@ test('an empty answer goes on to the next source instead of being passed on as d
     assert.equal(isError, false, JSON.stringify(result));
     assert.match(text, /Qveris（没有返回数据） → Binance（成功）/);
   }
-  qveris(t, [crypto], { result: { data: [{ close: 0 }] } });
-  assert.match((await invoke('stock_data', candles)).text, /^数据来源: Qveris/);
+  for (const result of [{ data: [{ close: 0 }] }, { symbol: 'BTC', name: 'Bitcoin', items: [] }]) {
+    qveris(t, [crypto], { result });
+    assert.match((await invoke('stock_data', candles)).text, /^数据来源: Qveris/, JSON.stringify(result));
+  }
 });

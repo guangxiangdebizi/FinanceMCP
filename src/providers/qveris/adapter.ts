@@ -446,14 +446,14 @@ function notesFor(capability: QverisCapability, request: CanonicalRequest): stri
   ];
 }
 
-const PAYLOAD_KEYS = ['data', 'results', 'result', 'items', 'rows', 'values'];
+const ENVELOPE_KEYS = ['data', 'results', 'result'];
 
-/** A call that found nothing: null, an empty list, or an envelope around one. */
+/** A call that found nothing: null, an empty list, or an envelope around one. A profile with one empty list in it is data. */
 function isEmptyResult(result: unknown): boolean {
   if (isBlank(result)) return true;
   if (typeof result !== 'object' || result === null || Array.isArray(result)) return false;
   const envelope = result as Record<string, unknown>;
-  const payload = PAYLOAD_KEYS.filter(key => Object.hasOwn(envelope, key)).map(key => envelope[key]);
+  const payload = ENVELOPE_KEYS.filter(key => Object.hasOwn(envelope, key)).map(key => envelope[key]);
   return (payload.length > 0 ? payload : Object.values(envelope)).every(isEmptyResult);
 }
 

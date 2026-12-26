@@ -49,7 +49,7 @@ function statusError(label: string, response: Response): ProviderError {
   const rule = STATUS_RULES.find(item => status >= item.from && status <= item.to);
   const asked = retryAfterMs(response);
   const code = rule && rule.from === rule.to ? '' : `（HTTP ${status}）`;
-  const when = asked === undefined ? '稍后' : ` ${Math.ceil(convertUnit(asked, '毫秒', '秒'))} 秒后`;
+  const when = !asked ? '稍后' : ` ${Math.ceil(convertUnit(asked, '毫秒', '秒'))} 秒后`;
   const advice = rule?.transient || asked !== undefined ? `，请${when}再试` : '';
   return new ProviderError(
     rule?.kind ?? 'unavailable', `${label} ${rule?.message ?? '没有正常返回'}${code}${advice}`, asked ?? (rule?.transient && RETRY_DELAY_MS),

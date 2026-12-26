@@ -165,7 +165,7 @@ test('"not now" is asked once more, a refusal or a timeout is not', async t => {
     else assert.deepEqual([isError, rows[0].value], [false, 10]);
   }
   for (const status of [500, 503]) {
-    const requests = stubFetch(t, busy(status));
+    const requests = stubFetch(t, busy(status, { 'Retry-After': '0' }));
     assert.match((await callOpen('alternativeme.fear_greed')).text, new RegExp(`服务暂时不可用（HTTP ${status}），请稍后再试`));
     assert.equal(requests.length, 2);
   }
