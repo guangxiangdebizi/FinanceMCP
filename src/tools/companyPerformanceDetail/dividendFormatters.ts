@@ -1,34 +1,24 @@
-// 分红送股格式化函数模块
-// 用于处理分红送股数据展示
+import type { TushareRow } from '../../providers/tushare/client.js';
+import { column, record } from '../../providers/tushare/display.js';
+import { shown } from '../../providers/tushare/figures.js';
 
-// 辅助函数：格式化数字
-function formatNumber(num: any): string {
-  if (num === null || num === undefined || num === '') return 'N/A';
-  const number = parseFloat(num);
-  if (isNaN(number)) return 'N/A';
-  return number.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
-}
+/** 接口给的是每股数，不是每 10 股。 */
+const DIVIDEND = [
+  column('公告日期', 'ann_date'),
+  column('实施进度', 'div_proc'),
+  column('每股送转', 'stk_div', value => shown(value, '股')),
+  column('每股送股', 'stk_bo_rate', value => shown(value, '股')),
+  column('每股转增', 'stk_co_rate', value => shown(value, '股')),
+  column('每股分红（税后）', 'cash_div', value => shown(value, '元')),
+  column('每股分红（税前）', 'cash_div_tax', value => shown(value, '元')),
+  column('股权登记日', 'record_date'),
+  column('除权除息日', 'ex_date'),
+  column('派息日', 'pay_date'),
+  column('红股上市日', 'div_listdate'),
+  column('实施公告日', 'imp_ann_date'),
+  column('基准日', 'base_date'),
+  column('基准股本', 'base_share', value => shown(value, '万股')),
+];
 
-// 格式化分红送股数据
-export function formatDividend(data: any[]): string {
-  let output = '';
-  
-  for (const item of data) {
-    output += ` ${item.end_date} 分红方案\n`;
-    output += `公告日期: ${item.ann_date}  实施进度: ${item.div_proc || 'N/A'}\n`;
-    
-    if (item.stk_div) output += `每股送转: ${item.stk_div}股\n`;
-    if (item.stk_bo_rate) output += `每股送股: ${item.stk_bo_rate}股\n`;
-    if (item.stk_co_rate) output += `每股转增: ${item.stk_co_rate}股\n`;
-    if (item.cash_div) output += `每股分红（税后）: ${item.cash_div}元\n`;
-    if (item.cash_div_tax) output += `每股分红（税前）: ${item.cash_div_tax}元\n`;
-    
-    if (item.record_date) output += `股权登记日: ${item.record_date}\n`;
-    if (item.ex_date) output += `除权除息日: ${item.ex_date}\n`;
-    if (item.pay_date) output += `派息日: ${item.pay_date}\n`;
-    
-    output += '\n';
-  }
-  
-  return output;
-}
+export const formatDividend = (rows: readonly TushareRow[]) =>
+  rows.map(row => `### ${shown(row.end_date)} 分红方案\n\n${record(DIVIDEND, row)}\n`).join('');

@@ -1,82 +1,74 @@
-// 业绩预告和业绩快报格式化函数模块
-// 用于处理业绩预告和业绩快报数据展示
+import type { TushareRow } from '../../providers/tushare/client.js';
+import { column, grouped, isMissing, record, yuanInWan, type Column } from '../../providers/tushare/display.js';
+import { MISSING, shown } from '../../providers/tushare/figures.js';
 
-// 辅助函数：格式化数字
-function formatNumber(num: any): string {
-  if (num === null || num === undefined || num === '') return 'N/A';
-  const number = parseFloat(num);
-  if (isNaN(number)) return 'N/A';
-  return number.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
-}
+type Show = (value: unknown) => string;
 
-function formatYuanAsWan(num: any): string {
-  const value = Number(num);
-  return Number.isFinite(value) ? formatNumber(value / 10000) : 'N/A';
-}
+const withUnit = (show: Show, unit: string): Show => value => (isMissing(value) ? MISSING : `${show(value)}${unit}`);
+const wan = withUnit(yuanInWan, ' 万元');
+const yuan = withUnit(shown, ' 元');
+const percent = withUnit(shown, '%');
 
-// 辅助函数：获取预告类型描述
-function getForecastType(type: string): string {
-  const typeMap: Record<string, string> = {
-    '1': '预增',
-    '2': '预减',
-    '3': '扭亏',
-    '4': '首亏',
-    '5': '续亏',
-    '6': '续盈',
-    '7': '略增',
-    '8': '略减'
+/** 上下限可能只披露一个，写成 ≥ 或 ≤，不丢掉已知的一边。 */
+function range(title: string, [low, high]: readonly [string, string], show: Show, unit: string): Column {
+  return {
+    title,
+    cell: row => {
+      const [from, to] = [row[low], row[high]];
+      if (isMissing(from) && isMissing(to)) return MISSING;
+      if (isMissing(to)) return `≥ ${show(from)}${unit}`;
+      return isMissing(from) ? `≤ ${show(to)}${unit}` : `${show(from)}${unit === '%' ? unit : ''} ~ ${show(to)}${unit}`;
+    },
   };
-  return typeMap[type] || type;
 }
 
-// 格式化业绩预告数据
-export function formatForecast(data: any[]): string {
-  let output = '';
-  
-  for (const item of data) {
-    output += ` ${item.end_date} 期间预告\n`;
-    output += `公告日期: ${item.ann_date}  预告类型: ${getForecastType(item.type)}\n`;
-    
-    if (item.p_change_min !== null && item.p_change_max !== null) {
-      output += `净利润变动幅度: ${item.p_change_min}% ~ ${item.p_change_max}%\n`;
-    }
-    if (item.net_profit_min !== null && item.net_profit_max !== null) {
-      output += `预计净利润: ${formatNumber(item.net_profit_min)} ~ ${formatNumber(item.net_profit_max)} 万元\n`;
-    }
-    if (item.last_parent_net) output += `上年同期净利润: ${formatNumber(item.last_parent_net)} 万元\n`;
-    if (item.summary) output += `业绩预告摘要: ${item.summary}\n`;
-    if (item.change_reason) output += `变动原因: ${item.change_reason}\n`;
-    
-    output += '\n';
-  }
-  
-  return output;
-}
+const FORECAST = [
+  column('公告日期', 'ann_date'),
+  column('首次公告日', 'first_ann_date'),
+  column('预告类型', 'type'),
+  range('净利润变动幅度', ['p_change_min', 'p_change_max'], shown, '%'),
+  range('预计净利润', ['net_profit_min', 'net_profit_max'], grouped, ' 万元'),
+  column('上年同期净利润', 'last_parent_net', withUnit(grouped, ' 万元')),
+  column('业绩预告摘要', 'summary'),
+  column('变动原因', 'change_reason'),
+];
 
-// 格式化业绩快报数据
-export function formatExpress(data: any[]): string {
-  let output = '';
-  
-  for (const item of data) {
-    output += ` ${item.end_date} 期间快报\n`;
-    output += `公告日期: ${item.ann_date}\n\n`;
-    
-    if (item.revenue) output += `营业收入: ${formatYuanAsWan(item.revenue)} 万元\n`;
-    if (item.operate_profit) output += `营业利润: ${formatYuanAsWan(item.operate_profit)} 万元\n`;
-    if (item.total_profit) output += `利润总额: ${formatYuanAsWan(item.total_profit)} 万元\n`;
-    if (item.n_income) output += `净利润: ${formatYuanAsWan(item.n_income)} 万元\n`;
-    if (item.total_assets) output += `总资产: ${formatYuanAsWan(item.total_assets)} 万元\n`;
-    if (item.total_hldr_eqy_exc_min_int) output += `股东权益: ${formatYuanAsWan(item.total_hldr_eqy_exc_min_int)} 万元\n`;
-    if (item.diluted_eps) output += `每股收益: ${item.diluted_eps} 元\n`;
-    if (item.diluted_roe) output += `净资产收益率: ${item.diluted_roe}%\n`;
-    
-    // 同比增长率
-    if (item.yoy_dedu_np) output += `归母净利润同比增长: ${item.yoy_dedu_np}%\n`;
-    if (item.yoy_net_profit) output += `去年同期修正后净利润: ${formatYuanAsWan(item.yoy_net_profit)} 万元\n`;
-    if (item.yoy_sales) output += `营收同比增长: ${item.yoy_sales}%\n`;
-    
-    output += '\n';
-  }
-  
-  return output;
-}
+const EXPRESS = [
+  column('公告日期', 'ann_date'),
+  column('营业收入', 'revenue', wan),
+  column('营业利润', 'operate_profit', wan),
+  column('利润总额', 'total_profit', wan),
+  column('净利润', 'n_income', wan),
+  column('总资产', 'total_assets', wan),
+  column('归母股东权益(不含少数股东)', 'total_hldr_eqy_exc_min_int', wan),
+  column('每股收益(摊薄)', 'diluted_eps', yuan),
+  column('净资产收益率(摊薄)', 'diluted_roe', percent),
+  column('每股净资产', 'bps', yuan),
+  column('营收同比增长', 'yoy_sales', percent),
+  column('营业利润同比增长', 'yoy_op', percent),
+  column('利润总额同比增长', 'yoy_tp', percent),
+  column('归母净利润同比增长', 'yoy_dedu_np', percent),
+  column('每股收益同比增长', 'yoy_eps', percent),
+  // 官方写“同比增减”，没有说明单位，不加百分号
+  column('加权平均净资产收益率同比增减', 'yoy_roe'),
+  column('总资产较年初增长', 'growth_assets', percent),
+  column('归母股东权益较年初增长', 'yoy_equity', percent),
+  column('每股净资产较年初增长', 'growth_bps', percent),
+  column('去年同期营业收入', 'or_last_year', wan),
+  column('去年同期营业利润', 'op_last_year', wan),
+  column('去年同期利润总额', 'tp_last_year', wan),
+  column('去年同期净利润', 'np_last_year', wan),
+  column('去年同期修正后净利润', 'yoy_net_profit', wan),
+  column('去年同期每股收益', 'eps_last_year', yuan),
+  column('期初净资产', 'open_net_assets', wan),
+  column('期初每股净资产', 'open_bps', yuan),
+  column('是否审计', 'is_audit', value => ({ 0: '否', 1: '是' })[String(value)] ?? shown(value)),
+  column('业绩简要说明', 'perf_summary'),
+  column('备注', 'remark'),
+];
+
+const reports = (kind: string, columns: readonly Column[], rows: readonly TushareRow[]) =>
+  rows.map(row => `### ${shown(row.end_date)} ${kind}\n\n${record(columns, row)}\n`).join('');
+
+export const formatForecast = (rows: readonly TushareRow[]) => reports('期间预告', FORECAST, rows);
+export const formatExpress = (rows: readonly TushareRow[]) => reports('期间快报', EXPRESS, rows);

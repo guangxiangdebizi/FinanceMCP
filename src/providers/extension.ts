@@ -4,8 +4,9 @@
  * registered as is.
  */
 import type { Capability } from './capabilities.js';
+import type { BarRequest, Bars, Groups, PanelResult, Universe } from '../quotes/types.js';
 import type { ToolResult } from '../toolResult.js';
-import type { DataProvider, ProviderErrorKind, ProviderResult } from './types.js';
+import type { DataProvider, ProviderContext, ProviderErrorKind, ProviderResult } from './types.js';
 
 export { matchesCapability, matchesConditions, type Capability } from './capabilities.js';
 
@@ -23,6 +24,21 @@ export interface ToolDefinition {
   readonly name: string;
   readonly description: string;
   readonly inputSchema: { readonly properties?: unknown; readonly [key: string]: unknown };
+}
+
+/** Optional part of a source: lets other features read its prices without knowing the source. */
+export interface BarSource {
+  readonly markets: readonly string[];
+  supports(request: Pick<BarRequest, 'market' | 'timeframe' | 'adjust'>): boolean;
+  /** Throws ProviderError `empty` when there are no bars. */
+  bars(request: BarRequest, ctx: ProviderContext): Promise<Bars>;
+  /** Many instruments at once, when that is cheaper than one call each. Stops at `deadline`; what was fetched stays in the local store. */
+  panel?(requests: readonly BarRequest[], deadline: number, ctx: ProviderContext): Promise<PanelResult | undefined>;
+  /** Names this source accepts as a universe, for the caller to choose from. */
+  readonly universes?: string;
+  /** Undefined when the name means nothing to this source. */
+  universe?(name: string, date: string, ctx: ProviderContext): Promise<Universe | undefined>;
+  groups?(codes: readonly string[], market: string, date: string, ctx: ProviderContext): Promise<Groups | undefined>;
 }
 
 export interface SourceProvider extends DataProvider {
@@ -43,6 +59,8 @@ export interface SourceProvider extends DataProvider {
   describeTool?(tool: ToolDefinition): ToolDefinition;
   /** Returns `tables`, so callers may pick a view while this source is the first choice. */
   readonly returnsTables?: boolean;
+  /** Price history in a common shape, for features that work across sources. */
+  readonly quotes?: BarSource;
   /** Wraps the tools shipped with FinanceMCP; see routeToolCall's third argument. */
   readonly builtin?: boolean;
 }

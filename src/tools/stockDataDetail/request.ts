@@ -1,18 +1,14 @@
+/** The part of stock_data that every source shares: checked arguments, default range, history for the factors. */
+import { planFactors, type FactorPlan } from '../../factors/request.js';
+import { fieldsOf } from '../../factors/compile.js';
+import { FormulaError } from '../../factors/syntax.js';
+import { addMonths, marketToday, periodOf, startWithHistory } from '../../quotes/sessions.js';
+import { ADJUSTMENTS, type Adjustment, type BarRequest, type Timeframe } from '../../quotes/types.js';
+import { failed, invalidInput } from '../../utils/failure.js';
 import {
-  InvalidToolInputError,
-  STOCK_MARKET_TYPES,
-  normalizeEnumInput,
-  normalizeFinancialCode,
-  normalizeOptionalDate,
-  normalizeOptionalEnumInput,
-  normalizeOptionalIndicatorList,
+  STOCK_MARKET_TYPES, normalizeEnumInput, normalizeFinancialCode, normalizeOptionalDate, normalizeOptionalEnumInput, normalizeOptionalIndicatorList,
 } from '../../utils/inputValidation.js';
-import { calculateExtendedStartDate, type Timeframe } from './dataCalculator.js';
-import { requiredBars } from './indicators.js';
-import { splitIndicators } from './paramParser.js';
-import { failed } from '../../utils/failure.js';
 
-/** stock_data 的来源无关部分：入参归一化、默认区间、指标所需的扩展区间、失败文案。 */
 export type StockDataArgs = {
   code: string;
   market_type: string;
@@ -20,66 +16,75 @@ export type StockDataArgs = {
   end_date?: string;
   indicators?: string;
   timeframe?: string;
+  adjust?: string;
 };
 
 export function toStockDataArgs(args: Readonly<Record<string, any>>): StockDataArgs {
+  const text = (name: string) => (args?.[name] ? String(args[name]) : undefined);
   return {
     code: String(args?.code),
     market_type: String(args?.market_type),
-    start_date: args?.start_date ? String(args.start_date) : undefined,
-    end_date: args?.end_date ? String(args.end_date) : undefined,
-    indicators: args?.indicators ? String(args.indicators) : undefined,
-    timeframe: args?.timeframe ? String(args.timeframe) : undefined,
+    start_date: text('start_date'),
+    end_date: text('end_date'),
+    indicators: text('indicators'),
+    timeframe: text('timeframe'),
+    adjust: text('adjust'),
   };
 }
 
-export function prepareStockDataRequest(input: StockDataArgs) {
-  const marketType = normalizeEnumInput(input.market_type, STOCK_MARKET_TYPES, 'market_type');
-  const args: StockDataArgs = {
-    ...input,
-    code: normalizeFinancialCode(input.code, { allowSlash: marketType === 'crypto' }),
-    market_type: marketType,
-    start_date: normalizeOptionalDate(input.start_date, 'start_date'),
-    end_date: normalizeOptionalDate(input.end_date, 'end_date'),
-    indicators: normalizeOptionalIndicatorList(input.indicators),
-    timeframe: normalizeOptionalEnumInput(input.timeframe, ['daily', 'weekly', 'monthly'] as const, 'timeframe'),
-  };
-  console.log(`使用的市场类型: ${marketType}`);
+export const EMPTY_PLAN: FactorPlan = { items: [], bars: 0 };
 
-  const requestedIndicators = args.indicators ? splitIndicators(args.indicators) : [];
-  console.log('请求的技术指标:', requestedIndicators);
-
-  const compactDate = (date: Date) => date.toISOString().slice(0, 10).replace(/-/g, '');
-  const oneMonthAgo = new Date();
-  oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-  // 用户请求的时间范围
-  const userStartDate = args.start_date || compactDate(oneMonthAgo);
-  const userEndDate = args.end_date || compactDate(new Date());
-
-  // 如果有技术指标请求，计算需要的历史数据并扩展获取范围
-  let actualStartDate = userStartDate;
-  if (requestedIndicators.length > 0) {
-    const bars = requiredBars(requestedIndicators);
-    // 只有 A 股支持周线和月线，其他市场总是返回日线
-    const timeframe = marketType === 'cn' ? (args.timeframe as Timeframe | undefined) : undefined;
-    actualStartDate = calculateExtendedStartDate(userStartDate, bars, timeframe);
-    console.log(`技术指标需要${bars}根K线预热，扩展开始日期从 ${userStartDate} 到 ${actualStartDate}`);
+/** A mistake in the list of indicators is the caller's to correct, so the message goes back as it is. */
+export function planIndicators(value: unknown): FactorPlan {
+  const text = normalizeOptionalIndicatorList(value);
+  if (!text) return EMPTY_PLAN;
+  try {
+    return planFactors(text);
+  } catch (error) {
+    if (error instanceof FormulaError) throw invalidInput(error.message);
+    throw error;
   }
+}
 
-  return { args, marketType, requestedIndicators, userStartDate, userEndDate, actualStartDate, actualEndDate: userEndDate };
+/** A default that shows a readable number of bars: a month of days, half a year of weeks, two years of months. */
+const DEFAULT_MONTHS: Readonly<Partial<Record<Timeframe, number>>> = { daily: 1, weekly: 6, monthly: 24 };
+
+export function dateRange(range: { start_date?: string; end_date?: string }, market: string, timeframe: Timeframe = 'daily'): { start: string; end: string } {
+  const end = normalizeOptionalDate(range.end_date, 'end_date') ?? marketToday(market);
+  const start = normalizeOptionalDate(range.start_date, 'start_date') ?? addMonths(end, -(DEFAULT_MONTHS[timeframe] ?? 1));
+  if (start > end) throw invalidInput(`start_date（${start}）不能晚于 end_date（${end}）`);
+  return { start, end };
+}
+
+/** Moves the start back far enough for the factors, and to the first day of a week or month. */
+export function withHistory(request: Omit<BarRequest, 'fields'>, plan: FactorPlan): BarRequest {
+  const { market, timeframe } = request;
+  const whole = timeframe === 'weekly' || timeframe === 'monthly' ? periodOf(request.start, timeframe) : request.start;
+  return {
+    ...request,
+    start: plan.bars > 1 ? startWithHistory(whole, plan.bars - 1, market, timeframe) : whole,
+    fields: fieldsOf(plan.items.flatMap(item => item.columns.map(column => column.node))),
+  };
+}
+
+export interface PreparedQuotes {
+  readonly plan: FactorPlan;
+  /** What to fetch, including the history. */
+  readonly request: BarRequest;
+  /** First day to show. */
+  readonly start: string;
+}
+
+export function prepareStockDataRequest(input: StockDataArgs): PreparedQuotes {
+  const market = normalizeEnumInput(input.market_type, STOCK_MARKET_TYPES, 'market_type');
+  const code = normalizeFinancialCode(input.code, { allowSlash: market === 'crypto' });
+  const timeframe = normalizeOptionalEnumInput(input.timeframe, ['daily', 'weekly', 'monthly'] as const, 'timeframe') ?? 'daily';
+  const adjust: Adjustment | undefined = normalizeOptionalEnumInput(input.adjust, ADJUSTMENTS, 'adjust');
+  const { start, end } = dateRange(input, market, timeframe);
+  const plan = planIndicators(input.indicators);
+  return { plan, start, request: withHistory({ code, market, timeframe, start, end, adjust }, plan) };
 }
 
 export function stockDataFailure(error: unknown) {
-  const message = error instanceof InvalidToolInputError
-    ? '输入参数无效，请按支持格式提交股票代码和市场类型。'
-    : '暂时无法获取数据，请稍后重试并检查参数。';
-  
-  return failed(error, {
-    content: [
-      {
-        type: "text",
-        text: `# 获取股票数据失败\n\n${message}\n\n请检查股票代码和市场类型是否正确：\n- A股格式："000001.SZ"\n- 美股格式："AAPL"\n- 港股格式："00700.HK"\n- 外汇格式："USDCNH.FXCM"（美元人民币）\n- 期货格式："CU2501.SHF"\n- 基金格式："159919.SZ"\n- 债券逆回购格式："204001.SH"\n- 可转债格式："113008.SH"\n- 期权格式："10001313.SH"\n\n技术指标使用说明（必须明确指定参数）：\n- **MACD**: macd(快线,慢线,信号线) - 例：macd(12,26,9)\n- **RSI**: rsi(周期) - 例：rsi(14)\n- **KDJ**: kdj(K周期,K平滑,D平滑) - 例：kdj(9,3,3)\n- **布林带**: boll(周期,标准差倍数) - 例：boll(20,2)\n- **移动平均线**: ma(周期) - 例：ma(5)、ma(10)、ma(20)\n\n使用示例：\n- "macd(12,26,9) rsi(14)"\n- "kdj(9,3,3) boll(20,2) ma(30)"\n- "macd(5,10,5) ma(5) ma(10)"`
-      }
-    ]
-  });
+  return failed(error, { content: [{ type: 'text', text: '# 获取行情失败\n\n请检查代码、市场类型和日期。' }] });
 }

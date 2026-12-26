@@ -49,6 +49,8 @@ export interface ToolMapping extends Capability {
   readonly fallbackCurrency?: string;
   readonly subjects?: readonly string[];
   readonly series?: { readonly frequency: string; readonly pick: readonly SeriesRule[] };
+  /** Daily bars: read through the local store, with adjustment, weeks, months and factors. */
+  readonly quotes?: true;
   readonly notes?: readonly string[];
 }
 
@@ -229,20 +231,21 @@ export const TOOL_MAPPINGS: readonly ToolMapping[] = [
     tool: 'stock_data',
     api: 'StockDailyQuote',
     title: 'A股日行情',
-    when: { market_type: ['cn'], timeframe: ['daily', undefined], indicators: [undefined] },
+    when: { market_type: ['cn'] },
+    quotes: true,
     input: { arg: 'code', pattern: A_SHARE, example: '600000.SH' },
-    // 3 = unadjusted, matching Tushare `daily`. The upstream default is forward-adjusted.
+    // 3 = unadjusted, which never changes afterwards and can be kept. Adjustment is done from the ex-rights previous close.
     params: { stockObject: { from: 'code' }, restorationStatus: { value: '3' }, ...DATE_RANGE },
     columns: quoteColumns(WAN, WAN),
     fallbackCurrency: 'CNY',
-    notes: ['价格不复权'],
     ...DAILY,
   },
   {
     tool: 'stock_data',
     api: 'HKStockDailyQuotes',
     title: '港股日行情',
-    when: { market_type: ['hk'], timeframe: ['daily', undefined], indicators: [undefined] },
+    when: { market_type: ['hk'] },
+    quotes: true,
     input: { arg: 'code', pattern: HK_SHARE, example: '00700.HK' },
     recall: 'hk',
     params: { stockObject: { from: 'innerCode' }, ...DATE_RANGE },
@@ -253,7 +256,9 @@ export const TOOL_MAPPINGS: readonly ToolMapping[] = [
     tool: 'stock_data',
     api: 'USStockDailyQuotes',
     title: '美股日行情',
-    when: { market_type: ['us'], timeframe: ['daily', undefined], indicators: [undefined] },
+    // The interface has no adjusted US prices, and its previous close does not account for splits.
+    when: { market_type: ['us'], adjust: ['none', undefined] },
+    quotes: true,
     input: { arg: 'code', pattern: US_SHARE, example: 'AAPL' },
     recall: 'us',
     params: { stockObject: { from: 'innerCode' }, ...DATE_RANGE },
@@ -264,7 +269,8 @@ export const TOOL_MAPPINGS: readonly ToolMapping[] = [
     tool: 'index_data',
     api: 'IndexDailyQuote',
     title: '指数日行情',
-    when: { data_type: ['daily', undefined] },
+    when: { data_type: ['daily', 'weekly', 'monthly', undefined] },
+    quotes: true,
     input: { arg: 'code', pattern: MAINLAND_INDEX, example: '000300.SH' },
     params: { indexObject: { from: 'code' }, ...DATE_RANGE },
     columns: INDEX_COLUMNS,

@@ -1,5 +1,5 @@
 import type { ColumnMeta, DataTable } from '../providers/types.js';
-import { formatCell, heading, scaleFor } from './format.js';
+import { formatCell, heading, inline, scaleFor } from './format.js';
 import { shapeTable, type Row, type Shape } from './shape.js';
 import { VIEWS, type View, type ViewBudget } from './views.js';
 
@@ -68,7 +68,7 @@ function renderTable(table: DataTable, budget: ViewBudget, characters: number): 
 
   const note = disclosure(table, shape, rows.length, cut, [...scales.values()].some(Boolean));
   const text = [
-    ...(table.title ? [`## ${table.title}`, ''] : []),
+    ...(table.title ? [`## ${inline(table.title)}`, ''] : []),
     ...body,
     ...(note ? ['', `（${note}）`] : []),
   ].join('\n');

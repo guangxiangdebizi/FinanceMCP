@@ -1,3 +1,4 @@
+import { INDICATORS_DESCRIPTION } from './stockDataDetail/indicatorsDescription.js';
 import { indexData as implementation } from '../providers/tushare/tools/indexData.js';
 
 export const indexData = {
@@ -14,16 +15,20 @@ export const indexData = {
       },
       start_date: {
         type: "string",
-        description: "起始日期，格式为YYYYMMDD，如'20230101'（data_type=daily/valuation时有效）"
+        description: "起始日期，格式为YYYYMMDD，如'20230101'（basic 以外都有效）"
       },
       end_date: {
         type: "string",
-        description: "结束日期，格式为YYYYMMDD，如'20230131'（data_type=daily/valuation时有效）"
+        description: "结束日期，格式为YYYYMMDD，如'20230131'（basic 以外都有效）"
       },
       data_type: {
         type: "string",
         description: "数据类型：daily(日线行情，默认)、weekly(周线行情)、monthly(月线行情)、global(国际主要指数日线)、basic(指数基本信息)、valuation(估值指标-市盈率/市净率/换手率/总市值等，使用index_dailybasic接口)",
         enum: ["daily", "weekly", "monthly", "global", "basic", "valuation"]
+      },
+      indicators: {
+        type: "string",
+        description: INDICATORS_DESCRIPTION
       }
     },
     required: ["code"]

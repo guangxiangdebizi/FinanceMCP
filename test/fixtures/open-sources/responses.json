@@ -342,6 +342,7 @@
    }
   }
  },
+ "https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/ifrs-full/": null,
  "https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/us-gaap/NetIncomeLoss.json": {
   "cik": 320193,
   "taxonomy": "us-gaap",

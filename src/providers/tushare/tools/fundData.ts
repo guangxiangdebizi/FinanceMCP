@@ -1,722 +1,363 @@
-import { convertUnit, parseNumber } from '../../../utils/units.js';
-import { TUSHARE_CONFIG } from '../config.js';
-import { failed } from '../../../utils/failure.js';
+import { failed, invalidInput } from '../../../utils/failure.js';
+import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
+import { parseNumber } from '../../../utils/units.js';
+import { callTushare, incompleteNotice, type TushareResult, type TushareRow } from '../client.js';
+import { shanghaiToday } from '../dates.js';
+import { column, fixed, grouped, precise, reasonOf, record, shortMoney, shortShares, table, yuanInWan, type Column } from '../display.js';
+import { shown } from '../figures.js';
+import { groupBy, newestFirst } from '../rows.js';
+
+type Args = {
+  ts_code?: string;
+  data_type: string;
+  start_date?: string;
+  end_date?: string;
+  period?: string;
+  trade_date?: string;
+  name?: string;
+  year?: string;
+  quarter?: string;
+};
+
+/** The arguments after validation. */
+type Query = Readonly<Omit<Args, 'data_type' | 'trade_date'>>;
+type Params = Record<string, string | undefined>;
+
+interface FundInterface {
+  readonly title: string;
+  readonly api: string;
+  readonly fields: string;
+  readonly params?: (query: Query) => Params;
+  /** The interface, or common sense, demands one of these arguments. */
+  readonly oneOf?: ReadonlyArray<'ts_code' | 'period'>;
+  /**
+   * Records of many years: the upstream parameter for a single day or report period.
+   * Without one a range applies, and its default start is 1 January of the year before the end.
+   */
+  readonly series?: 'nav_date' | 'period' | 'trade_date';
+  /** Filters the interface does not offer. */
+  readonly wanted?: (row: TushareRow, query: Query) => boolean;
+  /** At most a few thousand rows, so all of them are fetched even without a code. */
+  readonly completeList?: true;
+  readonly format: (rows: readonly TushareRow[], query: Query) => string | Promise<string>;
+  readonly dateField?: string;
+}
+
+const code = ({ ts_code }: Query): Params => ({ ts_code });
+
+/** Parameters, their meaning and all units come from the interface pages at https://tushare.pro/document/2 */
+const INTERFACES: Readonly<Record<string, FundInterface>> = {
+  basic: {
+    title: '基金基本信息', api: 'fund_basic', oneOf: ['ts_code'], format: formatBasic,
+    fields: 'ts_code,name,management,custodian,fund_type,found_date,due_date,list_date,issue_date,delist_date,issue_amount,m_fee,c_fee,duration_year,p_value,min_amount,exp_return,benchmark,status,invest_type,type,trustee,purc_startdate,redm_startdate,market',
+    // Left out, market means E: funds outside the exchange would never be found
+    params: query => ({ ...code(query), market: /\.OF$/.test(query.ts_code ?? '') ? 'O' : 'E' }),
+  },
+  manager: {
+    title: '基金经理', api: 'fund_manager', params: code, format: formatManagers, dateField: 'ann_date',
+    fields: 'ts_code,ann_date,name,gender,birth_year,edu,nationality,begin_date,end_date,resume',
+  },
+  nav: {
+    title: '基金净值', api: 'fund_nav', oneOf: ['ts_code', 'period'], series: 'nav_date', format: formatNav, dateField: 'nav_date',
+    fields: 'ts_code,ann_date,nav_date,unit_nav,accum_nav,accum_div,net_asset,total_netasset,adj_nav',
+  },
+  dividend: {
+    title: '基金分红', api: 'fund_div', oneOf: ['ts_code'], params: code, format: formatDividends, dateField: 'ann_date',
+    fields: 'ts_code,ann_date,imp_anndate,base_date,div_proc,record_date,ex_date,pay_date,earpay_date,net_ex_date,div_cash,base_unit,ear_distr,ear_amount,account_date,base_year',
+    wanted: ({ ann_date: announced }, { start_date: start, end_date: end }) => !announced || ((!start || announced >= start) && (!end || announced <= end)),
+  },
+  portfolio: {
+    title: '基金持仓', api: 'fund_portfolio', oneOf: ['ts_code', 'period'], series: 'period', format: formatPortfolio, dateField: 'end_date',
+    fields: 'ts_code,ann_date,end_date,symbol,mkv,amount,stk_mkv_ratio,stk_float_ratio',
+  },
+  company: {
+    title: '基金管理人列表', api: 'fund_company', completeList: true, format: formatCompanies,
+    fields: 'name,shortname,province,city,website,chairman,manager,reg_capital,setup_date,end_date,employees',
+    wanted: (row, { name }) => !name || [row.name, row.shortname].some(text => String(text ?? '').includes(name)),
+  },
+  adjustment: {
+    title: 'ETF/基金复权因子', api: 'fund_adj', fields: 'ts_code,trade_date,adj_factor', series: 'trade_date', format: formatAdjustment,
+  },
+  sales_volume: {
+    title: '销售机构公募基金保有规模', api: 'fund_sales_vol', fields: 'year,quarter,inst_name,fund_scale,scale,rank', completeList: true, format: formatSales,
+    params: ({ name, year, quarter }) => ({ name, year, quarter }),
+  },
+  factor: {
+    title: '场内基金专业技术因子', api: 'fund_factor_pro', series: 'trade_date', format: formatFactors,
+    fields: 'ts_code,trade_date,close,pct_change,vol,ma_bfq_5,ma_bfq_10,ma_bfq_20,ma_bfq_60,macd_dif_bfq,macd_dea_bfq,macd_bfq,kdj_k_bfq,kdj_d_bfq,kdj_bfq,rsi_bfq_6,rsi_bfq_12,rsi_bfq_24,boll_upper_bfq,boll_mid_bfq,boll_lower_bfq',
+  },
+};
+const OVERVIEW = ['basic', 'manager', 'nav', 'dividend', 'portfolio'];
+
+const ARGUMENT_HINTS = { ts_code: 'ts_code（基金代码），如 510300.SH 或 001753.OF', period: 'period（日期，YYYYMMDD）' };
+
+/** The official sample writes Q1 (https://tushare.pro/document/2?doc_id=266). */
+function quarterOf(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const digit = /^Q?([1-4])$/i.exec(value)?.[1];
+  if (!digit) throw invalidInput('quarter 应为 1 到 4，或 Q1 到 Q4');
+  return `Q${digit}`;
+}
+
+function queryOf(args: Args, types: readonly string[]): Query {
+  const query = {
+    ts_code: args.ts_code?.trim().toUpperCase() || undefined,
+    // Callers use both names for "this one day"
+    period: normalizeOptionalDate(args.period, 'period') ?? normalizeOptionalDate(args.trade_date, 'trade_date'),
+    start_date: normalizeOptionalDate(args.start_date, 'start_date'),
+    end_date: normalizeOptionalDate(args.end_date, 'end_date'),
+    name: args.name?.trim() || undefined,
+    year: args.year,
+    quarter: quarterOf(args.quarter),
+  };
+  for (const type of types) {
+    const { title, oneOf } = INTERFACES[type];
+    if (oneOf && !oneOf.some(argument => query[argument])) {
+      throw invalidInput(`查询${title}需要 ${oneOf.map(argument => ARGUMENT_HINTS[argument]).join(' 或 ')}`);
+    }
+  }
+  return query;
+}
+
+const isOpen = ({ start_date, period }: Query) => !start_date && !period;
+const defaultStart = ({ end_date }: Query) => `${Number((end_date ?? shanghaiToday()).slice(0, 4)) - 1}0101`;
+
+function seriesParams(day: NonNullable<FundInterface['series']>, query: Query): Params {
+  return query.period
+    ? { ...code(query), [day]: query.period }
+    : { ...code(query), start_date: query.start_date ?? defaultStart(query), end_date: query.end_date };
+}
+
+async function fetchRows(source: FundInterface, query: Query): Promise<TushareResult> {
+  const params = source.series ? seriesParams(source.series, query) : source.params?.(query) ?? {};
+  // Without a code the answer can be every fund, so one page is taken and the rest disclosed
+  const enough = query.ts_code || source.completeList ? undefined : () => true;
+  const result = await callTushare(source.api, params, source.fields, { enough });
+  return { ...result, data: result.data.filter(row => source.wanted?.(row, query) ?? true) };
+}
+
+async function section(source: FundInterface, query: Query): Promise<{ text: string; hasRows: boolean }> {
+  const result = await fetchRows(source, query);
+  if (!result.data.length) return { text: '没有符合条件的记录。\n', hasRows: false };
+  const text = `数据条数: ${result.data.length}\n\n${incompleteNotice(result, source.dateField)}${await source.format(result.data, query)}`;
+  return { text, hasRows: true };
+}
 
 export const fundData = {
-  async run(args: { 
-    ts_code?: string; 
-    data_type: string; 
-    start_date?: string; 
-    end_date?: string; 
-    period?: string;
-    trade_date?: string;
-    name?: string;
-    year?: string;
-    quarter?: string;
-  }) {
+  async run(args: Args) {
     try {
       console.log('基金数据查询参数:', args);
-      
-      const TUSHARE_API_KEY = TUSHARE_CONFIG.API_TOKEN;
-      const TUSHARE_API_URL = TUSHARE_CONFIG.API_URL;
-      
-      if (!TUSHARE_API_KEY) {
-        throw new Error('请配置TUSHARE_TOKEN环境变量');
-      }
+      const types = args.data_type === 'all' ? OVERVIEW : [args.data_type];
+      if (!types.every(type => Object.hasOwn(INTERFACES, type))) throw invalidInput(`data_type 应为 ${Object.keys(INTERFACES).join('、')}、all 之一`);
+      const query = queryOf(args, types);
 
-      // 默认日期设置
-      const today = new Date();
-      const currentYear = today.getFullYear();
-      const defaultEndDate = `${currentYear}1231`;
-      const defaultStartDate = `${currentYear - 1}0101`;
-
-      const results: any[] = [];
-
-      // 根据data_type决定要查询的API
-      const dataTypes = args.data_type === 'all' 
-        ? ['basic', 'manager', 'nav', 'dividend', 'portfolio']
-        : [args.data_type];
-
-      /** Rethrown when no request succeeded, so the caller learns why. */
-      let firstError: unknown;
-
-      for (const dataType of dataTypes) {
+      let body = '';
+      let hasRows = false;
+      let failure: unknown;
+      for (const type of types) {
+        const source = INTERFACES[type];
+        body += `# ${source.title}\n`;
         try {
-          // 基金列表(basic)模块必须提供基金代码，否则跳过
-          if (dataType === 'basic' && !args.ts_code) {
-            console.warn('基金列表查询需要提供基金代码，跳过basic模块');
-            results.push({
-              type: dataType,
-              error: '基金列表查询需要提供基金代码(ts_code)参数，否则数据量过大'
-            });
-            continue;
-          }
-
-          const result = await fetchFundData(
-            dataType,
-            args.ts_code,
-            args.period,
-            args.start_date || defaultStartDate,
-            args.end_date || defaultEndDate,
-            {
-              tradeDate: args.trade_date,
-              name: args.name,
-              year: args.year,
-              quarter: args.quarter,
-            },
-            TUSHARE_API_KEY,
-            TUSHARE_API_URL
-          );
-          
-          if (result.data && result.data.length > 0) {
-            results.push({
-              type: dataType,
-              data: result.data,
-              fields: result.fields
-            });
-          }
+          const part = await section(source, query);
+          body += part.text;
+          hasRows ||= part.hasRows;
         } catch (error) {
-          firstError ??= error;
-          console.warn(`获取${dataType}数据失败:`, error);
-          results.push({
-            type: dataType,
-            error: error instanceof Error ? error.message : '未知错误'
-          });
+          console.warn(`获取${source.title}失败:`, error);
+          failure ??= error;
+          body += `⚠️ 本部分未取得：${reasonOf(error)}。其余部分不受影响。\n`;
         }
+        body += '\n';
       }
+      if (failure && !hasRows) throw failure;
 
-      if (results.length === 0) {
-        throw new Error(`未找到相关基金数据`);
-      }
-
-      if (firstError && results.every(result => result.error)) throw firstError;
-
-      // 格式化输出
-      const formattedOutput = formatFundData(results, args.ts_code);
-      
-      return {
-        content: [{ type: "text", text: formattedOutput }]
-      };
-
+      const series = types.filter(type => INTERFACES[type].series).map(type => INTERFACES[type].title);
+      const note = series.length && isOpen(query) ? `> 未指定起始日期，${series.join('、')}默认从 ${defaultStart(query)} 起。\n\n` : '';
+      const target = query.ts_code ? `基金代码: ${query.ts_code}\n\n` : '';
+      return { content: [{ type: 'text', text: `# 基金数据查询结果\n\n${target}${note}${body}` }] };
     } catch (error) {
       console.error('基金数据查询错误:', error);
       return failed(error, {
-        content: [{ 
-          type: "text", 
-          text: `查询基金数据时发生错误: ${error instanceof Error ? error.message : '未知错误'}` 
-        }]
+        content: [{ type: 'text', text: `查询基金数据时发生错误: ${error instanceof Error ? error.message : '未知错误'}` }],
       });
     }
-  }
+  },
 };
 
-// 获取基金数据的通用函数
-async function fetchFundData(
-  dataType: string,
-  tsCode?: string,
-  period?: string,
-  startDate?: string,
-  endDate?: string,
-  options?: { tradeDate?: string; name?: string; year?: string; quarter?: string },
-  apiKey?: string,
-  apiUrl?: string
-) {
-  const apiConfigs: Record<string, any> = {
-    basic: {
-      api_name: "fund_basic",
-      default_fields: "ts_code,name,management,custodian,fund_type,found_date,due_date,list_date,issue_date,delist_date,issue_amount,m_fee,c_fee,duration_year,p_value,min_amount,exp_return,benchmark,status,invest_type,type,trustee,purc_startdate,redm_startdate,market"
-    },
-    manager: {
-      api_name: "fund_manager",
-      default_fields: "ts_code,ann_date,name,gender,birth_year,edu,nationality,begin_date,end_date,resume"
-    },
-    nav: {
-      api_name: "fund_nav",
-      default_fields: "ts_code,ann_date,nav_date,unit_nav,accum_nav,accum_div,net_asset,total_netasset,adj_nav"
-    },
-    dividend: {
-      api_name: "fund_div",
-      default_fields: "ts_code,ann_date,imp_anndate,base_date,div_proc,record_date,ex_date,pay_date,earpay_date,net_ex_date,div_cash,base_unit,ear_distr,ear_amount,account_date,base_year"
-    },
-    portfolio: {
-      api_name: "fund_portfolio",
-      default_fields: "ts_code,ann_date,end_date,symbol,mkv,amount,stk_mkv_ratio,stk_float_ratio"
-    },
-    company: {
-      api_name: "fund_company",
-      default_fields: "name,shortname,province,city,address,phone,office,website,chairman,manager,reg_capital,setup_date,end_date,employees,main_business,org_code,credit_code,short_enname"
-    },
-    adjustment: {
-      api_name: "fund_adj",
-      default_fields: "ts_code,trade_date,adj_factor"
-    },
-    sales_volume: {
-      api_name: "fund_sales_vol",
-      default_fields: "year,quarter,inst_name,fund_scale,scale,rank"
-    },
-    factor: {
-      api_name: "fund_factor_pro",
-      default_fields: "ts_code,trade_date,open,high,low,close,pre_close,change,pct_change,vol,amount,ma_bfq_5,ma_bfq_10,ma_bfq_20,ma_bfq_60,macd_dif_bfq,macd_dea_bfq,macd_bfq,kdj_k_bfq,kdj_d_bfq,kdj_bfq,rsi_bfq_6,rsi_bfq_12,rsi_bfq_24,boll_upper_bfq,boll_mid_bfq,boll_lower_bfq"
-    }
-  };
+const coded = (names: Readonly<Record<string, string>>) => (value: unknown) => names[String(value)] ?? shown(value);
 
-  const config = apiConfigs[dataType];
-  if (!config) {
-    throw new Error(`不支持的数据类型: ${dataType}`);
-  }
+function entries(rows: readonly TushareRow[], unnamed: string, columns: readonly Column[]): string {
+  return rows.map((row, index) => `## ${index + 1}. ${row.name || unnamed} (${shown(row.ts_code)})\n${record(columns, row)}\n`).join('');
+}
 
-  // 构建请求参数
-  const params: any = {
-    api_name: config.api_name,
-    token: apiKey,
-    params: {},
-    fields: config.default_fields
-  };
+function formatBasic(rows: readonly TushareRow[]): string {
+  return entries(rows, '未知基金', [
+    column('管理人', 'management'),
+    column('托管人', 'custodian'),
+    column('受托人', 'trustee'),
+    column('投资类型', 'fund_type'),
+    column('投资风格', 'invest_type'),
+    column('基金类型', 'type'),
+    column('业绩比较基准', 'benchmark'),
+    column('存续状态', 'status', coded({ D: '摘牌/已到期', I: '发行', L: '已上市/存续中' })),
+    column('市场', 'market', coded({ E: '场内', O: '场外' })),
+    column('成立日期', 'found_date'),
+    column('发行日期', 'issue_date'),
+    column('上市时间', 'list_date'),
+    column('到期日期', 'due_date'),
+    column('退市日期', 'delist_date'),
+    column('日常申购起始日', 'purc_startdate'),
+    column('日常赎回起始日', 'redm_startdate'),
+    column('发行份额(亿份)', 'issue_amount', grouped),
+    column('存续期', 'duration_year'),
+    column('面值', 'p_value'),
+    column('起点金额(万元)', 'min_amount'),
+    column('管理费', 'm_fee', value => fixed(value, 2, '%')),
+    column('托管费', 'c_fee', value => fixed(value, 2, '%')),
+    column('预期收益率', 'exp_return'),
+  ]);
+}
 
-  // 根据不同的API添加特定参数
-  if (dataType === 'basic') {
-    if (tsCode) params.params.ts_code = tsCode;
-  } else if (dataType === 'manager') {
-    if (tsCode) params.params.ts_code = tsCode;
-  } else if (dataType === 'nav') {
-    if (tsCode) params.params.ts_code = tsCode;
-    if (period) {
-      params.params.nav_date = period;
-    } else {
-      if (startDate) params.params.start_date = startDate;
-      if (endDate) params.params.end_date = endDate;
-    }
-  } else if (dataType === 'dividend') {
-    if (tsCode) params.params.ts_code = tsCode;
-  } else if (dataType === 'portfolio') {
-    if (tsCode) params.params.ts_code = tsCode;
-    if (period) {
-      params.params.period = period;
-    } else {
-      if (startDate) params.params.start_date = startDate;
-      if (endDate) params.params.end_date = endDate;
-    }
-  } else if (dataType === 'company') {
-    // fund_company has no useful filter in the official schema.
-  } else if (dataType === 'adjustment') {
-    if (tsCode) params.params.ts_code = tsCode;
-    if (options?.tradeDate || period) {
-      params.params.trade_date = options?.tradeDate || period;
-    } else {
-      if (startDate) params.params.start_date = startDate;
-      if (endDate) params.params.end_date = endDate;
-    }
-  } else if (dataType === 'sales_volume') {
-    if (options?.name) params.params.name = options.name;
-    if (options?.year) params.params.year = options.year;
-    if (options?.quarter) params.params.quarter = options.quarter;
-  } else if (dataType === 'factor') {
-    if (tsCode) params.params.ts_code = tsCode;
-    if (options?.tradeDate || period) {
-      params.params.trade_date = options?.tradeDate || period;
-    } else {
-      if (startDate) params.params.start_date = startDate;
-      if (endDate) params.params.end_date = endDate;
-    }
-  }
+function formatManagers(rows: readonly TushareRow[]): string {
+  return entries(rows, '未知经理', [
+    column('性别', 'gender', coded({ M: '男', F: '女' })),
+    column('出生年份', 'birth_year'),
+    column('学历', 'edu'),
+    column('国籍', 'nationality'),
+    column('任职日期', 'begin_date'),
+    column('离任日期', 'end_date', value => (value ? shown(value) : '在任')),
+    column('公告日期', 'ann_date'),
+    column('简历', 'resume'),
+  ]);
+}
 
-  console.log(`调用${config.api_name} API，参数:`, JSON.stringify(redactToken(params), null, 2));
-
-  // 设置请求超时
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), TUSHARE_CONFIG.TIMEOUT);
-
+/** 份额来自另一个接口，只有场内基金有。取不到时净值照给，并写明缺什么。 */
+async function sharesByDay(query: Query): Promise<{ shares: ReadonlyMap<string, unknown>; note: string }> {
+  if (!query.ts_code) return { shares: new Map(), note: '' };
   try {
-    const response = await fetch(apiUrl || 'https://api.tushare.pro', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(params),
-      signal: controller.signal
-    });
-
-    clearTimeout(timeoutId);
-
-    if (!response.ok) {
-      throw new Error(`API请求失败: ${response.status} ${response.statusText}`);
-    }
-
-    const result = await response.json();
-
-    if (result.code !== 0) {
-      throw new Error(`API返回错误: ${result.msg || '未知错误'}`);
-    }
-
-    if (!result.data || !result.data.items) {
-      return { data: [], fields: result.data?.fields || [] };
-    }
-
-    // 转换数据格式
-    const formattedData = result.data.items.map((item: any[]) => {
-      const obj: any = {};
-      result.data.fields.forEach((field: string, index: number) => {
-        obj[field] = item[index];
-      });
-      return obj;
-    });
-
-    // 对某些数据类型进行日期范围过滤
-    let filteredData = formattedData;
-    if (['dividend'].includes(dataType) && startDate && endDate && !period) {
-      filteredData = formattedData.filter((item: any) => {
-        const annDate = item.ann_date;
-        if (!annDate) return true;
-        return annDate >= startDate && annDate <= endDate;
-      });
-      console.log(`日期范围过滤后剩余${filteredData.length}条${dataType}记录`);
-    }
-
-    console.log(`成功获取到${filteredData.length}条${dataType}数据记录`);
-    
-    // 如果是净值数据且有基金代码，尝试获取基金份额数据并合并
-    if (dataType === 'nav' && tsCode && filteredData.length > 0) {
-      try {
-        const shareResult = await fetchFundShareData(tsCode, startDate, endDate, period, apiKey, apiUrl);
-        if (shareResult.data && shareResult.data.length > 0) {
-          // 创建份额数据的映射表，以交易日期为键
-          const shareMap = new Map();
-          shareResult.data.forEach((shareItem: any) => {
-            shareMap.set(shareItem.trade_date, shareItem.fd_share);
-          });
-          
-          // 将份额数据合并到净值数据中
-          filteredData.forEach((navItem: any) => {
-            const tradeDate = navItem.nav_date || navItem.ann_date;
-            navItem.fd_share = shareMap.get(tradeDate) || null;
-          });
-          
-          console.log(`成功合并${shareResult.data.length}条基金份额数据`);
-        }
-      } catch (error) {
-        console.warn('获取基金份额数据失败，将继续返回净值数据:', error);
-      }
-    }
-    
-    return {
-      data: filteredData,
-      fields: result.data.fields
-    };
-
+    const { data } = await callTushare('fund_share', seriesParams('trade_date', query), 'ts_code,trade_date,fd_share');
+    return { shares: new Map(data.map(row => [String(row.trade_date), row.fd_share])), note: data.length ? '' : '\n接口没有这段时间的基金份额。\n' };
   } catch (error) {
-    clearTimeout(timeoutId);
-    throw error;
+    console.warn('获取基金份额数据失败，继续返回净值:', error);
+    return { shares: new Map(), note: `\n⚠️ 基金份额未取得：${reasonOf(error)}。\n` };
   }
 }
 
-// 获取基金份额数据的函数
-async function fetchFundShareData(
-  tsCode: string,
-  startDate?: string,
-  endDate?: string,
-  period?: string,
-  apiKey?: string,
-  apiUrl?: string
-) {
-  const params: any = {
-    api_name: "fund_share",
-    token: apiKey,
-    params: {
-      ts_code: tsCode
-    },
-    fields: "ts_code,trade_date,fd_share"
-  };
-
-  // 添加时间参数
-  if (period) {
-    params.params.trade_date = period;
-  } else {
-    if (startDate) params.params.start_date = startDate;
-    if (endDate) params.params.end_date = endDate;
-  }
-
-  console.log(`调用fund_share API，参数:`, JSON.stringify(redactToken(params), null, 2));
-
-  // 设置请求超时
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), TUSHARE_CONFIG.TIMEOUT);
-
-  try {
-    const response = await fetch(apiUrl || 'https://api.tushare.pro', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(params),
-      signal: controller.signal
-    });
-
-    clearTimeout(timeoutId);
-
-    if (!response.ok) {
-      throw new Error(`API请求失败: ${response.status} ${response.statusText}`);
-    }
-
-    const result = await response.json();
-
-    if (result.code !== 0) {
-      throw new Error(`API返回错误: ${result.msg || '未知错误'}`);
-    }
-
-    if (!result.data || !result.data.items) {
-      return { data: [], fields: result.data?.fields || [] };
-    }
-
-    // 转换数据格式
-    const formattedData = result.data.items.map((item: any[]) => {
-      const obj: any = {};
-      result.data.fields.forEach((field: string, index: number) => {
-        obj[field] = item[index];
-      });
-      return obj;
-    });
-
-    return {
-      data: formattedData,
-      fields: result.data.fields
-    };
-
-  } catch (error) {
-    clearTimeout(timeoutId);
-    throw error;
-  }
+async function formatNav(rows: readonly TushareRow[], query: Query): Promise<string> {
+  const { shares, note } = await sharesByDay(query);
+  return table([
+    column('净值日期', 'nav_date'),
+    ...(query.ts_code ? [] : [column('基金代码', 'ts_code')]),
+    column('单位净值', 'unit_nav', precise),
+    column('累计净值', 'accum_nav', precise),
+    column('复权净值', 'adj_nav', precise),
+    column('累计分红', 'accum_div', precise),
+    column('资产净值(元)', 'net_asset', shortMoney),
+    column('合计资产净值(元)', 'total_netasset', shortMoney),
+    ...(shares.size ? [{ title: '基金份额(万份)', cell: (row: TushareRow) => grouped(shares.get(String(row.nav_date))) }] : []),
+    column('公告日期', 'ann_date'),
+  ], newestFirst(rows, 'nav_date')) + note;
 }
 
-// 格式化基金数据输出
-function formatFundData(results: any[], tsCode?: string): string {
-  let output = `# 基金数据查询结果\n\n`;
-  
-  if (tsCode) {
-    output += `基金代码: ${tsCode}\n\n`;
-  }
-
-  for (const result of results) {
-    if (result.error) {
-      output += `# ${getDataTypeName(result.type)}\n❌ 查询失败: ${result.error}\n\n`;
-      continue;
-    }
-
-    output += `# ${getDataTypeName(result.type)}\n`;
-    output += `数据条数: ${result.data.length}\n\n`;
-
-    if (result.data.length > 0) {
-      switch (result.type) {
-        case 'basic':
-          output += formatBasicData(result.data);
-          break;
-        case 'manager':
-          output += formatManagerData(result.data);
-          break;
-        case 'nav':
-          output += formatNavData(result.data);
-          break;
-        case 'dividend':
-          output += formatDividendData(result.data);
-          break;
-        case 'portfolio':
-          output += formatPortfolioData(result.data);
-          break;
-        case 'company':
-          output += formatFundCompanyData(result.data);
-          break;
-        case 'adjustment':
-          output += formatFundAdjustmentData(result.data);
-          break;
-        case 'sales_volume':
-          output += formatFundSalesVolumeData(result.data);
-          break;
-        case 'factor':
-          output += formatFundFactorData(result.data);
-          break;
-        default:
-          output += formatGenericFundData(result.data, result.fields);
-      }
-    }
-    output += '\n';
-  }
-
-  return output;
+function formatDividends(rows: readonly TushareRow[]): string {
+  return table([
+    column('公告日期', 'ann_date'),
+    column('分红方案', 'div_proc'),
+    column('每份派息(元)', 'div_cash', precise),
+    column('基准日期', 'base_date'),
+    column('份额基准年度', 'base_year'),
+    column('权益登记日', 'record_date'),
+    column('除息日', 'ex_date'),
+    column('净值除权日', 'net_ex_date'),
+    column('派息日', 'pay_date'),
+    column('收益支付日', 'earpay_date'),
+    column('红利再投资到账日', 'account_date'),
+    column('实施公告日', 'imp_anndate'),
+    column('基准份额(万份)', 'base_unit', grouped),
+    column('可分配收益(元)', 'ear_distr', shortMoney),
+    column('收益分配金额(元)', 'ear_amount', shortMoney),
+  ], newestFirst(rows, 'ann_date'));
 }
 
-function getDataTypeName(type: string): string {
-  const names: Record<string, string> = {
-    basic: '基金基本信息',
-    manager: '基金经理',
-    nav: '基金净值',
-    dividend: '基金分红',
-    portfolio: '基金持仓',
-    company: '基金管理人列表',
-    adjustment: 'ETF/基金复权因子',
-    sales_volume: '销售机构公募基金保有规模',
-    factor: '场内基金专业技术因子'
-  };
-  return names[type] || type;
+const HOLDINGS_SHOWN = 20;
+
+/**
+ * 同一报告期分两次公告：季报给前十大，半年报、年报补上其余持仓。
+ * 所以按报告期合并，同一只股票取最近一次公告，再统一排名。
+ */
+function formatPortfolio(rows: readonly TushareRow[]): string {
+  const periods = groupBy(newestFirst(rows, 'end_date'), row => `${shown(row.end_date)}|${row.ts_code}`);
+  return [...periods.values()].map(items => {
+    const latest = [...groupBy(newestFirst(items, 'ann_date'), row => String(row.symbol)).values()].map(([row]) => row);
+    const ranked = latest.sort((a, b) => (parseNumber(b.mkv) ?? -1) - (parseNumber(a.mkv) ?? -1));
+    const announced = [...new Set(items.map(row => shown(row.ann_date)))].sort().join('、');
+    return `## 📊 报告期: ${shown(items[0].end_date)}  (基金: ${shown(items[0].ts_code)}，公告日期: ${announced})\n`
+      + `持仓股票数量: ${ranked.length}只\n\n${table([
+        column('股票代码', 'symbol'),
+        column('持有市值(万元)', 'mkv', yuanInWan),
+        column('持有数量(股)', 'amount', shortShares),
+        column('占股票市值比(%)', 'stk_mkv_ratio', ratio => fixed(ratio, 2)),
+        column('占流通股本比(%)', 'stk_float_ratio', ratio => fixed(ratio, 2)),
+      ], ranked.slice(0, HOLDINGS_SHOWN))}`
+      + (ranked.length > HOLDINGS_SHOWN ? `\n仅显示前${HOLDINGS_SHOWN}大重仓股，共持有${ranked.length}只股票。\n` : '')
+      + '\n---\n\n';
+  }).join('');
 }
 
-function formatBasicData(data: any[]): string {
-  let output = '';
-  data.forEach((item, index) => {
-    output += `## ${index + 1}. ${item.name || '未知基金'} (${item.ts_code})\n`;
-    output += `- 管理人: ${item.management || 'N/A'}\n`;
-    output += `- 托管人: ${item.custodian || 'N/A'}\n`;
-    output += `- 投资类型: ${item.fund_type || 'N/A'}\n`;
-    output += `- 成立日期: ${item.found_date || 'N/A'}\n`;
-    output += `- 上市时间: ${item.list_date || 'N/A'}\n`;
-    output += `- 存续状态: ${item.status || 'N/A'}\n`;
-    output += `- 市场: ${item.market === 'E' ? '场内' : item.market === 'O' ? '场外' : item.market || 'N/A'}\n`;
-    if (item.m_fee) output += `- 管理费: ${formatPercent(item.m_fee)}%\n`;
-    if (item.c_fee) output += `- 托管费: ${formatPercent(item.c_fee)}%\n`;
-    output += '\n';
-  });
-  
-  return output;
+function formatCompanies(rows: readonly TushareRow[]): string {
+  return table([
+    column('管理人', 'name'),
+    column('简称', 'shortname'),
+    { title: '地区', cell: row => shown([row.province, row.city].filter(Boolean).join('/')) },
+    column('法人代表', 'chairman'),
+    column('总经理', 'manager'),
+    // 官方没有写注册资本的单位（doc_id=118），原样列出
+    column('注册资本(单位未注明)', 'reg_capital', grouped),
+    column('成立日期', 'setup_date'),
+    column('终止日期', 'end_date', value => (value ? shown(value) : '存续')),
+    column('员工数', 'employees'),
+    column('网站', 'website'),
+  ], rows);
 }
 
-
-
-function formatManagerData(data: any[]): string {
-  let output = '';
-  data.forEach((item, index) => {
-    output += `## ${index + 1}. ${item.name || '未知经理'} (${item.ts_code})\n`;
-    output += `- 性别: ${item.gender === 'M' ? '男' : item.gender === 'F' ? '女' : item.gender || 'N/A'}\n`;
-    output += `- 出生年份: ${item.birth_year || 'N/A'}\n`;
-    output += `- 学历: ${item.edu || 'N/A'}\n`;
-    output += `- 国籍: ${item.nationality || 'N/A'}\n`;
-    output += `- 任职日期: ${item.begin_date || 'N/A'}\n`;
-    output += `- 离任日期: ${item.end_date || '在任'}\n`;
-    output += `- 公告日期: ${item.ann_date || 'N/A'}\n`;
-    if (item.resume) {
-      const resumeShort = item.resume;
-      output += `- 简历: ${resumeShort}\n`;
-    }
-    output += '\n';
-  });
-  
-  return output;
+function formatAdjustment(rows: readonly TushareRow[]): string {
+  return table([column('交易日期', 'trade_date'), column('基金代码', 'ts_code'), column('复权因子', 'adj_factor', precise)], newestFirst(rows));
 }
 
-function formatNavData(data: any[]): string {
-  let output = '';
-  
-  // 按日期排序，最新的在前
-  const sortedData = data.sort((a, b) => {
-    const dateA = a.nav_date || a.ann_date || '';
-    const dateB = b.nav_date || b.ann_date || '';
-    return dateB.localeCompare(dateA);
-  });
-  
-  // 检查是否有基金份额数据
-  const hasShareData = sortedData.some(item => item.fd_share !== null && item.fd_share !== undefined);
-  
-  if (hasShareData) {
-    output += '| 净值日期 | 单位净值 | 累计净值 | 复权净值 | 资产净值 | 基金份额(万份) |\n';
-    output += '|---------|----------|----------|----------|----------|---------------|\n';
-    
-    sortedData.forEach(item => {
-      const shareFormatted = item.fd_share ? formatNumber(item.fd_share) : 'N/A';
-      output += `| ${item.nav_date || 'N/A'} | ${formatPrecise(item.unit_nav)} | ${formatPrecise(item.accum_nav)} | ${formatPrecise(item.adj_nav)} | ${formatNumber(item.net_asset)} | ${shareFormatted} |\n`;
-    });
-  } else {
-    output += '| 净值日期 | 单位净值 | 累计净值 | 复权净值 | 资产净值 |\n';
-    output += '|---------|----------|----------|----------|----------|\n';
-    
-    sortedData.forEach(item => {
-      output += `| ${item.nav_date || 'N/A'} | ${formatPrecise(item.unit_nav)} | ${formatPrecise(item.accum_nav)} | ${formatPrecise(item.adj_nav)} | ${formatNumber(item.net_asset)} |\n`;
-    });
-  }
-  
-  return output;
+function formatSales(rows: readonly TushareRow[]): string {
+  const period = (row: TushareRow) => `${row.year ?? ''}${row.quarter ?? ''}`;
+  const sorted = [...rows].sort((a, b) => period(b).localeCompare(period(a)) || (parseNumber(a.rank) ?? Infinity) - (parseNumber(b.rank) ?? Infinity));
+  return table([
+    column('年度', 'year'),
+    column('季度', 'quarter'),
+    column('排名', 'rank'),
+    column('机构', 'inst_name'),
+    column('股票+混合基金保有规模(亿元)', 'fund_scale', value => fixed(value, 2)),
+    column('非货基金保有规模(亿元)', 'scale', value => fixed(value, 2)),
+  ], sorted);
 }
 
-function formatDividendData(data: any[]): string {
-  let output = '';
-  
-  // 按公告日期排序，最新的在前
-  const sortedData = data.sort((a, b) => {
-    const dateA = a.ann_date || '';
-    const dateB = b.ann_date || '';
-    return dateB.localeCompare(dateA);
-  });
-  
-  output += '| 公告日期 | 基准日期 | 分红方案 | 每份派息(元) | 除息日 | 派息日 | 权益登记日 |\n';
-  output += '|---------|----------|----------|-------------|-------|-------|----------|\n';
-  
-  sortedData.forEach(item => {
-    output += `| ${item.ann_date || 'N/A'} | ${item.base_date || 'N/A'} | ${item.div_proc || 'N/A'} | ${formatPrecise(item.div_cash)} | ${item.ex_date || 'N/A'} | ${item.pay_date || 'N/A'} | ${item.record_date || 'N/A'} |\n`;
-  });
-  
-  return output;
-}
-
-function formatPortfolioData(data: any[]): string {
-  let output = '';
-  
-  // 按报告期分组
-  const groupedByPeriod = data.reduce((groups: any, item: any) => {
-    const periodKey = `${item.end_date || 'Unknown'}_${item.ann_date || 'Unknown'}`;
-    if (!groups[periodKey]) {
-      groups[periodKey] = {
-        end_date: item.end_date,
-        ann_date: item.ann_date,
-        holdings: []
-      };
-    }
-    groups[periodKey].holdings.push(item);
-    return groups;
-  }, {} as any);
-  
-  // 按报告期排序（最新的在前）
-  const sortedPeriods = Object.values(groupedByPeriod).sort((a: any, b: any) => {
-    const dateA = a.end_date || a.ann_date || '';
-    const dateB = b.end_date || b.ann_date || '';
-    return dateB.localeCompare(dateA);
-  });
-  
-  sortedPeriods.forEach((period: any) => {
-    output += `## 📊 报告期: ${period.end_date || 'N/A'}  (公告日期: ${period.ann_date || 'N/A'})\n`;
-    output += `持仓股票数量: ${period.holdings.length}只\n\n`;
-    
-    // 按持有市值排序，从大到小
-    const sortedHoldings = period.holdings.sort((a: any, b: any) => {
-      const mvkA = parseFloat(a.mkv) || 0;
-      const mvkB = parseFloat(b.mkv) || 0;
-      return mvkB - mvkA;
-    });
-    
-    output += '| 股票代码 | 持有市值(万元) | 持有数量(股) | 占股票市值比(%) | 占流通股本比(%) |\n';
-    output += '|---------|---------------|-------------|----------------|----------------|\n';
-    
-    // 只显示前20大重仓股
-    sortedHoldings.slice(0, 20).forEach((item: any) => {
-      const mkv = inWan(item.mkv);
-      const amount = formatNumber(item.amount);
-      const mkvRatio = formatPercent(item.stk_mkv_ratio);
-      const floatRatio = formatPercent(item.stk_float_ratio);
-      output += `| ${item.symbol || 'N/A'} | ${mkv} | ${amount} | ${mkvRatio} | ${floatRatio} |\n`;
-    });
-    
-    if (sortedHoldings.length > 20) {
-      output += `\n💡 注：仅显示前20大重仓股，共持有${sortedHoldings.length}只股票\n`;
-    }
-    
-    output += '\n---\n\n';
-  });
-  
-  return output;
-}
-
-function formatFundCompanyData(data: any[]): string {
-  let output = '| 管理人 | 简称 | 地区 | 注册资本 | 成立日期 | 员工数 | 网站 |\n';
-  output += '|--------|------|------|----------|----------|--------|------|\n';
-  data.slice(0, 80).forEach(item => {
-    output += `| ${item.name || 'N/A'} | ${item.shortname || 'N/A'} | ${[item.province, item.city].filter(Boolean).join('/') || 'N/A'} | ${formatNumber(item.reg_capital)} | ${item.setup_date || 'N/A'} | ${item.employees || 'N/A'} | ${item.website || 'N/A'} |\n`;
-  });
-  if (data.length > 80) output += `\n注：仅显示前80条，共${data.length}条。\n`;
-  return output;
-}
-
-function formatFundAdjustmentData(data: any[]): string {
-  const sorted = [...data].sort((a, b) => (b.trade_date || '').localeCompare(a.trade_date || ''));
-  let output = '| 交易日期 | 基金代码 | 复权因子 |\n';
-  output += '|----------|----------|----------|\n';
-  sorted.forEach(item => {
-    output += `| ${item.trade_date || 'N/A'} | ${item.ts_code || 'N/A'} | ${formatPrecise(item.adj_factor)} |\n`;
-  });
-  return output;
-}
-
-function formatFundSalesVolumeData(data: any[]): string {
-  const sorted = [...data].sort((a, b) => {
-    const periodB = `${b.year || ''}${b.quarter || ''}`;
-    const periodA = `${a.year || ''}${a.quarter || ''}`;
-    const periodCmp = periodB.localeCompare(periodA);
-    if (periodCmp !== 0) return periodCmp;
-    return (parseFloat(a.rank) || 9999) - (parseFloat(b.rank) || 9999);
-  });
-  let output = '| 年度 | 季度 | 排名 | 机构 | 股票+混合基金保有规模(亿元) | 非货基金保有规模(亿元) |\n';
-  output += '|------|------|------|------|----------------------|----------------|\n';
-  sorted.forEach(item => {
-    output += `| ${item.year || 'N/A'} | ${item.quarter || 'N/A'} | ${item.rank || 'N/A'} | ${item.inst_name || 'N/A'} | ${formatPercent(item.fund_scale)} | ${formatPercent(item.scale)} |\n`;
-  });
-  return output;
-}
-
-function formatFundFactorData(data: any[]): string {
-  const sorted = [...data].sort((a, b) => (b.trade_date || '').localeCompare(a.trade_date || ''));
-  let output = '| 日期 | 代码 | 收盘 | 涨跌幅% | 成交量 | MA5 | MA20 | MACD | KDJ-K | RSI6 | BOLL上轨 | BOLL中轨 | BOLL下轨 |\n';
-  output += '|------|------|------|---------|--------|-----|------|------|-------|------|----------|----------|----------|\n';
-  sorted.forEach(item => {
-    output += `| ${item.trade_date || 'N/A'} | ${item.ts_code || 'N/A'} | ${formatNumber(item.close)} | ${formatPercent(item.pct_change)} | ${formatNumber(item.vol)} | ${formatNumber(item.ma_bfq_5)} | ${formatNumber(item.ma_bfq_20)} | ${formatNumber(item.macd_bfq)} | ${formatNumber(item.kdj_k_bfq)} | ${formatNumber(item.rsi_bfq_6)} | ${formatNumber(item.boll_upper_bfq)} | ${formatNumber(item.boll_mid_bfq)} | ${formatNumber(item.boll_lower_bfq)} |\n`;
-  });
-  return output;
-}
-
-function formatGenericFundData(data: any[], fields: string[]): string {
-  let output = '';
-  
-  if (data.length === 0) return '暂无数据\n';
-  
-  // 表头
-  output += '| ' + fields.slice(0, 6).join(' | ') + ' |\n';
-  output += '|' + fields.slice(0, 6).map(() => '-------').join('|') + '|\n';
-  
-  // 数据行
-  data.forEach(item => {
-    const row = fields.slice(0, 6).map(field => {
-      const value = item[field];
-      if (value === null || value === undefined) return 'N/A';
-      if (typeof value === 'string' && value.length > 15) {
-        return value.substring(0, 12) + '...';
-      }
-      return String(value);
-    });
-    output += '| ' + row.join(' | ') + ' |\n';
-  });
-  
-  return output;
-}
-
-function formatNumber(num: any): string {
-  if (num === null || num === undefined || num === '') return 'N/A';
-  const value = parseFloat(num);
-  if (isNaN(value)) return 'N/A';
-  
-  if (Math.abs(value) >= 1e8) {
-    return (value / 1e8).toFixed(2) + '亿';
-  } else if (Math.abs(value) >= 1e4) {
-    return (value / 1e4).toFixed(2) + '万';
-  } else {
-    return value.toFixed(2);
-  }
-}
-
-/** 净值、每份派息和复权因子的有效位在小数点后四位以上，不能截成两位。 */
-function formatPrecise(value: unknown): string {
-  const number = parseNumber(value);
-  return number === undefined ? 'N/A' : number.toFixed(Math.max(4, String(number).split('.')[1]?.length ?? 0));
-}
-
-/** 表头已写明万元，所以不再加“万”“亿”后缀。 */
-function inWan(value: unknown): string {
-  const yuan = parseNumber(value);
-  return yuan === undefined ? 'N/A' : convertUnit(yuan, '元', '万元').toFixed(2);
-}
-
-function formatPercent(num: any): string {
-  if (num === null || num === undefined || num === '') return 'N/A';
-  const value = parseFloat(num);
-  if (isNaN(value)) return 'N/A';
-  return value.toFixed(2);
-} 
-
-function redactToken<T extends Record<string, any>>(payload: T): T {
-  return {
-    ...payload,
-    token: payload.token ? '[redacted]' : payload.token
-  };
+function formatFactors(rows: readonly TushareRow[]): string {
+  return table([
+    column('日期', 'trade_date'),
+    column('代码', 'ts_code'),
+    column('收盘', 'close', precise),
+    column('涨跌幅%', 'pct_change', value => fixed(value, 2)),
+    column('成交量(手)', 'vol', grouped),
+    column('MA5', 'ma_bfq_5', precise),
+    column('MA10', 'ma_bfq_10', precise),
+    column('MA20', 'ma_bfq_20', precise),
+    column('MA60', 'ma_bfq_60', precise),
+    column('DIF', 'macd_dif_bfq', precise),
+    column('DEA', 'macd_dea_bfq', precise),
+    column('MACD', 'macd_bfq', precise),
+    column('KDJ-K', 'kdj_k_bfq', value => fixed(value, 2)),
+    column('KDJ-D', 'kdj_d_bfq', value => fixed(value, 2)),
+    column('KDJ(kdj_bfq)', 'kdj_bfq', value => fixed(value, 2)),
+    column('RSI6', 'rsi_bfq_6', value => fixed(value, 2)),
+    column('RSI12', 'rsi_bfq_12', value => fixed(value, 2)),
+    column('RSI24', 'rsi_bfq_24', value => fixed(value, 2)),
+    column('BOLL上轨', 'boll_upper_bfq', precise),
+    column('BOLL中轨', 'boll_mid_bfq', precise),
+    column('BOLL下轨', 'boll_lower_bfq', precise),
+  ], newestFirst(rows));
 }

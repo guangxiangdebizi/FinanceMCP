@@ -1,7 +1,9 @@
 import { toStockDataMinutesArgs } from '../../tools/stockDataDetail/minutesRequest.js';
 import { toStockDataArgs } from '../../tools/stockDataDetail/request.js';
 import { BUILTIN_FAILURE_REASONS, runBuiltinTool, type ToolRunner } from '../builtin.js';
+import { tushareBars } from './barSource.js';
 import { TUSHARE_CREDENTIAL, withTushareToken } from './config.js';
+import { MARKETS } from './quotes.js';
 import { blockTrade } from './tools/blockTrade.js';
 import { companyPerformance } from './tools/companyPerformance.js';
 import { companyPerformance_hk } from './tools/companyPerformance_hk.js';
@@ -24,11 +26,8 @@ import { STOCK_MARKET_TYPES } from '../../utils/inputValidation.js';
 import { matchesCapability, type Capability, type SourceProvider } from '../extension.js';
 
 const capabilities: Capability[] = [
-  { tool: 'stock_data', when: { market_type: ['cn'] } },
-  { tool: 'stock_data', when: {
-    market_type: STOCK_MARKET_TYPES.filter(m => m !== 'crypto' && m !== 'cn'),
-    timeframe: ['daily', undefined],
-  } },
+  { tool: 'stock_data', when: { market_type: STOCK_MARKET_TYPES.filter(market => MARKETS[market]?.factor) } },
+  { tool: 'stock_data', when: { market_type: STOCK_MARKET_TYPES.filter(market => MARKETS[market] && !MARKETS[market].factor), adjust: ['none', undefined] } },
   { tool: 'stock_data_minutes', when: { market_type: ['cn'] } },
 ];
 
@@ -40,6 +39,7 @@ const RUNNERS: Readonly<Record<string, ToolRunner>> = {
     start_date: args.start_date ? String(args.start_date) : undefined,
     end_date: args.end_date ? String(args.end_date) : undefined,
     data_type: args.data_type ? String(args.data_type) : undefined,
+    indicators: args.indicators ? String(args.indicators) : undefined,
   }),
   macro_econ: args => macroEcon.run({
     indicator: String(args.indicator),
@@ -77,8 +77,8 @@ const RUNNERS: Readonly<Record<string, ToolRunner>> = {
   }),
   block_trade: args => blockTrade.run({
     code: args.code ? String(args.code) : undefined,
-    start_date: String(args.start_date),
-    end_date: String(args.end_date),
+    start_date: args.start_date ? String(args.start_date) : undefined,
+    end_date: args.end_date ? String(args.end_date) : undefined,
   }),
   money_flow: args => moneyFlow.run({
     query_type: args.query_type ? String(args.query_type) : undefined,
@@ -91,7 +91,7 @@ const RUNNERS: Readonly<Record<string, ToolRunner>> = {
   margin_trade: args => marginTrade.run({
     data_type: String(args.data_type),
     ts_code: args.ts_code ? String(args.ts_code) : undefined,
-    start_date: String(args.start_date),
+    start_date: args.start_date ? String(args.start_date) : undefined,
     end_date: args.end_date ? String(args.end_date) : undefined,
     exchange: args.exchange ? String(args.exchange) : undefined,
   }),
@@ -111,18 +111,17 @@ const RUNNERS: Readonly<Record<string, ToolRunner>> = {
     period: args.period ? String(args.period) : undefined,
   }),
   csi_index_constituents: args => csiIndexConstituents.run({
-    index_code: String(args.index_code),
-    start_date: String(args.start_date),
-    end_date: String(args.end_date),
+    index_code: args.index_code ? String(args.index_code) : undefined,
+    start_date: args.start_date ? String(args.start_date) : undefined,
+    end_date: args.end_date ? String(args.end_date) : undefined,
   }),
   dragon_tiger_inst: args => dragonTigerInst.run({
-    trade_date: String(args.trade_date),
+    trade_date: args.trade_date ? String(args.trade_date) : undefined,
     ts_code: args.ts_code ? String(args.ts_code) : undefined,
   }),
-  // limit 一直没有传给 Tushare 实现（v4 行为），固定取 100 条。
-  hot_news_7x24: () => hotNews.run({}),
+  hot_news_7x24: args => hotNews.run({ limit: args.limit }),
   futures_data: args => futuresData.run({
-    trade_date: String(args.trade_date),
+    trade_date: args.trade_date ? String(args.trade_date) : undefined,
     symbol: args.symbol ? String(args.symbol) : undefined,
     broker: args.broker ? String(args.broker) : undefined,
   }),
@@ -149,4 +148,5 @@ export const tushareProvider: SourceProvider = {
     return !rules.length || rules.some(row => matchesCapability(row, request));
   },
   execute: (request, ctx) => withTushareToken(ctx, () => runBuiltinTool(RUNNERS, request)),
+  quotes: tushareBars,
 };

@@ -1,3 +1,4 @@
+import { createBarService } from './barService.js';
 import { DISABLED_SETTING, getEnabledProviders, getSourcePriority, getToolProfile, getView, isDisabled } from './config.js';
 import { executeCatalogTool, isCatalogTool, listCatalogTools } from './providers/catalogTools.js';
 import { createProviderContext, hasCredentials } from './providers/credentials.js';
@@ -18,7 +19,16 @@ function withView(tool: ToolDefinition): ToolDefinition {
   return { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...properties, view: VIEW_PROPERTY } } };
 }
 
-/** Lets the source that will be tried first adjust the schema, e.g. a lower row limit. */
+function countChoices(tool: ToolDefinition): number {
+  const properties = Object.values(tool.inputSchema.properties ?? {}) as { enum?: readonly unknown[] }[];
+  return properties.reduce((sum, property) => sum + (property.enum?.length ?? 0), 0);
+}
+
+/**
+ * Lets the source that will be tried first adjust the schema, e.g. a lower row
+ * limit. The short schema also leaves out choices no source can take, so it is
+ * used whenever the full text would offer one.
+ */
 function contextualizeTool(tool: ToolDefinition, sources: readonly SourceProvider[]): ToolDefinition {
   const candidates = sources.filter(provider => provider.credentials.length && provider.tools.includes(tool.name));
   const firstId = getSourcePriority().find(id => candidates.some(provider => provider.id === id));
@@ -26,20 +36,25 @@ function contextualizeTool(tool: ToolDefinition, sources: readonly SourceProvide
   const described = first?.describeTool?.(tool) ?? tool;
   const definition = first?.returnsTables ? withView(described) : described;
   const profile = getToolProfile();
-  const lean = profile === 'lean' || (profile !== 'full' && candidates.some(p => p.preferLeanSchema));
-  return lean ? leanSchema(definition, sources) : definition;
+  if (profile === 'full') return definition;
+  const short = leanSchema(definition, sources);
+  const wanted = profile === 'lean' || candidates.some(p => p.preferLeanSchema) || countChoices(short) < countChoices(definition);
+  return wanted ? short : definition;
 }
 
 export function isToolAvailable(name: string): boolean {
   return toolList.some(tool => tool.name === name) && isToolBacked(name);
 }
 
-export function getAvailableToolList(): ToolDefinition[] {
+/** Nothing here writes, places orders or changes an account. Clients may use this to skip a confirmation. */
+const READ_ONLY = { annotations: { readOnlyHint: true } } as const;
+
+export function getAvailableToolList(): (ToolDefinition & typeof READ_ONLY)[] {
   const sources = getEnabledProviders().filter(hasCredentials);
   return [
     ...toolList.filter(tool => isToolBacked(tool.name)).map(tool => contextualizeTool(tool, sources)),
     ...listCatalogTools(getCatalogProviders(), createProviderContext, getToolProfile()).filter(tool => !isDisabled(tool.name)),
-  ];
+  ].map(tool => ({ ...tool, ...READ_ONLY }));
 }
 
 export function assertToolAvailable(name: string): void {
@@ -51,16 +66,21 @@ export function assertToolAvailable(name: string): void {
   }
 }
 
-/** Failures come back as tool results, because the caller fixes them by searching again or changing arguments. */
+/** Comes back as a tool result, because the caller fixes it by searching again or changing arguments. */
+function refusal(error: unknown): ToolResult {
+  if (!(error instanceof ProviderError)) throw error;
+  return { content: [{ type: 'text', text: error.message }], isError: true };
+}
+
 async function dispatchCatalogTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
   try {
+    const quotes = createBarService();
     const { provider, result } = await executeCatalogTool(
-      { tool: name, args }, getCatalogProviders(), createProviderContext, getToolProfile(),
+      { tool: name, args }, getCatalogProviders(), provider => ({ ...createProviderContext(provider), quotes }), getToolProfile(),
     );
     return annotateResult(renderResult(result, getView(args.view)), provider);
   } catch (error) {
-    if (!(error instanceof ProviderError)) throw error;
-    return { content: [{ type: 'text', text: error.message }], isError: true };
+    return refusal(error);
   }
 }
 
@@ -70,5 +90,6 @@ export async function dispatchTool(name: string, args: Record<string, unknown>):
   assertToolAvailable(name);
   const hint = capabilityHint(toolList.find(tool => tool.name === name)!, args, getEnabledProviders().filter(hasCredentials));
   if (hint) return { isError: true, content: [{ type: 'text', text: hint }] };
-  return routeToolCall(name, args);
+  // The router throws only when the arguments are wrong; every other failure is worded in its route line.
+  return routeToolCall(name, args).catch(refusal);
 }

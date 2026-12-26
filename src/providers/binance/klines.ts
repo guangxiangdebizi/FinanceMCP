@@ -1,102 +1,159 @@
-const ID_TO_TICKER: Record<string, string> = {
-  'bitcoin': 'BTC', 'ethereum': 'ETH', 'tether': 'USDT', 'usd-coin': 'USDC', 'solana': 'SOL',
-  'binancecoin': 'BNB', 'ripple': 'XRP', 'cardano': 'ADA', 'polkadot': 'DOT', 'chainlink': 'LINK',
-  'litecoin': 'LTC', 'shiba-inu': 'SHIB', 'tron': 'TRX', 'toncoin': 'TON', 'bitcoin-cash': 'BCH',
-  'ethereum-classic': 'ETC',
-  // Binance renamed NANO to XNO; the old NANOUSDT pair still answers with a price of 0.
-  'nano': 'XNO'
-};
+/** Candles from Binance's public market data, in UTC. */
+import { readHistory } from '../../quotes/history.js';
+import { addDays, isIntraday, isOpenDay, localTime, marketToday } from '../../quotes/sessions.js';
+import { currentStore } from '../../quotes/store.js';
+import { alignTo, resample, withVwap } from '../../quotes/transform.js';
+import type { BarRequest, Bars, Timeframe } from '../../quotes/types.js';
+import { getJson } from '../openHttp.js';
+import { ProviderError } from '../types.js';
+
+const LABEL = 'Binance';
 /**
  * Binance's official market-data-only host. Same responses as api.binance.com, no account
  * endpoints, and it also answers in places where the main host is blocked or returns 451.
  */
 export const MARKET_DATA_HOST = 'https://data-api.binance.vision';
-const VALID_QUOTES = new Set(['USDT', 'USDC', 'FDUSD', 'TUSD', 'BUSD', 'BTC', 'ETH']);
 
-/** 兼容 BTCUSDT / BTC-USDT / BTC/USDT / coinid.USDT，USD 自动映射为 USDT。 */
+const TICKERS: Readonly<Record<string, string>> = {
+  bitcoin: 'BTC', ethereum: 'ETH', tether: 'USDT', 'usd-coin': 'USDC', solana: 'SOL',
+  binancecoin: 'BNB', ripple: 'XRP', cardano: 'ADA', polkadot: 'DOT', chainlink: 'LINK',
+  litecoin: 'LTC', 'shiba-inu': 'SHIB', tron: 'TRX', toncoin: 'TON', 'bitcoin-cash': 'BCH',
+  'ethereum-classic': 'ETC', dogecoin: 'DOGE',
+  // Binance renamed NANO to XNO; the old NANOUSDT pair still answers with a price of 0.
+  nano: 'XNO',
+};
+const COINS = new Set(Object.values(TICKERS));
+/** Only to name the units; which pairs exist is for Binance to say. */
+const QUOTES = ['USDT', 'USDC', 'FDUSD', 'TUSD', 'BUSD', 'EUR', 'TRY', 'BRL', 'JPY', 'BTC', 'ETH', 'BNB'];
+
+const tickerOf = (name: string) => TICKERS[name.toLowerCase()] ?? name;
+
+/** BTCUSDT, BTC-USDT, BTC/USDT, bitcoin.USDT, BTC or bitcoin. USD means USDT here. */
 export function parseBinanceSymbol(raw: string): string {
-  const upper = String(raw || '').trim().toUpperCase();
-  if (!upper.includes('-') && !upper.includes('/') && !upper.includes('.')) return upper;
-
-  let base = '';
-  let quote = '';
-  if (upper.includes('-') || upper.includes('/')) {
-    [base, quote] = upper.split(upper.includes('-') ? '-' : '/');
-  } else {
-    const [id, vs] = upper.split('.');
-    base = ID_TO_TICKER[id.toLowerCase()] || id;
-    quote = vs;
+  const text = String(raw || '').trim().toUpperCase();
+  const cut = Math.max(...['.', '/', '-'].map(separator => text.lastIndexOf(separator)));
+  const whole = tickerOf(text);
+  if (cut < 0 || whole !== text) return COINS.has(whole) && whole !== 'USDT' ? `${whole}USDT` : whole;
+  const [base, quote] = [tickerOf(text.slice(0, cut)), text.slice(cut + 1)];
+  if (!/^[A-Z0-9]+$/.test(base) || !/^[A-Z0-9]{2,6}$/.test(quote)) {
+    throw new ProviderError('invalid_input', '交易对格式应类似 BTCUSDT、BTC-USDT 或 bitcoin.USDT', undefined, '交易对格式应类似 BTCUSDT、BTC-USDT 或 bitcoin.USDT');
   }
-  if (quote === 'USD') quote = 'USDT';
-  if (!VALID_QUOTES.has(quote)) {
-    throw new Error(`不支持的报价资产: ${quote}。支持: ${Array.from(VALID_QUOTES).join(', ')}`);
-  }
-  return `${base}${quote}`;
+  return `${base}${quote === 'USD' ? 'USDT' : quote}`;
 }
 
-async function klineError(response: Response, symbol: string): Promise<Error> {
-  const contentType = response.headers.get('content-type') || '';
-  if (!contentType.includes('application/json')) {
-    const text = await response.text();
-    return new Error(`Binance K线请求失败: ${response.status}${text ? ` - ${text}` : ''}`);
-  }
-  const body: any = await response.json();
-  const message = body?.msg || `HTTP ${response.status}`;
-  if (Number(body?.code) === -1121 || /invalid symbol/i.test(String(message))) {
-    return new Error(`Binance 无效交易对: ${symbol}。该币对在 Binance 不存在或已下线，请更换有效币对（例如：BTCUSDT、ETHUSDT、SOLUSDT）。也支持 BTC-USDT、BTC/USDT、或 coinid.USDT 写法。`);
-  }
-  return new Error(`Binance K线请求失败: ${response.status} - ${message}`);
+export function unitsOf(symbol: string): Bars['units'] {
+  const quote = QUOTES.find(name => symbol.endsWith(name) && symbol.length > name.length);
+  return quote ? { volume: symbol.slice(0, -quote.length), amount: quote } : { volume: '基础币', amount: '计价币' };
 }
 
-/** 分页拉取 K 线；maxPages 是防止无限循环的安全上限。 */
-export async function fetchKlines(options: {
-  symbol: string;
-  interval: string;
-  startMs: number;
-  endMs: number;
-  maxPages: number;
-}): Promise<any[]> {
-  const { symbol, interval, endMs, maxPages } = options;
-  const klines: any[] = [];
-  let cursor = options.startMs;
-  for (let page = 0; cursor < endMs && page < maxPages; page += 1) {
-    const url = `${MARKET_DATA_HOST}/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&startTime=${cursor}&endTime=${endMs}&limit=1000`;
-    const response = await fetch(url);
-    if (!response.ok) throw await klineError(response, symbol);
+const INTERVALS: Readonly<Partial<Record<Timeframe, { name: string; ms: number }>>> = {
+  '1min': { name: '1m', ms: 60_000 }, '5min': { name: '5m', ms: 300_000 }, '15min': { name: '15m', ms: 900_000 },
+  '30min': { name: '30m', ms: 1_800_000 }, '60min': { name: '1h', ms: 3_600_000 },
+};
+const DAY = { name: '1d', ms: 86_400_000 };
+const PAGE = 1000;
 
-    const batch = await response.json();
-    if (!Array.isArray(batch)) throw new Error('Binance 返回的 K 线数据格式异常');
-    if (batch.length === 0) break;
-    klines.push(...batch);
-    const lastOpenTime = Number(batch[batch.length - 1][0]);
-    if (!(lastOpenTime > cursor) || batch.length < 1000) break;
-    cursor = lastOpenTime + 1; // 下一页从最后一根K线的下一毫秒开始
+/** Prices stay text, because 0.00000317 and 63350.10 both have to come out as the exchange wrote them. */
+type Candle = { readonly time: string; readonly values: readonly string[] };
+const COLUMNS = { open: 0, high: 1, low: 2, close: 3, volume: 4, amount: 5 } as const;
+
+const toMs = (date: string) => Date.UTC(Number(date.slice(0, 4)), Number(date.slice(4, 6)) - 1, Number(date.slice(6, 8)));
+
+async function fetchCandles(symbol: string, interval: { name: string; ms: number }, from: string, to: string): Promise<Candle[]> {
+  const end = toMs(addDays(to, 1)) - 1;
+  const candles: Candle[] = [];
+  for (let cursor = toMs(from); cursor <= end;) {
+    const query = new URLSearchParams({ symbol, interval: interval.name, startTime: String(cursor), endTime: String(end), limit: String(PAGE) });
+    // The local store keeps finished days; today's candle must be fresh.
+    const batch = await getJson(`${MARKET_DATA_HOST}/api/v3/klines?${query}`, { label: LABEL, ttlMs: 5_000 }).catch(error => { throw unknownPair(error); });
+    if (!Array.isArray(batch)) throw new ProviderError('invalid_response', 'Binance 返回的 K 线数据格式异常');
+    for (const [open, ...rest] of batch) candles.push({ time: localTime('UTC', Number(open)), values: [...rest.slice(0, 5), rest[6]].map(String) });
+    if (batch.length < PAGE) break;
+    cursor = Number(batch[batch.length - 1][0]) + interval.ms;
   }
-  return klines;
+  return candles;
 }
 
-const STALE_AFTER_MS = 2 * 24 * 60 * 60 * 1000;
+/** The only parameter a caller controls is the pair, so a refused request means that it does not exist. */
+function unknownPair(error: unknown): unknown {
+  if (!(error instanceof ProviderError) || error.kind !== 'invalid_input') return error;
+  const message = '交易对不存在或已下线，写法如 BTCUSDT、BTC-USDT 或 bitcoin.USDT';
+  return new ProviderError('unsupported', message, undefined, message);
+}
+
+const BENCHMARK = 'BTCUSDT';
+
+async function readCandles(symbol: string, timeframe: Timeframe, start: string, end: string): Promise<readonly Candle[]> {
+  const interval = INTERVALS[timeframe] ?? DAY;
+  const { rows } = await readHistory<Candle>(currentStore(), {
+    key: ['binance', 'klines', symbol, interval.name].join('|'),
+    start,
+    end,
+    finalUntil: addDays(marketToday('crypto'), -1),
+    fetch: async (from, to) => ({ rows: await fetchCandles(symbol, interval, from, to) }),
+  });
+  return rows;
+}
+
+const series = (candles: readonly Candle[], name: keyof typeof COLUMNS) => Float64Array.from(candles, ({ values }) => Number(values[COLUMNS[name]]));
+
+export interface CryptoBars {
+  readonly symbol: string;
+  readonly bars: Bars;
+  /** Close prices as the exchange wrote them. */
+  readonly quotes: readonly string[];
+}
+
+/** Undefined when there is no candle in the range. */
+export async function readCryptoBars(request: BarRequest): Promise<CryptoBars | undefined> {
+  const { timeframe, start, end } = request;
+  const symbol = parseBinanceSymbol(request.code);
+  const wanted = ['index_open', 'index_close', 'index500_open', 'index500_close'].filter(name => request.fields?.has(name));
+  const [candles, reference] = await Promise.all([
+    readCandles(symbol, timeframe, start, end),
+    wanted.length > 0 ? readCandles(BENCHMARK, timeframe, start, end) : [],
+  ]);
+  if (candles.length === 0) return undefined;
+
+  const intraday = isIntraday(timeframe);
+  const shorten = (time: string) => (intraday ? time : time.slice(0, 8));
+  const times = candles.map(candle => shorten(candle.time));
+  const dates = reference.map(candle => shorten(candle.time));
+  const fields = withVwap(Object.fromEntries(Object.keys(COLUMNS).map(name => [name, series(candles, name as keyof typeof COLUMNS)])));
+  const benchmark = Object.fromEntries(wanted.map(name => (
+    [name, alignTo(times, { times: dates, values: series(reference, name.endsWith('open') ? 'open' : 'close') })]
+  )));
+  const newest = candles[candles.length - 1].time;
+  const live = intraday
+    ? localTime('UTC', Date.now() - INTERVALS[timeframe]!.ms) < newest
+    : isOpenDay('crypto', newest.slice(0, 8));
+  const bars: Bars = {
+    code: symbol, times, fields: { ...fields, ...benchmark }, units: unitsOf(symbol), adjust: 'none', live,
+    notes: wanted.length > 0 ? [`基准：${BENCHMARK}`] : [],
+  };
+  return { symbol, bars: resample(bars, timeframe), quotes: candles.map(candle => candle.values[COLUMNS.close]) };
+}
+
+const STALE_DAYS = 2;
 
 /**
  * A halted pair keeps serving its old candles, or none, without saying so. Returns
  * the line that tells the caller, or '' when the candles reach the requested end.
  */
-export async function klineNotice(symbol: string, klines: readonly any[], endMs: number): Promise<string> {
-  const newest = klines.length ? Number(klines[klines.length - 1][0]) : undefined;
-  if (newest !== undefined && newest >= Math.min(endMs, Date.now()) - STALE_AFTER_MS) return '';
+export async function haltNotice(symbol: string, newest: string | undefined, end: string): Promise<string> {
+  const expected = [end, marketToday('crypto')].sort()[0];
+  if (newest !== undefined && newest.slice(0, 8) >= addDays(expected, -STALE_DAYS)) return '';
 
   let halted = false;
   try {
-    const response = await fetch(`${MARKET_DATA_HOST}/api/v3/exchangeInfo?symbol=${encodeURIComponent(symbol)}`);
-    const status = response.ok ? (await response.json() as any)?.symbols?.[0]?.status : undefined;
+    const info = await getJson(`${MARKET_DATA_HOST}/api/v3/exchangeInfo?${new URLSearchParams({ symbol })}`, { label: LABEL, ttlMs: 600_000 });
+    const status = info?.symbols?.[0]?.status;
     halted = typeof status === 'string' && status !== 'TRADING';
   } catch {
     // The status only improves the wording; the candles already in hand still stand.
   }
 
-  const lastDay = newest === undefined ? '' : new Date(newest).toISOString().slice(0, 10);
-  if (halted) {
-    return `> ⚠️ ${symbol} 在 Binance 已停止交易${lastDay ? `，最后一根K线是 ${lastDay}，之后没有行情` : ''}。\n\n`;
-  }
-  return newest === undefined ? `未找到相关数据：Binance 在所查区间没有 ${symbol} 的K线。\n\n` : '';
+  const lastDay = newest === undefined ? '' : newest.slice(0, 8).replace(/(....)(..)(..)/, '$1-$2-$3');
+  if (halted) return `> ⚠️ ${symbol} 在 Binance 已停止交易${lastDay ? `，最后一根K线是 ${lastDay}，之后没有行情` : ''}。\n\n`;
+  return newest === undefined ? `Binance 在所查区间没有 ${symbol} 的K线。\n\n` : '';
 }

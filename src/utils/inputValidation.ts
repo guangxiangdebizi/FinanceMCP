@@ -107,13 +107,11 @@ export function normalizeOptionalDate(value: unknown, field: string): string | u
   return value;
 }
 
+/** Longer than any published formula; it only keeps a runaway request from being parsed. */
+const MAX_FORMULA_LENGTH = 10_000;
+
 export function normalizeOptionalIndicatorList(value: unknown): string | undefined {
   if (value === undefined || value === null || value === '') return undefined;
-  if (typeof value !== 'string') throw new InvalidToolInputError('indicators');
-
-  const normalized = value.trim();
-  if (normalized.length > 256 || !/^[A-Za-z0-9(),.+\-\s]+$/.test(normalized)) {
-    throw new InvalidToolInputError('indicators');
-  }
-  return normalized;
+  if (typeof value !== 'string' || value.length > MAX_FORMULA_LENGTH) throw new InvalidToolInputError('indicators');
+  return value.trim() || undefined;
 }

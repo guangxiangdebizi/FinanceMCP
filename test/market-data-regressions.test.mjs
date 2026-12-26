@@ -80,8 +80,8 @@ test('renders stk_mins amount values from yuan as ten-thousand yuan', async () =
       assert.equal(body.api_name, 'stk_mins');
       assert.deepEqual(body.params, {
         ts_code: '600000.SH',
-        start_date: '2026-08-21 09:30:00',
-        end_date: '2026-08-21 09:31:00',
+        start_date: '2026-08-21 00:00:00',
+        end_date: '2026-08-21 23:59:59',
         freq: '1min',
       });
       return {
@@ -114,6 +114,8 @@ test('renders stk_mins amount values from yuan as ten-thousand yuan', async () =
 });
 
 test('uses the shibor_lpr API and formats its date, 1Y, and 5Y fields', async () => {
+  const previousToken = process.env.TUSHARE_TOKEN;
+  process.env.TUSHARE_TOKEN = 'test-token';
   let requestBody;
   const result = await withMockFetch(async (_url, init) => {
     requestBody = JSON.parse(init.body);
@@ -133,7 +135,10 @@ test('uses the shibor_lpr API and formats its date, 1Y, and 5Y fields', async ()
     indicator: 'lpr',
     start_date: '20260701',
     end_date: '20260821',
-  }));
+  })).finally(() => {
+    if (previousToken == null) delete process.env.TUSHARE_TOKEN;
+    else process.env.TUSHARE_TOKEN = previousToken;
+  });
 
   assert.equal(requestBody.api_name, 'shibor_lpr');
   assert.deepEqual(requestBody.params, {

@@ -1,4 +1,4 @@
-/** Adapts the existing tool formatters, which report failures as text, to the provider contract. */
+/** Adapts the existing tool formatters, which mark failures with failed(), to the provider contract. */
 import { resultText, type ToolResult } from '../toolResult.js';
 import { failureOf } from '../utils/failure.js';
 import type { BuiltinResult } from './extension.js';
@@ -9,20 +9,17 @@ export type ToolRunner = (args: Readonly<Record<string, any>>) => Promise<ToolRe
 /** Used when a builtin tool did not mark why it failed. */
 export const BUILTIN_FAILURE_REASONS: Partial<Record<ProviderErrorKind, string>> = { unavailable: '调用失败' };
 
-function isFailureText(text: string): boolean {
-  if (!text) return false;
-  if (/暂无数据|未找到相关数据|未获取到任何/.test(text)) return false;
-  return /(^|\n)\s*❌(?!\s*未找到)|获取[^\n]{0,30}失败|查询[^\n]{0,30}(?:失败|发生错误)|搜索失败|错误信息\s*[:：]/m.test(text);
-}
-
-/** The upstream text stays out of the error, because it may quote request details. */
+/**
+ * Only the marker set by failed() counts, or MCP's own isError. The text is never
+ * searched: a headline may say "获取…失败", and a partial answer names what is missing.
+ * The upstream text stays out of the error, because it may quote request details.
+ */
 export function fromBuiltinResult(original: ToolResult): BuiltinResult {
-  const text = resultText(original);
-  if (isFailureText(text)) {
-    const failure = failureOf(original);
-    throw new ProviderError(failure?.kind ?? 'unavailable', '内置工具返回了失败结果', undefined, failure?.reason);
+  const failure = failureOf(original) ?? (original.isError === true ? { kind: 'unavailable' as const, reason: undefined } : undefined);
+  if (failure) {
+    throw new ProviderError(failure.kind, failure.reason ?? '内置工具返回了失败结果', undefined, failure.reason);
   }
-  return { kind: 'text', text, original };
+  return { kind: 'text', text: resultText(original), original };
 }
 
 export async function runBuiltinTool(

@@ -1,200 +1,58 @@
-// 前十大股东和前十大流通股东数据格式化器
+import type { TushareRow } from '../../providers/tushare/client.js';
+import { column, day, fixed, isMissing, knownTotal, shortShares, table, type Column } from '../../providers/tushare/display.js';
+import { MISSING, shown } from '../../providers/tushare/figures.js';
+import { groupBy, newestFirst } from '../../providers/tushare/rows.js';
+import { parseNumber } from '../../utils/units.js';
 
-// 格式化前十大股东数据
-export function formatTop10Holders(data: any[]): string {
-  if (!data || data.length === 0) {
-    return 'ℹ️ 暂无前十大股东数据\n\n';
-  }
+interface HolderList {
+  readonly name: string;
+  readonly icon: string;
+  readonly ratios: Readonly<Record<string, string>>;
+  /** 持股变动为空的含义。官方只为流通股东写明“空值表示新进”（doc_id=62）。 */
+  readonly missingChange: string;
+}
 
+const shares = (value: unknown) => (isMissing(value) ? MISSING : `${shortShares(value)} 股`);
+
+function change(missing: string): (value: unknown) => string {
+  return value => {
+    const number = parseNumber(value);
+    if (number === undefined) return missing;
+    return number === 0 ? '无变动' : `${number > 0 ? '+' : ''}${shares(number)}`;
+  };
+}
+
+function holderList({ name, icon, ratios, missingChange }: HolderList, rows: readonly TushareRow[]): string {
+  const rank: Column = { title: '排名', cell: row => String(row.rank) };
+  const columns = [
+    rank,
+    column('股东名称', 'holder_name'),
+    column('持股数量', 'hold_amount', shares),
+    ...Object.entries(ratios).map(([field, title]) => column(`${title}(%)`, field, value => fixed(value, 4))),
+    column('持股变动', 'hold_change', change(missingChange)),
+    column('股东类型', 'holder_type'),
+    column('公告日期', 'ann_date', day),
+  ];
+  const periods = groupBy(newestFirst(rows, 'end_date'), row => shown(row.end_date));
   let output = '';
-
-  // 按报告期分组
-  const groupedByPeriod = data.reduce((acc, item) => {
-    const endDate = item.end_date || '未知期间';
-    if (!acc[endDate]) {
-      acc[endDate] = [];
-    }
-    acc[endDate].push(item);
-    return acc;
-  }, {} as Record<string, any[]>);
-
-  // 按报告期排序（最新在前）
-  const sortedPeriods = Object.keys(groupedByPeriod).sort((a, b) => {
-    if (a === '未知期间') return 1;
-    if (b === '未知期间') return -1;
-    return b.localeCompare(a);
-  });
-
-  for (const period of sortedPeriods) {
-    const items = groupedByPeriod[period];
-    
-    // 格式化报告期显示
-    const formattedPeriod = period !== '未知期间' && period.length === 8 
-      ? `${period.substr(0,4)}-${period.substr(4,2)}-${period.substr(6,2)}`
-      : period;
-
-    output += `### 📊 报告期: ${formattedPeriod}\n\n`;
-
-    // 计算该期间的汇总信息
-    const totalShares = items.reduce((sum: number, item: any) => sum + (parseFloat(item.hold_amount) || 0), 0);
-    const totalRatio = items.reduce((sum: number, item: any) => sum + (parseFloat(item.hold_ratio) || 0), 0);
-
-    output += `**汇总信息:**\n`;
-    output += `- 前十大股东持股总数: ${formatNumber(totalShares)} 股\n`;
-    output += `- 前十大股东持股比例: ${totalRatio.toFixed(2)}%\n`;
-    output += `- 股东数量: ${items.length} 个\n\n`;
-
-    // 按持股数量排序（从多到少）
-    const sortedItems = items.sort((a: any, b: any) => (parseFloat(b.hold_amount) || 0) - (parseFloat(a.hold_amount) || 0));
-
-    output += `| 排名 | 股东名称 | 持股数量 | 持股比例(%) | 持股变动 | 股东类型 | 公告日期 |\n`;
-    output += `|------|---------|---------|------------|---------|----------|----------|\n`;
-
-    sortedItems.forEach((item: any, index: number) => {
-      const rank = index + 1;
-      const holderName = item.holder_name || '未知';
-      const holdAmount = item.hold_amount ? formatNumber(parseFloat(item.hold_amount)) + ' 股' : '-';
-      const holdRatio = item.hold_ratio ? parseFloat(item.hold_ratio).toFixed(4) : '-';
-      const holdChange = formatHoldChange(item.hold_change);
-      const holderType = item.holder_type || '-';
-      const annDate = formatDate(item.ann_date);
-
-      output += `| ${rank} | ${holderName} | ${holdAmount} | ${holdRatio} | ${holdChange} | ${holderType} | ${annDate} |\n`;
-    });
-
-    output += '\n';
+  for (const [period, holders] of periods) {
+    const ranked = [...holders]
+      .sort((a, b) => (parseNumber(b.hold_amount) ?? -1) - (parseNumber(a.hold_amount) ?? -1))
+      .map((row, index) => ({ ...row, rank: index + 1 }));
+    output += `### ${icon} 报告期: ${day(period)}\n\n**汇总信息:**\n`
+      + `- ${name}持股总数: ${knownTotal(holders.map(row => row.hold_amount), shares)}\n`
+      + Object.entries(ratios).map(([field, title]) => `- ${title}: ${knownTotal(holders.map(row => row[field]), total => fixed(total, 2, '%'))}\n`).join('')
+      + `- 股东数量: ${holders.length} 个\n\n${table(columns, ranked)}\n`;
   }
-
-  // 添加整体统计
-  const uniqueHolders = new Set(data.map(item => item.holder_name)).size;
-  const holderTypes = [...new Set(data.map(item => item.holder_type).filter(Boolean))];
-
-  output += `### 📈 整体统计\n\n`;
-  output += `- **涉及股东**: ${uniqueHolders} 个\n`;
-  output += `- **股东类型**: ${holderTypes.join(', ')}\n`;
-  output += `- **报告期数**: ${Object.keys(groupedByPeriod).length} 期\n\n`;
-
-  return output;
+  const types = [...new Set(rows.map(row => row.holder_type).filter(Boolean))];
+  return `${output}### 📈 整体统计\n\n- **涉及股东**: ${new Set(rows.map(row => row.holder_name)).size} 个\n`
+    + `- **股东类型**: ${types.join(', ') || MISSING}\n- **报告期数**: ${periods.size} 期\n\n`;
 }
 
-// 格式化前十大流通股东数据
-export function formatTop10FloatHolders(data: any[]): string {
-  if (!data || data.length === 0) {
-    return 'ℹ️ 暂无前十大流通股东数据\n\n';
-  }
+export const formatTop10Holders = (rows: readonly TushareRow[]) => holderList({
+  name: '前十大股东', icon: '📊', ratios: { hold_ratio: '持股比例' }, missingChange: '新进或未披露',
+}, rows);
 
-  let output = '';
-
-  // 按报告期分组
-  const groupedByPeriod = data.reduce((acc, item) => {
-    const endDate = item.end_date || '未知期间';
-    if (!acc[endDate]) {
-      acc[endDate] = [];
-    }
-    acc[endDate].push(item);
-    return acc;
-  }, {} as Record<string, any[]>);
-
-  // 按报告期排序（最新在前）
-  const sortedPeriods = Object.keys(groupedByPeriod).sort((a, b) => {
-    if (a === '未知期间') return 1;
-    if (b === '未知期间') return -1;
-    return b.localeCompare(a);
-  });
-
-  for (const period of sortedPeriods) {
-    const items = groupedByPeriod[period];
-    
-    // 格式化报告期显示
-    const formattedPeriod = period !== '未知期间' && period.length === 8 
-      ? `${period.substr(0,4)}-${period.substr(4,2)}-${period.substr(6,2)}`
-      : period;
-
-    output += `### 🌊 报告期: ${formattedPeriod}\n\n`;
-
-    // 计算该期间的汇总信息
-    const totalShares = items.reduce((sum: number, item: any) => sum + (parseFloat(item.hold_amount) || 0), 0);
-    const totalRatio = items.reduce((sum: number, item: any) => sum + (parseFloat(item.hold_ratio) || 0), 0);
-    const totalFloatRatio = items.reduce((sum: number, item: any) => sum + (parseFloat(item.hold_float_ratio) || 0), 0);
-
-    output += `**汇总信息:**\n`;
-    output += `- 前十大流通股东持股总数: ${formatNumber(totalShares)} 股\n`;
-    output += `- 占总股本比例: ${totalRatio.toFixed(2)}%\n`;
-    output += `- 占流通股本比例: ${totalFloatRatio.toFixed(2)}%\n`;
-    output += `- 股东数量: ${items.length} 个\n\n`;
-
-    // 按持股数量排序（从多到少）
-    const sortedItems = items.sort((a: any, b: any) => (parseFloat(b.hold_amount) || 0) - (parseFloat(a.hold_amount) || 0));
-
-    output += `| 排名 | 股东名称 | 持股数量 | 占总股本(%) | 占流通股本(%) | 持股变动 | 股东类型 | 公告日期 |\n`;
-    output += `|------|---------|---------|------------|-------------|---------|----------|----------|\n`;
-
-    sortedItems.forEach((item: any, index: number) => {
-      const rank = index + 1;
-      const holderName = item.holder_name || '未知';
-      const holdAmount = item.hold_amount ? formatNumber(parseFloat(item.hold_amount)) + ' 股' : '-';
-      const holdRatio = item.hold_ratio ? parseFloat(item.hold_ratio).toFixed(4) : '-';
-      const holdFloatRatio = item.hold_float_ratio ? parseFloat(item.hold_float_ratio).toFixed(4) : '-';
-      const holdChange = formatHoldChange(item.hold_change);
-      const holderType = item.holder_type || '-';
-      const annDate = formatDate(item.ann_date);
-
-      output += `| ${rank} | ${holderName} | ${holdAmount} | ${holdRatio} | ${holdFloatRatio} | ${holdChange} | ${holderType} | ${annDate} |\n`;
-    });
-
-    output += '\n';
-  }
-
-  // 添加整体统计
-  const uniqueHolders = new Set(data.map(item => item.holder_name)).size;
-  const holderTypes = [...new Set(data.map(item => item.holder_type).filter(Boolean))];
-
-  output += `### 📈 整体统计\n\n`;
-  output += `- **涉及流通股东**: ${uniqueHolders} 个\n`;
-  output += `- **股东类型**: ${holderTypes.join(', ')}\n`;
-  output += `- **报告期数**: ${Object.keys(groupedByPeriod).length} 期\n\n`;
-
-  return output;
-}
-
-// 格式化持股变动显示
-function formatHoldChange(change: any): string {
-  if (!change || change === 'None' || change === 'null' || change === null) {
-    return '-';
-  }
-  
-  const changeNum = parseFloat(change);
-  if (isNaN(changeNum)) {
-    return '-';
-  }
-  
-  if (changeNum > 0) {
-    return `+${formatNumber(changeNum)} 股`;
-  } else if (changeNum < 0) {
-    return `${formatNumber(changeNum)} 股`;
-  } else {
-    return '无变动';
-  }
-}
-
-// 格式化日期显示
-function formatDate(dateStr: string): string {
-  if (!dateStr || dateStr === 'None' || dateStr === 'null') {
-    return '-';
-  }
-  if (dateStr.length === 8) {
-    return `${dateStr.substr(0,4)}-${dateStr.substr(4,2)}-${dateStr.substr(6,2)}`;
-  }
-  return dateStr;
-}
-
-// 格式化数字显示
-function formatNumber(num: number): string {
-  if (num >= 100000000) {
-    return (num / 100000000).toFixed(2) + '亿';
-  } else if (num >= 10000) {
-    return (num / 10000).toFixed(2) + '万';
-  } else {
-    return num.toLocaleString();
-  }
-} 
+export const formatTop10FloatHolders = (rows: readonly TushareRow[]) => holderList({
+  name: '前十大流通股东', icon: '🌊', ratios: { hold_ratio: '占总股本比例', hold_float_ratio: '占流通股本比例' }, missingChange: '新进',
+}, rows);

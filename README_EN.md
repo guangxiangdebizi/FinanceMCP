@@ -39,6 +39,7 @@
 > **v5.0.0** adds Gildata and nine credential-free sources, each of which can be switched off with `FINANCE_DISABLED`. It also **corrects figures v4 got wrong**: MACD bars, RSI, Stock Connect flows, top-ten turnover, concept flows, PMI components and more, so results differ from v4. See [calculation methods](docs/calculation-methods.md) (Chinese). The 19 tool names and parameters are unchanged.
 > **v5.0.1** says why a query failed (bad token, network error code, rate limit), warns about halted Binance pairs, and points `nano.USDT` at XNO.
 > **v5.1.0** With Gildata, five common tools now use concise, source-aware schemas by default. Other configurations can opt in with `FINANCE_TOOL_PROFILE=lean`. Search with `detail="schema"` to include the top result’s input schema. Daily-only adapters reject weekly and monthly requests.
+> **v5.2.0** A searchable library of 610 indicator and factor definitions, custom formulas, screens, factor evaluation and a local cache. Also fixes quote units, statement versions, fund holdings and upstream error reporting.
 
 > [!NOTE]
 > To share model prompt/KV-cache routing and conversation lineage across Trae, Cursor, Claude Code, and Codex, optionally run the standalone [`finance-cache-gateway`](./docs/cache-gateway.md). It uses a separate process, port, and configuration; existing MCP tools, stdio, and `/mcp` behavior remain unchanged when it is not enabled.
@@ -71,7 +72,7 @@ FinanceMCP can therefore be used not only as a standalone financial-data MCP ser
 | 🛡️ | **Request isolation** | HTTP credentials are isolated with AsyncLocalStorage and redacted from logs |
 | 📈 | **Multi-market coverage** | China, Hong Kong, US, indices, funds, bonds, futures, FX, macro, and crypto |
 | 🏦 | **Gildata (恒生聚源)** | With a token, regular tools work right away and 608 read-only interfaces can be searched and called, [see how](#gildata) |
-| 🧮 | **Indicator engine** | MACD, RSI, KDJ, BOLL, and MA with automatic history prefetch |
+| 🧮 | **Indicator engine** | Automatic history prefetch, formulas, candlestick patterns, alphas and technical snapshots |
 | 🚀 | **Two transports** | Local stdio and remote Streamable HTTP |
 
 <a id="routing"></a>
@@ -86,6 +87,8 @@ flowchart LR
     R -->|Optional extension| Q[Qveris]
     R -->|Optional extension| H[Gildata]
     R -->|Crypto| B[Binance]
+    R -->|Quotes and catalog| F[Local factors and cache]
+    T & H & B --> F --> O
     R -->|News / Time| L[Public sources and local compute]
     Q -. Unsupported / timeout / rate limit .-> T
     T -. Not applicable .-> B
@@ -196,7 +199,7 @@ With a token there are two ways to use it:
 
 | Use | Coverage |
 |---|---|
-| Regular tools, same parameters | `stock_data`: daily quotes for A shares, Hong Kong and US (without technical indicators)<br>`index_data`: daily quotes of mainland indices<br>`company_performance`: A-share company profile and the main items of the three statements<br>`macro_econ`: CPI, PPI, GDP, money supply, PMI, total social financing<br>`finance_news`: news by keyword |
+| Regular tools, same parameters | `stock_data`: daily, weekly and monthly bars with indicators for A shares, Hong Kong and US<br>`index_data`: mainland index bars and indicators<br>`company_performance`: A-share company profile and the main items of the three statements<br>`macro_econ`: CPI, PPI, GDP, money supply, PMI, total social financing<br>`finance_news`: news by keyword |
 | Catalog tools, on demand | Every read-only interface Gildata offers: **608** when checked on 2026-12-24, covering stocks, funds, bonds, indices, Hong Kong, US, futures and options, macro and industry data, financials, news and filings. Gildata decides the number; what counts is what your key can see |
 
 Search with `data_api_search` (Chinese keywords work best, e.g. `龙虎榜`), read the parameters with `data_api_describe`, then fetch with `data_api_call`. The tool list grows by these three only, however many interfaces there are.
@@ -312,9 +315,9 @@ once the server is publicly reachable.
 |---|---|---|
 | `current_timestamp` | Current UTC+8 timestamp | Local system clock |
 | `finance_news` | Financial-news keyword search | Twingly* · Baidu News · Qveris* · Gildata |
-| `stock_data` | Multi-market history and technical indicators | Tushare Pro · Qveris* · Gildata (daily) · Binance Public API (crypto) |
-| `stock_data_minutes` | China A-share and crypto intraday bars | Tushare Pro · Qveris* · Binance Public API (crypto) |
-| `index_data` | Index history, metadata, and valuation | Tushare Pro · Qveris* · Gildata (daily) |
+| `stock_data` | Multi-market history and technical indicators | Tushare Pro · Qveris* · Gildata (daily, weekly, monthly) · Binance Public API (crypto) |
+| `stock_data_minutes` | China A-share and crypto intraday bars and indicators | Tushare Pro · Qveris* · Binance Public API (crypto) |
+| `index_data` | Index history, metadata, and valuation | Tushare Pro · Qveris* · Gildata (daily, weekly, monthly) |
 | `macro_econ` | GDP, CPI, PPI, PMI, Shibor, LPR, Libor, Hibor, and more | Tushare Pro · Qveris* · Gildata (some indicators) |
 | `company_performance` | China company, statement, dividend, ownership, and valuation data | Tushare Pro · Qveris* · Gildata (profile and statements) |
 | `company_performance_hk` | Hong Kong income, balance-sheet, and cash-flow statements | Tushare Pro · Qveris* |
@@ -338,7 +341,17 @@ once the server is publicly reachable.
 macd(12,26,9)   rsi(14)   kdj(9,3,3)   boll(20,2)   ma(5) ma(10) ma(20)
 ```
 
-`stock_data` automatically fetches the extra history required by each indicator, computes the series, and then trims it to the requested date range. Indicator requests stay on native sources to preserve established calculations and formatting.
+Pass `indicators` to price requests in `stock_data`, `stock_data_minutes` and `index_data`. Only the requested range is shown after warm-up. Parameters are optional. Combine built-ins and expressions, e.g. `macd rsi(6,14) ma20; gap: close/ma(close,20)-1`.
+
+The `factors` catalog exposes `factors.list` (definitions), `factors.compute` (series or cross-section), `factors.snapshot` (technical summary), `factors.screen` (filter and rank) and `factors.evaluate` (forward returns, next-open execution by default). Use `data_api_describe` for schemas. Pass this example to `data_api_call` with public Binance data enabled:
+
+```json
+{"name":"factors.compute","arguments":{"codes":["BTCUSDT"],"factors":"rsi(14) ma(5) macd","start_date":"2025-10-07","end_date":"2025-10-10"}}
+```
+
+The 610 definitions include 101 WorldQuant alphas, 189 GTJA alphas (excluding 30 and 143) and 42 Qlib Alpha158 templates. Periods and multiple outputs do not count as separate definitions. Some formulas require industry data, benchmarks or a universe.
+
+Both transports cache historical bars and computed series in `~/.finance-mcp/data`. Only gaps and unsettled days are fetched again before expiry. Results depend on formula, input values and engine version. Set `FINANCE_CACHE_DIR` to a dedicated directory, `FINANCE_CACHE_MAX_MB` for the periodic eviction budget (default 2048 MiB), or `FINANCE_CACHE=off` to disable disk caching.
 
 ## 🛠️ Development
 

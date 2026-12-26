@@ -88,7 +88,7 @@ test('A shares and indices are queried by exchange code; Hong Kong and US stocks
 
   await provider.execute(A_SHARE, context());
   assert.deepEqual(calls.at(-1).args, {
-    stockObject: ['699999.SH'], restorationStatus: '3', beginDate: '2030-01-01', endDate: '2030-01-03', pageNo: 1, pageSize: 200,
+    stockObject: ['699999.SH'], restorationStatus: '3', beginDate: '2030-01-01', endDate: '2030-01-03', pageNo: 1, pageSize: 5000,
   });
   await provider.execute({ tool: 'index_data', args: { code: '000999.csi' } }, context());
   assert.deepEqual(calls.at(-1).args.indexObject, ['000999.CSI']);
@@ -114,13 +114,14 @@ test('an ambiguous or inexact candidate list is an error that names the candidat
 
   candidates = [candidate('1', '08999.HK', '虚构控股'), candidate('2', '08999.HK', '虚构控股优先股')];
   const several = await kindOf(provider.execute(HK, context()));
-  assert.equal(several.kind, 'invalid_input');
+  assert.equal(several.kind, 'unsupported', 'another source may still know the code');
   assert.match(several.message, /虚构控股（08999\.HK，内码 1）；虚构控股优先股（08999\.HK，内码 2）/);
 
   candidates = [candidate('3', '08998.HK', '相近控股')];
   const inexact = await kindOf(provider.execute(HK, context()));
-  assert.equal(inexact.kind, 'invalid_input', 'a single near miss is still not the requested stock');
+  assert.equal(inexact.kind, 'unsupported', 'a single near miss is still not the requested stock');
   assert.match(inexact.message, /没有完全匹配.*相近控股/);
+  assert.match(inexact.reason, /^代码 08999\.HK 没有完全匹配的标的，候选：相近控股（08998\.HK，内码 3）$/, 'the route line shows the candidates');
 
   candidates = [];
   assert.equal((await kindOf(provider.execute(HK, context()))).kind, 'empty');
@@ -133,7 +134,7 @@ test('a US share class is not confused with its base ticker', async t => {
     : toolResult(responses.USStockDailyQuotes)));
   await provider.execute({ tool: 'stock_data', args: { code: 'ZVZ.B', market_type: 'us' } }, context());
   assert.deepEqual(calls.at(-1).args.stockObject, ['2']);
-  assert.equal((await kindOf(provider.execute({ tool: 'stock_data', args: { code: 'ZVZ', market_type: 'us' } }, context()))).kind, 'invalid_input');
+  assert.equal((await kindOf(provider.execute({ tool: 'stock_data', args: { code: 'ZVZ', market_type: 'us' } }, context()))).kind, 'unsupported');
 });
 
 // Case 3 of #47: units differ by market.
@@ -192,7 +193,7 @@ test('a slow upstream ends in a timeout instead of hanging, and a cancelled requ
   assert.equal((await kindOf(waiting.execute(A_SHARE, context('test-token', AbortSignal.timeout(50))))).kind, 'unavailable');
 });
 
-test('pages are read until the total is covered; a cut-off result keeps the upstream total', async t => {
+test('quote pages continue past the old five-page cutoff until the total is covered', async t => {
   const row = responses.StockDailyQuote.rows[0];
   const page = (pageNo, total) => toolResult({
     ...responses.StockDailyQuote,
@@ -206,9 +207,9 @@ test('pages are read until the total is covered; a cut-off result keeps the upst
   assert.equal(calls.length, 2);
 
   total = 5000;
-  const partial = await provider.execute(A_SHARE, context());
-  assert.equal(partial.tables[0].rows.length, 1000);
-  assert.equal(partial.tables[0].total, 5000);
+  const all = await provider.execute(A_SHARE, context());
+  assert.equal(all.tables[0].rows.length, 5000);
+  assert.equal(calls.length, 27);
 });
 
 test('statements look up subject codes, request yuan, and disclose subjects that did not resolve', async t => {
@@ -302,8 +303,9 @@ test('supports() accepts only combinations with a mapping', () => {
   yes('stock_data', { code: '000001.sz', market_type: 'CN', timeframe: 'daily' });
   yes('stock_data', { code: '700', market_type: 'hk' });
   yes('stock_data', { code: 'BRK.B', market_type: 'us' });
-  no('stock_data', { code: '000001.SZ', market_type: 'cn', timeframe: 'weekly' });
-  no('stock_data', { code: '000001.SZ', market_type: 'cn', indicators: 'macd(12,26,9)' });
+  yes('stock_data', { code: '000001.SZ', market_type: 'cn', timeframe: 'weekly' });
+  yes('stock_data', { code: '000001.SZ', market_type: 'cn', indicators: 'macd(12,26,9)' });
+  no('stock_data', { code: 'BRK.B', market_type: 'us', adjust: 'qfq' });
   no('stock_data', { code: '900901.SH', market_type: 'cn' });
   no('stock_data', { code: '200002.SZ', market_type: 'cn' });
   no('stock_data', { code: 'BTCUSDT', market_type: 'crypto' });
@@ -322,6 +324,6 @@ test('the provider stays inside its layer and holds no credential or upstream ma
   const folder = new URL('../src/providers/gildata/', import.meta.url);
   const sources = readdirSync(folder).map(name => readFileSync(new URL(name, folder), 'utf8')).join('\n');
   const imports = [...sources.matchAll(/from '([^']+)'/g)].map(match => match[1]);
-  assert.deepEqual(imports.filter(path => !/^(node:|\.\/|\.\.\/types\.js|\.\.\/extension\.js|\.\.\/catalogSearch\.js|\.\.\/\.\.\/utils\/)/.test(path)), []);
+  assert.deepEqual(imports.filter(path => !/^(node:|\.\/|\.\.\/types\.js|\.\.\/extension\.js|\.\.\/catalogSearch\.js|\.\.\/\.\.\/(utils|quotes|factors|tools\/stockDataDetail)\/)/.test(path)), []);
   assert(!/process\.env|console\./.test(sources));
 });

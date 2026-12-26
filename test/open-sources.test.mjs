@@ -26,6 +26,7 @@ function stub(t, override) {
     const { url: asked } = requests.at(-1);
     const key = Object.keys(responses).filter(prefix => asked.startsWith(prefix)).sort((a, b) => b.length - a.length)[0];
     assert.ok(key, `no recorded response for ${asked}`);
+    if (responses[key] === null) return new Response('', { status: 404 }); // recorded as "not found"
     const body = key.includes('home.treasury.gov') ? responses[key].join('\n') : JSON.stringify(responses[key]);
     return new Response(body, { status: 200 });
   };
@@ -53,8 +54,8 @@ test('every free source is reachable without a credential and names its interfac
 
 test('figures arrive with the right unit, scale and date', async t => {
   stub(t);
-  const [market] = await rowsOf('polymarket.event', { slug: 'fed-decision' });
   const source = responses['https://gamma-api.polymarket.com/events?slug=fed-decision'][0].markets[0];
+  const market = (await rowsOf('polymarket.event', { slug: 'fed-decision' })).find(row => row.slug === source.slug);
   const share = JSON.parse(source.outcomePrices)[0];
   assert.match(market.odds, new RegExp(`^Yes ${String(Number((share * 100).toFixed(6))).replace('.', '\\.')}% / No `));
 
@@ -113,7 +114,9 @@ test('invalid arguments are refused before anything is sent', async t => {
     ['worldbank.indicator', { countries: ['CN'], indicator: 'happiness' }],
     ['frankfurter.rates', { symbols: ['CNY'], start_date: '2026/12/01' }],
     ['frankfurter.rates', { base: 'CNY', symbols: ['CNY'] }],
-    ['binance.ticker_24h', { symbols: ['BTC-XYZ'] }],
+    ['binance.ticker_24h', { symbols: ['BTC-X'] }],
+    ['binance.ticker_24h', { symbols: ['BTC-USDT"]&x=1'] }],
+    ['binance.order_book', { symbol: '../ticker/price' }],
     ['binance.ticker_24h', { symbol: 'BTCUSDT' }],
     ['ustreasury.yield_curve', { limit: 0 }],
     ['nyfed.reference_rates', { rate: 'libor' }],

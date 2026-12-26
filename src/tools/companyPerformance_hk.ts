@@ -17,15 +17,15 @@ export const companyPerformance_hk = {
       },
       start_date: {
         type: "string",
-        description: "起始日期，格式为YYYYMMDD，如'20230101'"
+        description: "报告期起始日期，格式为YYYYMMDD，如'20230101'"
       },
       end_date: {
         type: "string",
-        description: "结束日期，格式为YYYYMMDD，如'20231231'"
+        description: "报告期结束日期，格式为YYYYMMDD，如'20231231'"
       },
       period: {
         type: "string",
-        description: "特定报告期，格式为YYYYMMDD，如'20231231'表示2023年年报。指定此参数时将忽略start_date和end_date"
+        description: "特定报告期的截止日，格式为YYYYMMDD，如'20241231'。财年因公司而异，年报不一定截至12月31日，如阿里巴巴09988.HK的年报截至3月31日。指定此参数时将忽略start_date和end_date"
       },
       ind_name: {
         type: "string",

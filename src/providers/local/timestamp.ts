@@ -15,7 +15,8 @@ export const timestampTool = {
     let result = `${y}-${m}-${d} ${hh}:${mm}:${ss}`;
     if (format === 'date') result = `${y}-${m}-${d}`;
     if (format === 'time') result = `${hh}:${mm}:${ss}`;
-    if (format === 'timestamp') result = Math.floor(chinaTime.getTime() / 1000).toString();
+    // Unix time has no time zone, so it comes from the real instant and not from the shifted one.
+    if (format === 'timestamp') result = Math.floor(now.getTime() / 1000).toString();
     if (format === 'readable') result = `${y}年${m}月${d}日 ${wd} ${hh}时${mm}分${ss}秒`;
     return {
       content: [{ type: 'text', text: `## 🕐 当前东八区时间\n\n格式: ${format}\n时间: ${result}\n星期: ${wd}` }]

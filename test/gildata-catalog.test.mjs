@@ -192,7 +192,7 @@ test('cache keys never contain the token', async t => {
       : toolResult(responses.HKStockDailyQuotes)),
   });
   await provider.catalog.search('行情', { limit: 1 }, context(token));
-  await provider.execute({ tool: 'stock_data', args: { code: '08999.HK', market_type: 'hk' } }, context(token));
+  await provider.execute({ tool: 'stock_data', args: { code: '08999.HK', market_type: 'hk', end_date: '20300131' } }, context(token));
   assert.equal(seen.length, 2);
   for (const key of seen) {
     assert.match(key, /^[0-9a-f]{64}(\||$)/);

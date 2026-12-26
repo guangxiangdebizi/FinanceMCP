@@ -8,7 +8,7 @@ export const convertibleBond = {
     properties: {
       ts_code: {
         type: "string",
-        description: "可转债代码，如'110001.SH'表示国电转债，'128001.SZ'表示平安转债。info/call/conversion 类型通常需要提供该参数"
+        description: "可转债代码，如'110018.SH'表示国电转债，'113005.SH'表示平安转债。issue 和 info 可以不填，其他类型必填"
       },
       data_type: {
         type: "string",
@@ -17,7 +17,7 @@ export const convertibleBond = {
       },
       start_date: {
         type: "string",
-        description: "起始日期，格式为YYYYMMDD，如'20230101'。用于查询发行数据的公告日期范围"
+        description: "起始日期，格式为YYYYMMDD，如'20230101'。用于查询发行数据的公告日期范围；不填代码也不填日期时，查询去年和今年公告的可转债"
       },
       end_date: {
         type: "string",

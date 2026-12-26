@@ -1,5 +1,7 @@
 import { stockData as implementation } from '../providers/tushare/tools/stockData.js';
+import { ADJUSTMENTS } from '../quotes/types.js';
 import { STOCK_MARKET_TYPES } from '../utils/inputValidation.js';
+import { INDICATORS_DESCRIPTION } from './stockDataDetail/indicatorsDescription.js';
 
 export const stockData = {
   name: "stock_data",
@@ -28,12 +30,17 @@ export const stockData = {
       },
       indicators: {
         type: "string",
-        description: "需要计算的技术指标，多个指标用空格分隔。支持的指标：macd(MACD指标)、rsi(相对强弱指标)、kdj(随机指标)、boll(布林带)、ma(均线指标)。必须明确指定参数，例如：'macd(12,26,9) rsi(14) kdj(9,3,3) boll(20,2) ma(10)'"
+        description: INDICATORS_DESCRIPTION
       },
       timeframe: {
         type: "string",
         enum: ["daily", "weekly", "monthly"],
-        description: "K线周期，可选值：daily(日线，默认)、weekly(周线)、monthly(月线)。weekly/monthly 仅支持 cn(A股) 市场，其他市场忽略此参数。"
+        description: "K线周期：daily(日线，默认)、weekly(周线)、monthly(月线)"
+      },
+      adjust: {
+        type: "string",
+        enum: [...ADJUSTMENTS],
+        description: "复权方式：qfq(前复权)、hfq(后复权)、none(不复权)，仅 cn(A股) 和 fund(场内基金) 有复权因子。默认 A股 qfq，其他 none"
       }
     },
     required: ["code", "market_type"]

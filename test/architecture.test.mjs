@@ -65,7 +65,7 @@ test('no source file outside providers and tools names a concrete data source', 
   const exempt = file => /^(providers|tools|gateway)\//.test(file)
     || /^cache\w+\.ts$/.test(file)
     || file === 'utils/tushareUnits.ts';
-  const genericWords = new Set(['web', 'local']);
+  const genericWords = new Set(['web', 'local', 'factors']);
   const patterns = listProviders().flatMap(provider => [
     genericWords.has(provider.id)
       ? new RegExp(`(['"\`])${provider.id}\\1`)
@@ -111,27 +111,6 @@ test('new code converts units only through utils/units.ts', () => {
   // Existing files with bare factors. This list may only get shorter.
   const legacy = new Set([
     'providers/gildata/normalize.ts',
-    'providers/tushare/tools/fundData.ts',
-    'providers/tushare/tools/indexData.ts',
-    'providers/tushare/tools/marginTrade.ts',
-    'tools/companyPerformanceDetail/auditFormatters.ts',
-    'tools/companyPerformanceDetail/balanceFormatters.ts',
-    'tools/companyPerformanceDetail/businessFormatters.ts',
-    'tools/companyPerformanceDetail/cashflowFormatters.ts',
-    'tools/companyPerformanceDetail/forecastExpressFormatters.ts',
-    'tools/companyPerformanceDetail/holderFormatters.ts',
-    'tools/companyPerformanceDetail/incomeFormatters.ts',
-    'tools/companyPerformanceDetail/pledgeFormatters.ts',
-    'tools/companyPerformanceDetail/repurchaseFormatters.ts',
-    'tools/companyPerformanceDetail/shareFloatFormatters.ts',
-    'tools/companyPerformanceDetail/top10HoldersFormatters.ts',
-    'tools/companyPerformanceDetail_hk/hkBalanceFormatters.ts',
-    'tools/companyPerformanceDetail_hk/hkCashflowFormatters.ts',
-    'tools/companyPerformanceDetail_hk/hkIncomeFormatters.ts',
-    'tools/companyPerformanceDetail_us/usBalanceFormatters.ts',
-    'tools/companyPerformanceDetail_us/usCashflowFormatters.ts',
-    'tools/companyPerformanceDetail_us/usIncomeFormatters.ts',
-    'tools/companyPerformanceDetail_us/usIndicatorFormatters.ts',
   ]);
   const factor = /[*/]\s*(?:1e[468]|10000|10_000|1000000|1_000_000|100000000|100_000_000)\b/;
   const found = files.filter(file => !file.startsWith('gateway/') && file !== 'utils/units.ts' && factor.test(source(file)));

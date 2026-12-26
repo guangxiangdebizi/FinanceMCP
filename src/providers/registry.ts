@@ -2,6 +2,7 @@ import { alternativemeProvider } from './alternativeme/index.js';
 import { binanceProvider } from './binance/index.js';
 import { cftcProvider } from './cftc/index.js';
 import type { SourceProvider } from './extension.js';
+import { factorsProvider } from './factors/index.js';
 import { frankfurterProvider } from './frankfurter/index.js';
 import { gildataProvider } from './gildata/index.js';
 import { localProvider } from './local/index.js';
@@ -81,6 +82,7 @@ export function isFallback(provider: SourceProvider): boolean {
   gildataProvider,
   webProvider,
   localProvider,
+  factorsProvider,
   polymarketProvider,
   alternativemeProvider,
   secedgarProvider,

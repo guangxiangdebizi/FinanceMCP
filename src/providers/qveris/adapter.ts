@@ -9,6 +9,7 @@ import {
   REQUEST_REJECTED,
 } from './client.js';
 import { ProviderError } from '../types.js';
+import { isBlank } from '../../utils/jsonSchemaLite.js';
 
 type CanonicalRequest = {
   symbol?: string;
@@ -52,6 +53,19 @@ export const COMPANY_QUERIES: Record<string, string> = {
   stk_basic: 'read-only security master and company profile API',
   ipo: 'read-only IPO calendar API',
 };
+
+const INDEX_HISTORY = 'read-only stock index historical OHLCV levels API';
+/** `global` only selects indices outside China; their history is daily as well. Metadata has no interval. */
+const INDEX_PLANS: Readonly<Record<string, { readonly discoveryQuery: string; readonly interval?: string }>> = {
+  daily: { discoveryQuery: INDEX_HISTORY, interval: 'daily' },
+  weekly: { discoveryQuery: INDEX_HISTORY, interval: 'weekly' },
+  monthly: { discoveryQuery: INDEX_HISTORY, interval: 'monthly' },
+  global: { discoveryQuery: INDEX_HISTORY, interval: 'daily' },
+  basic: { discoveryQuery: 'read-only stock index metadata API' },
+  valuation: { discoveryQuery: 'read-only stock index valuation metrics API' },
+};
+
+const HOT_NEWS_LIMIT = 30;
 
 function cleanString(value: unknown, maxLength = 400): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -168,20 +182,16 @@ export function getQverisToolPlan(name: string, args: Record<string, unknown>): 
   if (name === 'index_data') {
     const dataType = cleanString(args.data_type)?.toLowerCase() || 'daily';
     const symbol = cleanSymbol(args.code);
-    if (!symbol || !['daily', 'weekly', 'monthly', 'global', 'basic', 'valuation'].includes(dataType)) return undefined;
-    const query = dataType === 'basic'
-      ? 'read-only stock index metadata API'
-      : dataType === 'valuation'
-        ? 'read-only stock index valuation metrics API'
-        : 'read-only stock index historical OHLCV levels API';
+    const plan = Object.hasOwn(INDEX_PLANS, dataType) ? INDEX_PLANS[dataType] : undefined;
+    if (!symbol || !plan) return undefined;
     return {
       title: '指数数据',
-      discoveryQuery: query,
+      discoveryQuery: plan.discoveryQuery,
       request: {
         symbol,
         startDate: cleanDate(args.start_date),
         endDate: cleanDate(args.end_date),
-        interval: dataType,
+        interval: plan.interval,
         limit: 200,
       },
     };
@@ -217,7 +227,7 @@ export function getQverisToolPlan(name: string, args: Record<string, unknown>): 
     return {
       title: '7x24 财经热点',
       discoveryQuery: 'read-only latest real-time financial market news API',
-      request: { query: 'latest financial market news', limit: 30 },
+      request: { query: 'latest financial market news', limit: Number.isInteger(args.limit) && Number(args.limit) > 0 ? Number(args.limit) : HOT_NEWS_LIMIT },
     };
   }
 
@@ -409,11 +419,42 @@ function mapCapabilityParameters(
   return parameters;
 }
 
-function expectedCost(capability: QverisCapability): number {
-  const billingAmount = capability.billing_rule?.amount_credits;
-  if (typeof billingAmount === 'number' && Number.isFinite(billingAmount)) return billingAmount;
-  const parsed = Number.parseFloat(String(capability.expected_cost ?? ''));
-  return Number.isFinite(parsed) ? parsed : Number.POSITIVE_INFINITY;
+/**
+ * What the caller asked for, in the words of a note. `market` and `limit` only help
+ * to pick an interface, and one without an interval parameter is a daily one.
+ */
+const REPORTED_FIELDS: readonly { readonly label: string; readonly fields: readonly (keyof CanonicalRequest)[] }[] = [
+  { label: '日期范围', fields: ['startDate', 'endDate'] },
+  { label: '周期', fields: ['interval'] },
+];
+
+/** A field that can be left out without changing what is sent has no parameter in this interface. */
+function ignoredFields(capability: QverisCapability, request: CanonicalRequest): string[] {
+  const sent = JSON.stringify(mapCapabilityParameters(capability, request));
+  return REPORTED_FIELDS
+    .filter(({ fields }) => fields.some(field => request[field] !== undefined && request[field] !== 'daily'
+      && JSON.stringify(mapCapabilityParameters(capability, { ...request, [field]: undefined })) === sent))
+    .map(({ label }) => label);
+}
+
+function notesFor(capability: QverisCapability, request: CanonicalRequest): string[] {
+  const ignored = ignoredFields(capability, request);
+  return [
+    ...(ignored.length ? [`所选接口不能按${ignored.join('、')}筛选，返回的数据可能不在所要的范围内，请核对日期`] : []),
+    // A report period only ever selects annual or quarterly data, never the period itself.
+    ...(request.reportPeriod ? [`所选接口不能指定报告期 ${request.reportPeriod}，请在返回数据里核对日期`] : []),
+  ];
+}
+
+const ENVELOPE_KEYS = ['data', 'results', 'result'];
+
+/** A call that found nothing: null, an empty list, or an envelope around one. A profile with one empty list in it is data. */
+function isEmptyResult(result: unknown): boolean {
+  if (isBlank(result)) return true;
+  if (typeof result !== 'object' || result === null || Array.isArray(result)) return false;
+  const envelope = result as Record<string, unknown>;
+  const payload = ENVELOPE_KEYS.filter(key => Object.hasOwn(envelope, key)).map(key => envelope[key]);
+  return (payload.length > 0 ? payload : Object.values(envelope)).every(isEmptyResult);
 }
 
 function isReadOnlyCapability(capability: QverisCapability): boolean {
@@ -442,6 +483,7 @@ function formatExecution(
   plan: QverisToolPlan,
   capability: QverisCapability,
   execution: Awaited<ReturnType<typeof callQverisCapability>>,
+  notes: readonly string[],
 ): string {
   const metadata = {
     provider: safeProviderName(capability),
@@ -452,7 +494,7 @@ function formatExecution(
     remaining_credits: execution.remaining_credits,
   };
   const result = execution.result ?? null;
-  let text = `# ${plan.title}\n\n`;
+  let text = `# ${plan.title}\n\n${notes.map(note => `- ${note}\n`).join('')}${notes.length ? '\n' : ''}`;
   text += `${JSON.stringify({ metadata, result }, null, 2)}\n`;
   if (text.length > 30000) {
     text = `${text.slice(0, 30000)}\n\n[FinanceMCP: Qveris 返回内容已截断]`;
@@ -480,18 +522,13 @@ export async function runQverisForExistingTool(
     searchId: discovered.search_id,
     sessionId,
   });
+  // The search ranks by relevance, and that order decides. Sorting by price would put any cheap, unrelated interface first.
+  const relevance = new Map(discovered.results.map((result, index) => [result.tool_id, index]));
   const capabilities = (inspected.results.length ? inspected.results : discovered.results)
     .filter(isReadOnlyCapability)
-    .map((capability, index) => ({
-      capability,
-      parameters: mapCapabilityParameters(capability, plan.request),
-      rank: index,
-    }))
-    .filter((item): item is { capability: QverisCapability; parameters: Record<string, unknown>; rank: number } => Boolean(item.parameters))
-    .sort((left, right) => {
-      const costDifference = expectedCost(left.capability) - expectedCost(right.capability);
-      return Number.isFinite(costDifference) && costDifference !== 0 ? costDifference : left.rank - right.rank;
-    });
+    .map(capability => ({ capability, parameters: mapCapabilityParameters(capability, plan.request) }))
+    .filter((item): item is { capability: QverisCapability; parameters: Record<string, unknown> } => Boolean(item.parameters))
+    .sort((left, right) => (relevance.get(left.capability.tool_id) ?? Infinity) - (relevance.get(right.capability.tool_id) ?? Infinity) || 0);
 
   let selected: typeof capabilities[number] | undefined;
   for (const candidate of capabilities.slice(0, 6)) {
@@ -523,5 +560,6 @@ export async function runQverisForExistingTool(
   if (execution.success === false) {
     throw new ProviderError(REQUEST_REJECTED, 'Qveris Provider 未返回可用结果');
   }
-  return formatExecution(plan, selected.capability, execution);
+  if (isEmptyResult(execution.result)) throw new ProviderError('empty', 'Qveris 没有返回数据', undefined, '没有返回数据');
+  return formatExecution(plan, selected.capability, execution, notesFor(selected.capability, plan.request));
 }

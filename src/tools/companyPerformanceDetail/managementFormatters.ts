@@ -1,165 +1,58 @@
-/**
- * 上市公司管理层数据格式化模块
- * 处理管理层人员信息的格式化和统计分析
- */
+import type { TushareRow } from '../../providers/tushare/client.js';
+import { column, table } from '../../providers/tushare/display.js';
+import { shown } from '../../providers/tushare/figures.js';
+import { groupBy } from '../../providers/tushare/rows.js';
 
-interface ManagerData {
-  ts_code: string;
-  ann_date: string;
-  name: string;
-  gender: string;
-  lev: string;
-  title: string;
-  edu: string;
-  national: string;
-  birthday: string;
-  begin_date: string;
-  end_date: string;
-  resume?: string;
+const GENDERS: Readonly<Record<string, string>> = { M: '男', F: '女' };
+const gender = (value: unknown) => GENDERS[String(value)] ?? shown(value);
+
+/** 接口按“职务 × 任期”给记录，一个人会有多条，统计要按人算。 */
+function people(rows: readonly TushareRow[]): TushareRow[][] {
+  return [...groupBy(rows, row => `${row.name}|${row.birthday}`).values()];
 }
 
-/**
- * 格式化管理层数据
- */
-export function formatManagement(data: ManagerData[]): string {
-  if (!data || data.length === 0) {
-    return "未找到管理层数据。";
-  }
+function distribution(title: string, persons: readonly TushareRow[][], valueOf: (records: TushareRow[]) => string): string {
+  const groups = [...groupBy(persons.map(records => ({ value: valueOf(records) })), row => row.value)].sort(([, a], [, b]) => b.length - a.length);
+  return `**${title}：**\n${groups.map(([value, members]) => `- ${value}: ${members.length}人 (${((members.length / persons.length) * 100).toFixed(1)}%)\n`).join('')}\n`;
+}
 
-  console.log(`开始格式化${data.length}条管理层记录`);
+function posts(rows: readonly TushareRow[]): string {
+  const groups = [...groupBy(rows, row => shown(row.lev))].map(([level, records]) => [level, people(records).length] as const);
+  return `**🏢 岗位类别分布（一人可兼多类）：**\n${groups.sort(([, a], [, b]) => b - a).map(([level, count]) => `- ${level}: ${count}人\n`).join('')}\n`;
+}
 
-  let result = `## 📋 上市公司管理层信息\n\n`;
+/** 不同职务的记录里学历、国籍可能只填了一条，取第一条有值的。 */
+const first = (records: readonly TushareRow[], field: string) => records.map(record => record[field]).find(Boolean);
 
-  // 基础表格展示
-  result += `### 管理层人员列表\n\n`;
-  result += `| 公告日期 | 姓名 | 性别 | 岗位类别 | 职务 | 学历 | 国籍 | 出生年月 | 上任日期 | 离任日期 |\n`;
-  result += `|---------|------|------|----------|------|------|------|----------|----------|----------|\n`;
+function ageStatistics(persons: readonly TushareRow[][]): string {
+  const year = new Date().getFullYear();
+  const ages = persons
+    .map(records => /^(?:19|20)\d\d/.exec(String(first(records, 'birthday') ?? ''))?.[0])
+    .filter(born => born !== undefined)
+    .map(born => year - Number(born));
+  if (!ages.length) return '';
+  return `**🎂 年龄分析：**\n- 平均年龄: ${(ages.reduce((sum, age) => sum + age, 0) / ages.length).toFixed(1)}岁\n`
+    + `- 年龄范围: ${Math.min(...ages)}-${Math.max(...ages)}岁\n- 统计样本: ${ages.length}人\n\n`;
+}
 
-  data.forEach((record: ManagerData) => {
-    result += `| ${record.ann_date || 'N/A'} | ${record.name || 'N/A'} | ${record.gender === 'M' ? '男' : record.gender === 'F' ? '女' : 'N/A'} | ${record.lev || 'N/A'} | ${record.title || 'N/A'} | ${record.edu || 'N/A'} | ${record.national || 'N/A'} | ${record.birthday || 'N/A'} | ${record.begin_date || 'N/A'} | ${record.end_date || '在任'} |\n`;
-  });
-
-  // 统计分析
-  result += `\n### 📊 管理层统计分析\n\n`;
-
-  // 1. 性别分布统计
-  const genderStats: Record<string, number> = {};
-  data.forEach(record => {
-    const gender = record.gender === 'M' ? '男' : record.gender === 'F' ? '女' : '未知';
-    genderStats[gender] = (genderStats[gender] || 0) + 1;
-  });
-
-  result += `**👥 性别分布：**\n`;
-  Object.entries(genderStats).forEach(([gender, count]) => {
-    const percentage = ((count / data.length) * 100).toFixed(1);
-    result += `- ${gender}: ${count}人 (${percentage}%)\n`;
-  });
-
-  // 2. 岗位类别分布统计
-  const levelStats: Record<string, number> = {};
-  data.forEach(record => {
-    const level = record.lev || '未知';
-    levelStats[level] = (levelStats[level] || 0) + 1;
-  });
-
-  result += `\n**🏢 岗位类别分布：**\n`;
-  Object.entries(levelStats)
-    .sort(([, a], [, b]) => b - a)
-    .forEach(([level, count]) => {
-      const percentage = ((count / data.length) * 100).toFixed(1);
-      result += `- ${level}: ${count}人 (${percentage}%)\n`;
-    });
-
-  // 3. 学历分布统计
-  const eduStats: Record<string, number> = {};
-  data.forEach(record => {
-    const edu = record.edu || '未知';
-    eduStats[edu] = (eduStats[edu] || 0) + 1;
-  });
-
-  result += `\n**🎓 学历分布：**\n`;
-  Object.entries(eduStats)
-    .sort(([, a], [, b]) => b - a)
-    .forEach(([edu, count]) => {
-      const percentage = ((count / data.length) * 100).toFixed(1);
-      result += `- ${edu}: ${count}人 (${percentage}%)\n`;
-    });
-
-  // 4. 国籍分布统计
-  const nationalStats: Record<string, number> = {};
-  data.forEach(record => {
-    const national = record.national || '未知';
-    nationalStats[national] = (nationalStats[national] || 0) + 1;
-  });
-
-  result += `\n**🌍 国籍分布：**\n`;
-  Object.entries(nationalStats)
-    .sort(([, a], [, b]) => b - a)
-    .forEach(([national, count]) => {
-      const percentage = ((count / data.length) * 100).toFixed(1);
-      result += `- ${national}: ${count}人 (${percentage}%)\n`;
-    });
-
-  // 5. 年龄分析（基于出生年月）
-  const currentYear = new Date().getFullYear();
-  const ages: number[] = [];
-  data.forEach(record => {
-    if (record.birthday) {
-      // 处理不同的出生年月格式
-      let birthYear: number;
-      if (record.birthday.length === 4) {
-        // 只有年份
-        birthYear = parseInt(record.birthday);
-      } else if (record.birthday.length === 6) {
-        // YYYYMM格式
-        birthYear = parseInt(record.birthday.substring(0, 4));
-      } else if (record.birthday.length === 8) {
-        // YYYYMMDD格式
-        birthYear = parseInt(record.birthday.substring(0, 4));
-      } else {
-        return; // 跳过无效格式
-      }
-      
-      if (birthYear && birthYear > 1900 && birthYear < currentYear) {
-        ages.push(currentYear - birthYear);
-      }
-    }
-  });
-
-  if (ages.length > 0) {
-    const avgAge = (ages.reduce((sum, age) => sum + age, 0) / ages.length).toFixed(1);
-    const minAge = Math.min(...ages);
-    const maxAge = Math.max(...ages);
-    
-    result += `\n**🎂 年龄分析：**\n`;
-    result += `- 平均年龄: ${avgAge}岁\n`;
-    result += `- 年龄范围: ${minAge}-${maxAge}岁\n`;
-    result += `- 统计样本: ${ages.length}人\n`;
-  }
-
-  // 6. 任职状态统计
-  const statusStats = {
-    active: 0,    // 在任
-    resigned: 0   // 离任
-  };
-  
-  data.forEach(record => {
-    if (record.end_date && record.end_date !== 'None' && record.end_date.trim() !== '') {
-      statusStats.resigned++;
-    } else {
-      statusStats.active++;
-    }
-  });
-
-  result += `\n**💼 任职状态：**\n`;
-  result += `- 在任: ${statusStats.active}人 (${((statusStats.active / data.length) * 100).toFixed(1)}%)\n`;
-  result += `- 离任: ${statusStats.resigned}人 (${((statusStats.resigned / data.length) * 100).toFixed(1)}%)\n`;
-
-  // 数据汇总信息
-  result += `\n---\n`;
-  result += `📅 **数据统计时间:** ${new Date().toLocaleString('zh-CN')}\n`;
-  result += `📊 **管理层记录总数:** ${data.length}条\n`;
-  result += `🏢 **数据来源:** Tushare上市公司管理层接口\n`;
-
-  return result;
+export function formatManagement(rows: readonly TushareRow[]): string {
+  const persons = people(rows);
+  return `### 管理层人员列表\n\n${table([
+    column('公告日期', 'ann_date'),
+    column('姓名', 'name'),
+    column('性别', 'gender', gender),
+    column('岗位类别', 'lev'),
+    column('职务', 'title'),
+    column('学历', 'edu'),
+    column('国籍', 'national'),
+    column('出生年月', 'birthday'),
+    column('上任日期', 'begin_date'),
+    column('离任日期', 'end_date', value => (value ? shown(value) : '在任')),
+  ], rows)}\n### 📊 管理层统计分析\n\n共 ${persons.length} 人、${rows.length} 条任职记录。以下按人统计，任一职务没有离任日期就算在任。\n\n`
+    + distribution('💼 任职状态', persons, records => (records.some(record => !record.end_date) ? '在任' : '离任'))
+    + distribution('👥 性别分布', persons, records => gender(first(records, 'gender')))
+    + posts(rows)
+    + distribution('🎓 学历分布', persons, records => shown(first(records, 'edu')))
+    + distribution('🌍 国籍分布', persons, records => shown(first(records, 'national')))
+    + ageStatistics(persons);
 }

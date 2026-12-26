@@ -47,7 +47,7 @@ test('indicators match the reference whatever order Tushare answers in', async t
   assert.match(text, /（前复权）/);
 });
 
-test('forward adjustment scales by the latest factor, and is dropped when a factor is missing', async t => {
+test('forward adjustment uses ex-rights previous close when a factor is missing', async t => {
   const half = close.length - 2;
   stub(t, { factor: index => (index < half ? 1 : 2) });
   const rows = table(await run(LAST_DAYS));
@@ -56,8 +56,8 @@ test('forward adjustment scales by the latest factor, and is dropped when a fact
 
   stub(t, { factor: index => (index === half ? 0 : 2) });
   const text = await run(LAST_DAYS);
-  assert.match(text, /未复权：复权因子不完整/);
-  assert.equal(Number(table(text)[2]['收盘']), close.at(-3));
+  assert.match(text, /除权昨收价推算/);
+  assert.ok(Math.abs(Number(table(text)[2]['收盘']) - close.at(-1)) < 1e-4);
 });
 
 test('zero is shown as zero and only missing values as N/A', async t => {
@@ -69,6 +69,6 @@ test('zero is shown as zero and only missing values as N/A', async t => {
 test('weekly bars request enough weeks for the indicator to settle', async t => {
   const asked = stub(t);
   await run({ start_date: '20261201', end_date: '20261221', timeframe: 'weekly', indicators: 'macd(12,26,9)' });
-  const { params } = asked.find(item => item.api === 'weekly');
+  const { params } = asked.find(item => item.api === 'daily');
   assert.ok(params.start_date < '20240801', params.start_date);
 });

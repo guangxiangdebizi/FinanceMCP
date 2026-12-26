@@ -1,7 +1,7 @@
 import { removeDuplicates } from './dedupe.js';
 import { searchBaiduNews } from './baiduNews.js';
 import { NewsItem } from '../../tools/newsItem.js';
-import { failed } from '../../utils/failure.js';
+import { failed, invalidInput } from '../../utils/failure.js';
 
 export const financeNews = {
   async run(args: { 
@@ -9,7 +9,7 @@ export const financeNews = {
   }) {
     try {
       if (!args.query || args.query.trim().length === 0) {
-        throw new Error("搜索关键词不能为空");
+        throw invalidInput('请填写 query，如“宁德时代”');
       }
       
       const query = args.query.trim();
@@ -59,33 +59,6 @@ export const financeNews = {
 };
 
 async function searchFinanceNews(query: string): Promise<NewsItem[]> {
-  const news: NewsItem[] = [];
   const keywords = query.split(' ').filter(k => k.trim().length > 0);
-  
-  // 并发搜索多个有效的媒体源（当前仅百度）
-  const searchPromises = [
-    searchBaiduNews(keywords)
-  ];
-
-  try {
-    const results = await Promise.allSettled(searchPromises);
-    
-    results.forEach((result, index) => {
-      const sourceNames = ['百度新闻'];
-      if (result.status === 'fulfilled') {
-        news.push(...result.value);
-        console.log(`${sourceNames[index]} 搜索成功，获得 ${result.value.length} 条新闻`);
-      } else {
-        console.error(`${sourceNames[index]} 搜索失败:`, result.reason);
-      }
-    });
-
-    // 去重
-    const uniqueNews = removeDuplicates(news);
-    return uniqueNews.slice(0, 20); // 最多返回20条
-    
-  } catch (error) {
-    console.error('并发搜索时发生错误:', error);
-    return [];
-  }
+  return removeDuplicates(await searchBaiduNews(keywords)).slice(0, 20); // 最多返回20条
 }

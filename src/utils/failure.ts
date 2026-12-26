@@ -3,11 +3,15 @@
  *
  * Upstream messages can quote request details, so they never reach the client.
  * The reason is picked from a fixed list; the only variable parts are a Node
- * error code and an HTTP status, both checked against a strict pattern.
+ * error code and an HTTP status, both checked against a strict pattern. The two
+ * exceptions are invalidInput() and the reason of a ProviderError, which this
+ * project writes itself.
  */
-import type { ProviderErrorKind } from '../providers/types.js';
+import { ProviderError, type ProviderErrorKind } from '../providers/types.js';
+import { INDEX_DATA_TYPES, InvalidToolInputError, MACRO_INDICATORS, STOCK_MARKET_TYPES } from './inputValidation.js';
 
-export type Failure = { readonly kind: ProviderErrorKind; readonly reason: string };
+/** Without a `reason` the cause is unknown, and the source's general wording applies. */
+export type Failure = { readonly kind: ProviderErrorKind; readonly reason?: string };
 
 /** A symbol key, so the marker is not serialized into the MCP response. */
 const FAILURE = Symbol('failure');
@@ -23,6 +27,39 @@ const UPSTREAM_MESSAGES: ReadonlyArray<readonly [RegExp, ProviderErrorKind, stri
   [/无效交易对/, 'unsupported', '交易对不存在或已下线'],
 ];
 
+/**
+ * The arguments are wrong, so no source can help and none is asked. Throw it from
+ * a builtin tool; the router returns the message to the caller as it is. Say what
+ * to change, and never quote upstream text or the refused value.
+ */
+class InvalidInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidInputError';
+  }
+}
+
+export function invalidInput(message: string): Error {
+  return new InvalidInputError(message);
+}
+
+/** What a field should look like. InvalidToolInputError names only the field, first hit wins. */
+const FIELD_HINTS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/_date$|^period$/, '应为有效的日期，格式 YYYYMMDD，如 20260131'],
+  [/code$/, '格式不正确，示例：600519.SH、00700.HK、AAPL、BTCUSDT'],
+  [/^market_type$/, `应为 ${STOCK_MARKET_TYPES.join('、')} 之一`],
+  [/^data_type$/, `应为 ${INDEX_DATA_TYPES.join('、')} 之一`],
+  [/^indicator$/, `应为 ${MACRO_INDICATORS.join('、')} 之一`],
+  [/^indicators$/, '应写成 macd(12,26,9) rsi(14) 这样，多个指标用空格分隔'],
+  [/^timeframe$/, '应为 daily、weekly 或 monthly'],
+];
+
+function fieldReason({ message }: InvalidToolInputError): string {
+  const field = /^Invalid (\w{1,40})$/.exec(message)?.[1];
+  if (!field) return '参数取值无效，请核对工具说明';
+  return `参数 ${field} ${FIELD_HINTS.find(([pattern]) => pattern.test(field))?.[1] ?? '取值无效，请核对工具说明'}`;
+}
+
 /** `fetch failed` keeps the useful code one or two `cause` levels down. */
 function networkCode(error: unknown): string | undefined {
   let current: any = error;
@@ -35,6 +72,9 @@ function networkCode(error: unknown): string | undefined {
 
 export function describeFailure(error: unknown): Failure | undefined {
   if (!(error instanceof Error)) return undefined;
+  if (error instanceof ProviderError) return { kind: error.kind, reason: error.reason };
+  if (error instanceof InvalidInputError) return { kind: 'invalid_input', reason: error.message };
+  if (error instanceof InvalidToolInputError) return { kind: 'invalid_input', reason: fieldReason(error) };
   if (error.name === 'AbortError' || error.name === 'TimeoutError') return { kind: 'timeout', reason: '请求超时' };
 
   const code = networkCode(error);
@@ -56,10 +96,14 @@ export function describeFailure(error: unknown): Failure | undefined {
   return { kind: 'unavailable', reason: `上游返回 HTTP ${status}` };
 }
 
-/** Marks a failure result with its cause, so the router can report it. */
+/**
+ * Marks a result as failed. The marker decides, never the wording: a result
+ * without it is a success, whatever its text says. "No records" is an answer
+ * and stays unmarked.
+ */
 export function failed<T extends object>(error: unknown, result: T): T {
-  const failure = describeFailure(error);
-  return failure ? Object.assign(result, { [FAILURE]: failure }) : result;
+  const failure: Failure = describeFailure(error) ?? { kind: 'unavailable' };
+  return Object.assign(result, { [FAILURE]: failure });
 }
 
 export function failureOf(result: object): Failure | undefined {

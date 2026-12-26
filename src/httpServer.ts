@@ -13,6 +13,9 @@ import {
   requestContextFrom,
 } from "./httpCredentials.js";
 import { negotiateInitialize } from "./mcpServer.js";
+import { openStore } from './quotes/store.js';
+
+openStore();
 
 interface Session { id: string; createdAt: Date; lastActivity: Date }
 const sessions = new Map<string, Session>();

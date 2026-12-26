@@ -4,11 +4,12 @@ import { BUILTIN_FAILURE_REASONS, runBuiltinTool, type ToolRunner } from '../bui
 import { binanceCatalog } from './catalog.js';
 import { runCryptoDaily } from './daily.js';
 import { runCryptoMinutes } from './minutes.js';
+import { binanceQuotes } from './quotes.js';
 
 import { matchesCapability, type Capability, type SourceProvider } from '../extension.js';
 
 const capabilities: Capability[] = [
-  { tool: 'stock_data', when: { market_type: ['crypto'], timeframe: ['daily', undefined] } },
+  { tool: 'stock_data', when: { market_type: ['crypto'], adjust: ['none', undefined] } },
   { tool: 'stock_data_minutes', when: { market_type: ['crypto'] } },
 ];
 
@@ -29,4 +30,5 @@ export const binanceProvider: SourceProvider = {
   supports: request => capabilities.some(row => matchesCapability(row, request)),
   execute: request => runBuiltinTool(RUNNERS, request),
   catalog: binanceCatalog,
+  quotes: binanceQuotes,
 };

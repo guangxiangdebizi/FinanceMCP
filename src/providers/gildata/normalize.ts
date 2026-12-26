@@ -40,7 +40,7 @@ function columnNames(result: UpstreamResult): string[] {
 }
 
 /** The currency column decides. Column labels say "元" for USD data too, so they are never consulted. */
-function currencyOf(result: UpstreamResult): string | undefined {
+export function currencyOf(result: UpstreamResult): string | undefined {
   const column = lookup(columnNames(result)).get('currency');
   if (!column) return undefined;
   const codes = new Set((result.rows ?? [])

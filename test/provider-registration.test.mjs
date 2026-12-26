@@ -94,7 +94,8 @@ test('the router explains each ProviderError kind and moves on, except for inval
     assert.equal(await route('CRASH'), '测试数据源（调用失败）');
     assert.equal(await route('NOROWS'), '测试数据源（无匹配数据）');
     assert.equal(await route('UNSUPPORTED'), '没有已配置且支持该请求的数据源');
-    await assert.rejects(call('ERROR:invalid_input'), /fake invalid_input/);
+    // Wrong arguments stop the search, and the provider's own message reaches the caller as a tool result.
+    assert.deepEqual(await call('ERROR:invalid_input'), { isError: true, content: [{ type: 'text', text: 'fake invalid_input' }] });
   } finally {
     unregister();
   }

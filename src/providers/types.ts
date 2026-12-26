@@ -7,6 +7,8 @@
  * routing are all derived from the descriptor, never from per-provider branches.
  */
 
+import type { BarService } from '../quotes/types.js';
+
 export type ProviderErrorKind =
   | 'not_configured'
   | 'auth'
@@ -48,6 +50,8 @@ export interface ToolRequest {
 }
 
 export interface ProviderContext {
+  /** Price history from whichever source serves it, for features that work across sources. */
+  readonly quotes?: BarService;
   /** Resolved for this request only. Never read process.env inside a provider. */
   credential(field: string): string | undefined;
   readonly signal?: AbortSignal;
@@ -61,6 +65,8 @@ export interface ColumnMeta {
   readonly type?: 'string' | 'number' | 'date' | 'boolean';
   /** Lower number = kept first when the renderer has to drop columns. */
   readonly priority?: number;
+  /** The caller asked for this column by name, so no view leaves it out. */
+  readonly requested?: true;
 }
 
 export interface DataTable {
