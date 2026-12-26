@@ -49,8 +49,8 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
       const body = await client.json(`https://api.worldbank.org/v2/country/${codes.join(';')}/indicator/${code}?${query({
         format: 'json', per_page: PAGE_SIZE, date: `${start}:${end}`,
       })}`, { ttlMs: 12 * 60 * 60 * 1000 });
-      // Unknown codes come back as HTTP 200 with a single message object.
-      if (!Array.isArray(body) || body[0]?.message) throw new ProviderError('invalid_input', '世界银行没有这个国家或指标代码');
+      // Unknown codes come back as HTTP 200 with a message in the header; without data for the years, the second part is null.
+      if (body[0].message) throw new ProviderError('invalid_input', '世界银行没有这个国家或指标代码');
       const rows = (body[1] ?? []).filter((item: any) => item.value !== null).map((item: any) => ({
         country: item.country.value, year: item.date, value: readable(num(item.value)), code: item.countryiso3code, indicator: item.indicator.value,
       }));

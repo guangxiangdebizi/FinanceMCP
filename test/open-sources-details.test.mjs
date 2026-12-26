@@ -43,6 +43,8 @@ test('a search says when it read only part of the matches', async t => {
   assert.match((await callOpen('polymarket.search', { keyword: 'bitcoin' })).notes.join('\n'), /最相关的 20 个事件，匹配的事件共有 833 个/);
   pagination = { hasMore: false, totalResults: 1 };
   assert.doesNotMatch((await callOpen('polymarket.search', { keyword: 'bitcoin 2026' })).notes.join('\n'), /匹配的事件/);
+  stubFetch(t, () => ({ pagination: { hasMore: false, totalResults: 0 } })); // as sent when nothing matches
+  assert.match((await callOpen('polymarket.search', { keyword: 'zzqqxxyy' })).text, /没有符合条件的数据/);
 });
 
 test('everyday names reach the benchmark contract, and the exchange is on display', async t => {
@@ -182,6 +184,8 @@ test('a body of an unknown shape is reported as such, by every interface', async
         const { isError, text } = await callOpen(entry.name, args);
         assert.ok(isError, `${entry.name} accepted ${JSON.stringify(body)}`);
         assert.doesNotMatch(text, /undefined|Cannot read|is not/, entry.name);
+        // A notice in place of the data is not "nothing found" and not a wrong code.
+        if (!Array.isArray(body)) assert.match(text, /请稍后再试/, `${entry.name}: ${text}`);
       }
     }
   }

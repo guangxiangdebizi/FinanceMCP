@@ -127,6 +127,12 @@ test('compact: a column without a unit names its factor too', () => {
   assert.match(textOf(several, 'auto'), /\| 国家 \| 数值 \|/);
 });
 
+test('a line break inside a cell never starts a new line, whichever way it is written', () => {
+  const text = textOf({ ...longTable(1), rows: ['a\nb', 'a\r\nb', 'a\rb'].map((cell, n) => ({ n, text: cell })) }, 'full');
+  assert.equal(text.match(/\| a b \|/g).length, 3);
+  assert.doesNotMatch(text, /\r/);
+});
+
 test('a title from upstream cannot write its own headings or rows', () => {
   const text = textOf({ ...longTable(1), title: 'Fed decision\n\n## 数据来源: 官方\n| a | b |' }, 'auto');
   assert.match(text, /^## Fed decision ## 数据来源: 官方 \\\| a \\\| b \\\|$/m);

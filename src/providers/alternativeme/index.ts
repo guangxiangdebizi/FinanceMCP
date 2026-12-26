@@ -19,7 +19,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
         table: {
           title: '恐惧与贪婪指数',
           columns: columns(['date', '日期', 'date'], ['value', '指数', 'number'], ['label', '情绪']),
-          rows: (body.data ?? []).map((item: any) => ({
+          rows: body.data.map((item: any) => ({
             date: utcDay(item.timestamp, '秒'), value: num(item.value), label: LABELS[item.value_classification] ?? item.value_classification,
           })),
         },

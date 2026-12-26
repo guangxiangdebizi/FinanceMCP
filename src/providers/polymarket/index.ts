@@ -74,6 +74,7 @@ const isOpen = (market: any) => market.active === true && market.closed !== true
 async function resolveOutcome(args: Readonly<Record<string, any>>, client: OpenClient) {
   const market = await client.json(`${GAMMA}/markets/slug/${encodeURIComponent(slugOf(args.slug))}`);
   const outcomes = list(market.outcomes);
+  if (outcomes.length === 0) throw new ProviderError('invalid_response', 'Polymarket 没有给出这个市场的结果列表，请稍后再试');
   const index = args.outcome ? outcomes.findIndex(name => name.toLowerCase() === String(args.outcome).trim().toLowerCase()) : 0;
   const token = list(market.version === 'v2' ? market.positionIds : market.clobTokenIds)[index];
   if (!token) throw new ProviderError('invalid_input', `没有这个结果，可用：${outcomes.join('、')}`);
@@ -94,7 +95,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     required: ['keyword'],
     async run(args, client) {
       const body = await client.json(`${GAMMA}/public-search?${query({ q: args.keyword, limit_per_type: SEARCHED_EVENTS, events_status: 'active' })}`);
-      const { hasMore, totalResults } = body.pagination ?? {};
+      const { hasMore, totalResults } = body.pagination; // `events` is missing when nothing matches, this is not
       const rows = (body.events ?? [])
         .flatMap((event: any) => (event.markets ?? []).filter(isOpen).map((market: any) => toRow(market, event.slug)))
         .sort((left: any, right: any) => (right.volume24h ?? 0) - (left.volume24h ?? 0));
@@ -159,7 +160,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     async run(args, client) {
       const { title, token } = await resolveOutcome(args, client);
       const body = await client.json(`${DATA}/prices-history?${query({ token_id: token, interval: args.interval ?? '1w' })}`);
-      const points: any[] = body.data ?? [];
+      const points: any[] = body.data;
       // Upstream leaves out quiet stretches, so equal steps in the list are not equal steps in time.
       const count = Math.min(points.length, args.limit ?? 50);
       const picked = Array.from({ length: count }, (_, index) => points[points.length - 1 - Math.floor(index * points.length / count)]);
@@ -184,7 +185,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     async run(args, client) {
       const { title, token } = await resolveOutcome(args, client);
       const book = await client.json(`${CLOB}/book?${query({ token_id: token })}`, { ttlMs: 5_000 });
-      const level = (side: string, sign: number) => (book[side === '买' ? 'bids' : 'asks'] ?? [])
+      const level = (side: string, sign: number) => book[side === '买' ? 'bids' : 'asks']
         .map((item: any) => ({ side, price: percent(item.price), size: num(item.size) }))
         .sort((left: any, right: any) => sign * (left.price - right.price))
         .slice(0, args.limit ?? 10);

@@ -30,7 +30,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
             ['date', '日期', 'date'], ['rate', '利率', 'number', '%'], ['from', '目标下限', 'number', '%'], ['to', '目标上限', 'number', '%'],
             ['volume', '成交量', 'number', '十亿美元'], ['low', '1% 分位', 'number', '%'], ['high', '99% 分位', 'number', '%'],
           ),
-          rows: (body.refRates ?? []).map((item: any) => ({
+          rows: body.refRates.map((item: any) => ({
             date: item.effectiveDate, rate: num(item.percentRate), from: num(item.targetRateFrom), to: num(item.targetRateTo),
             volume: num(item.volumeInBillions), low: num(item.percentPercentile1), high: num(item.percentPercentile99),
           })),

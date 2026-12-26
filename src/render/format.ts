@@ -32,7 +32,7 @@ export function heading(column: ColumnMeta, scale?: Scale): string {
 
 /** Makes any text safe inside one Markdown table cell or list item. */
 export function inline(text: string): string {
-  return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s*\r?\n\s*/g, ' ');
+  return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s*[\r\n]+\s*/g, ' ');
 }
 
 function readable(value: number, unit?: string, scale?: Scale): string {

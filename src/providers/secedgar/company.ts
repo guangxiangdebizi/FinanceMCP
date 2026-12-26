@@ -19,7 +19,7 @@ export async function resolveCik(value: unknown, client: OpenClient): Promise<st
   if (/^\d{1,10}$/.test(company)) return company.padStart(10, '0');
   const ticker = company.replace('.', '-');
   const body = await get(client, `https://efts.sec.gov/LATEST/search-index?${query({ keysTyped: ticker })}`, TICKER_TTL_MS);
-  const hit = (body.hits?.hits ?? []).find((item: any) => String(item._source?.tickers ?? '').toUpperCase().split(/[\s,]+/).includes(ticker));
+  const hit = body.hits.hits.find((item: any) => String(item._source?.tickers ?? '').toUpperCase().split(/[\s,]+/).includes(ticker));
   if (!hit) throw new ProviderError('invalid_input', `SEC 没有代码为 ${ticker} 的公司，请核对代码或改用 CIK 编号`);
   return String(hit._id).padStart(10, '0');
 }
