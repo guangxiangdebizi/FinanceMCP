@@ -1,3 +1,4 @@
+import { describeFailure } from '../utils/failure.js';
 import { isBlank, validateAgainstSchema } from '../utils/jsonSchemaLite.js';
 import { convertUnit, parseNumber } from '../utils/units.js';
 import { CatalogSearchIndex, type LocalCatalog } from './catalogSearch.js';
@@ -29,16 +30,30 @@ export interface OpenEndpoint {
   run(args: Readonly<Record<string, any>>, client: OpenClient): Promise<{ readonly table: DataTable; readonly notes?: readonly string[] }>;
 }
 
-/** For an answer that arrived but does not look as documented, such as a maintenance notice sent with HTTP 200. */
-function unreadable(label: string, cause: unknown): ProviderError {
-  return Object.assign(new ProviderError('invalid_response', `${label} 返回的内容与接口约定不符，请稍后再试`), { cause });
+/**
+ * Expected failures are ProviderErrors already. Anything else tripped over an answer
+ * that does not look as documented, such as a maintenance notice sent with HTTP 200.
+ */
+function guarded(label: string, endpoint: OpenEndpoint): OpenEndpoint['run'] {
+  return async (...args) => {
+    try {
+      return await endpoint.run(...args);
+    } catch (error) {
+      if (error instanceof ProviderError) throw error;
+      const { kind, reason } = describeFailure(error) ?? {};
+      const failure = kind && reason
+        ? new ProviderError(kind, reason, undefined, reason)
+        : new ProviderError('invalid_response', `${label} 返回的内容无法识别，请稍后再试`);
+      throw Object.assign(failure, { cause: error });
+    }
+  };
 }
 
 export function createOpenCatalog(id: string, label: string, endpoints: readonly OpenEndpoint[]): LocalCatalog {
   const items = new Map(endpoints.map(endpoint => {
     const { title, summary, category, properties, required = [] } = endpoint;
     const name = `${id}.${endpoint.name}`;
-    return [name, { endpoint, entry: { name, title, summary, category }, inputSchema: { type: 'object', properties, required } }] as const;
+    return [name, { endpoint: { ...endpoint, run: guarded(label, endpoint) }, entry: { name, title, summary, category }, inputSchema: { type: 'object', properties, required } }] as const;
   }));
   const documents = [...items.values()].map(({ endpoint: { aliases, market, notFor }, entry }) => ({ entry, aliases, market, notFor }));
   const index = new CatalogSearchIndex(documents);
@@ -65,9 +80,6 @@ export function createOpenCatalog(id: string, label: string, endpoints: readonly
       const { table, notes } = await endpoint.run(args, {
         json: (url, options) => getJson(url, { ...base, ...options }),
         text: (url, options) => getText(url, { ...base, ...options }),
-      }).catch(error => {
-        // Expected failures are ProviderErrors already. Anything else tripped over an answer of an unknown shape.
-        throw error instanceof ProviderError ? error : unreadable(label, error);
       });
       if (table.rows.length === 0) throw new ProviderError('empty', `${name} 没有符合条件的数据`);
       return { kind: 'tables', tables: [table], notes };

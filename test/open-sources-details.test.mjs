@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { createOpenCatalog } from '../build/providers/openCatalog.js';
 import { listProviders } from '../build/providers/registry.js';
+import { invalidInput } from '../build/utils/failure.js';
 import { callOpen, freezeDate, stubFetch } from './helpers/open-sources.mjs';
 
 /** Recorded on 2026-12-26, shortened. */
@@ -191,4 +193,17 @@ test('a body of an unknown shape is reported as such, by every interface', async
       }
     }
   }
+});
+
+test('an endpoint may refuse arguments with either kind of error', async () => {
+  const endpoint = (name, run) => ({ name, title: name, summary: '', category: 'x', aliases: '', properties: {}, run });
+  const catalog = createOpenCatalog('demo', '演示源', [
+    endpoint('own', async () => { throw invalidInput('start_date 要早于 end_date'); }),
+    endpoint('sync', () => { throw new TypeError('bad shape'); }),
+  ]);
+  const errorOf = name => catalog.call(name, {}, {}).then(() => assert.fail('expected an error'), error => error);
+  const refused = await errorOf('demo.own');
+  assert.deepEqual([refused.kind, refused.message], ['invalid_input', 'start_date 要早于 end_date']);
+  const broken = await errorOf('demo.sync');
+  assert.deepEqual([broken.kind, broken.message, broken.cause.message], ['invalid_response', '演示源 返回的内容无法识别，请稍后再试', 'bad shape']);
 });
