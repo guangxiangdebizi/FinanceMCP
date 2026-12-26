@@ -7,7 +7,7 @@ import { ProviderError } from './providers/types.js';
 import { renderResult } from './render/index.js';
 import { VIEW_PROPERTY } from './render/views.js';
 import { getCatalogProviders, isToolBacked } from './toolAvailability.js';
-import { capabilityHint, leanSchema } from './tools/leanSchema.js';
+import { capabilityHint, scopedSchema } from './tools/leanSchema.js';
 import { toolList } from './tools/index.js';
 import type { ToolResult } from './toolResult.js';
 import { annotateResult, routeToolCall } from './utils/dataSourceRouter.js';
@@ -19,16 +19,7 @@ function withView(tool: ToolDefinition): ToolDefinition {
   return { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...properties, view: VIEW_PROPERTY } } };
 }
 
-function countChoices(tool: ToolDefinition): number {
-  const properties = Object.values(tool.inputSchema.properties ?? {}) as { enum?: readonly unknown[] }[];
-  return properties.reduce((sum, property) => sum + (property.enum?.length ?? 0), 0);
-}
-
-/**
- * Lets the source that will be tried first adjust the schema, e.g. a lower row
- * limit. The short schema also leaves out choices no source can take, so it is
- * used whenever the full text would offer one.
- */
+/** Source order controls presentation, never the set of reachable combinations. */
 function contextualizeTool(tool: ToolDefinition, sources: readonly SourceProvider[]): ToolDefinition {
   const candidates = sources.filter(provider => provider.credentials.length && provider.tools.includes(tool.name));
   const firstId = getSourcePriority().find(id => candidates.some(provider => provider.id === id));
@@ -36,10 +27,8 @@ function contextualizeTool(tool: ToolDefinition, sources: readonly SourceProvide
   const described = first?.describeTool?.(tool) ?? tool;
   const definition = first?.returnsTables ? withView(described) : described;
   const profile = getToolProfile();
-  if (profile === 'full') return definition;
-  const short = leanSchema(definition, sources);
-  const wanted = profile === 'lean' || candidates.some(p => p.preferLeanSchema) || countChoices(short) < countChoices(definition);
-  return wanted ? short : definition;
+  const concise = profile === 'lean' || profile !== 'full' && candidates.some(p => p.preferLeanSchema);
+  return scopedSchema(definition, sources, concise, profile === 'full');
 }
 
 export function isToolAvailable(name: string): boolean {

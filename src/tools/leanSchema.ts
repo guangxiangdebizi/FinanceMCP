@@ -29,6 +29,7 @@ const labels: Record<string, string> = {
 };
 
 const titles: Record<string, string> = {
+  stock_data_minutes: '分钟K线，支持1/5/15/30/60分钟',
   stock_data: '历史行情', index_data: '指数数据', company_performance: 'A股公司与财务',
   macro_econ: '宏观经济序列', finance_news: '按关键词检索财经新闻',
 };
@@ -54,9 +55,22 @@ function stockHints(props: Properties, rows: Capability[]): void {
   const longer = scope(row => allows(row, 'timeframe', 'weekly'));
   props.timeframe.description = '默认日线' + (longer.length && longer.length < markets.length ? '，周月线仅' + longer.join('/') : '');
   const adjustable = scope(row => allows(row, 'adjust', 'qfq'));
-  if (adjustable.length) {
-    props.adjust.description = only(adjustable) + 'qfq=前复权 hfq=后复权 none=不复权' + (adjustable.includes('cn') ? '，A股默认qfq，其他默认none' : '，默认none');
+  const unadjusted = scope(row => allows(row, 'adjust', 'none'));
+  if (adjustable.length || (unadjusted.length && unadjusted.length < markets.length)) {
+    props.adjust.description = [
+      adjustable.length ? 'qfq=前复权 hfq=后复权 ' + only(adjustable) : '',
+      'none=不复权 ' + only(unadjusted),
+      rows.some(row => row.when.adjust?.length === 1 && row.when.adjust.includes(undefined))
+        ? '省略时复权口径由实际接口决定' : 'A股默认qfq，其他默认none',
+    ].join('');
   } else delete props.adjust;
+}
+
+function scopeIndicators(props: Properties, rows: Capability[], key: string): void {
+  const values = props[key].enum!;
+  const supported = values.filter(value => rows.some(row => allows(row, key, value) && !row.when.indicators));
+  if (!supported.length) delete props.indicators;
+  else props.indicators.description = (supported.length === values.length ? '' : '仅' + supported.join('/') + '。') + LEAN_INDICATORS;
 }
 
 /** Only rewrite tools with a curated business vocabulary. Never edit shared definitions. */
@@ -65,6 +79,7 @@ export function leanSchema(tool: ToolDefinition, sources: readonly SourceProvide
   const rows = variants(tool.name, sources);
   if (!rows.length) return tool;
   const props = structuredClone(tool.inputSchema.properties) as Properties;
+  if (tool.name === 'stock_data_minutes') props.market_type.enum = ['cn', 'crypto'];
   const required = new Set((tool.inputSchema.required ?? []) as string[]);
   for (const [key, field] of Object.entries(props)) {
     if (field.enum && key !== 'view') {
@@ -80,10 +95,18 @@ export function leanSchema(tool: ToolDefinition, sources: readonly SourceProvide
   if (props.view) props.view.description = '默认auto，compact窄屏，full完整';
   switch (tool.name) {
     case 'stock_data': stockHints(props, rows); break;
+    case 'stock_data_minutes': {
+      const markets = props.market_type.enum!;
+      props.code.description = markets.map(value => value + '=' + marketExamples[value]).join(' ');
+      props.market_type.description = markets.map(m => m === 'cn' ? 'cn=A股，北京时间' : 'crypto=加密，UTC').join(' ');
+      props.start_datetime.description = '如 2026-01-05 09:30:00 或 20260105093000，可带时区';
+      scopeIndicators(props, rows, 'market_type');
+      break;
+    }
     case 'index_data':
       props.code.description = '指数代码，如000300.SH';
       props.data_type.description += '，默认daily';
-      props.indicators.description = LEAN_INDICATORS;
+      scopeIndicators(props, rows, 'data_type');
       break;
     case 'company_performance':
       props.ts_code.description = '如600570.SH';
@@ -96,6 +119,27 @@ export function leanSchema(tool: ToolDefinition, sources: readonly SourceProvide
     ...tool, description: titles[tool.name],
     inputSchema: { ...tool.inputSchema, properties: props, required: [...required] },
   };
+}
+
+/** Detail level never widens the executable contract. Keep the old wording when no restriction applies. */
+export function scopedSchema(tool: ToolDefinition, sources: readonly SourceProvider[], concise: boolean, full: boolean): ToolDefinition {
+  const projected = leanSchema(tool, sources);
+  if (concise || projected === tool) return projected;
+  const original = tool.inputSchema.properties as Properties;
+  const props = projected.inputSchema.properties as Properties;
+  const restricted = Object.entries(original).some(([key, field]) =>
+    !props[key] || (field.enum && props[key].enum?.length !== field.enum.length))
+    || (tool.name === 'stock_data_minutes' && props.market_type.enum!.length < 2)
+    || (props.market_type && variants(tool.name, sources).some(row => row.when.indicators));
+  if (!restricted) return tool;
+  if (!full) return projected;
+  for (const key of ['start_date', 'end_date', 'period', 'view', 'query']) {
+    if (props[key] && original[key]) props[key] = original[key];
+  }
+  if (props.indicators && original.indicators?.description) {
+    props.indicators.description = props.indicators.description?.replace(LEAN_INDICATORS, original.indicators.description);
+  }
+  return projected;
 }
 
 /** Explain impossible combinations locally, including stale calls from a cached list. */
@@ -115,5 +159,6 @@ export function capabilityHint(tool: ToolDefinition, args: Record<string, unknow
     if (field.description && ['code', 'ts_code', 'timeframe', 'adjust', 'indicators'].includes(key)) hints.push(key + ' ' + field.description);
   }
   if ('indicators' in args && !props.indicators) hints.push('请去掉 indicators');
+  if ('adjust' in args && !props.adjust) hints.push('当前数据源不支持指定 adjust，请更换数据源或去掉 adjust');
   return '当前数据源不支持该参数组合。' + hints.join('。');
 }

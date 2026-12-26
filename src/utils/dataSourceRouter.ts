@@ -7,13 +7,16 @@ import {
   ProviderError,
   type ProviderErrorKind,
   type ProviderResult,
+  type ResultStatus,
   type ToolRequest,
 } from '../providers/types.js';
 import { renderResult } from '../render/index.js';
+import { applyQuoteContract } from './quoteContract.js';
 import type { ToolResult } from '../toolResult.js';
 
 /** `failure` is the user-facing reason; absent on success. */
-type SourceAttempt = { provider: SourceProvider; failure?: string };
+type RouteStatus = ResultStatus | 'failed';
+type SourceAttempt = { provider: SourceProvider; status: RouteStatus; failure?: string };
 
 const DEFAULT_REASONS: Record<ProviderErrorKind, string> = {
   not_configured: '未配置凭证',
@@ -43,15 +46,25 @@ function canServe(provider: SourceProvider, request: ToolRequest): boolean {
   return provider.tools.includes(request.tool) && provider.supports(request);
 }
 
-function assertNotEmpty(result: ProviderResult): ProviderResult {
-  if (result.kind === 'tables' && result.tables.every(table => table.rows.length === 0)) {
-    throw new ProviderError('empty', '数据源返回了空表');
-  }
-  return result;
+function outcome(result: ProviderResult): ResultStatus {
+  const empty = result.kind === 'tables' ? result.tables.every(table => table.rows.length === 0) : !result.text.trim();
+  if (result.status === 'no_records' && result.kind === 'tables' && !empty) throw new ProviderError('invalid_response', '无记录状态与返回数据冲突');
+  if (empty && result.status !== 'no_records') throw new ProviderError('empty', '数据源返回了空结果');
+  return result.status ?? 'data';
 }
 
-function attemptLabel({ provider, failure }: SourceAttempt): string {
-  return `${provider.label}（${failure ?? '成功'}）`;
+function attemptLabel({ provider, failure, status }: SourceAttempt): string {
+  return `${provider.label}（${failure ?? (status === 'no_records' ? '确认无记录' : '成功')}）`;
+}
+
+function withRoute(result: ToolResult, attempts: SourceAttempt[], status: RouteStatus, source?: string): ToolResult {
+  const route = attempts.map(({ provider, status, failure }) => ({
+    source: provider.id, status, ...(failure && { reason: failure }),
+  }));
+  return {
+    ...result,
+    structuredContent: { ...result.structuredContent as object, status, source: source ?? null, route },
+  };
 }
 
 /** States which source answered and, when more than one was tried, the way there. */
@@ -88,38 +101,53 @@ export async function routeToolCall(
 ): Promise<ToolResult> {
   const request: ToolRequest = { tool: name, args };
   const attempts: SourceAttempt[] = [];
+  let explanation: { provider: SourceProvider; result: ToolResult } | undefined;
 
   for (const provider of orderedProviders()) {
     if (!hasCredentials(provider)) continue;
     if (!canServe(provider, request)) {
-      if (provider.reportsUnsupported) attempts.push({ provider, failure: reasonFor(provider, 'unsupported') });
+      if (provider.reportsUnsupported) attempts.push({ provider, status: 'uncovered', failure: reasonFor(provider, 'unsupported') });
       continue;
     }
 
     try {
-      const result = assertNotEmpty(provider.builtin && runBuiltin
+      const result = provider.builtin && runBuiltin
         ? fromBuiltinResult(await runBuiltin())
-        : await provider.execute(request, createProviderContext(provider)));
+        : await provider.execute(request, createProviderContext(provider));
+      const status = outcome(result);
       const rendered = renderResult(result, getView(args.view));
-      attempts.push({ provider });
-      return annotateResult(rendered, provider, attempts);
+      if (status === 'uncovered') {
+        attempts.push({ provider, status, failure: reasonFor(provider, 'empty') });
+        explanation ??= { provider, result: rendered };
+        continue;
+      }
+      const answer = status === 'data' ? applyQuoteContract(request, result.quote, rendered) : rendered;
+      attempts.push({ provider, status });
+      return withRoute(annotateResult(answer, provider, attempts), attempts, status, provider.id);
     } catch (error) {
       if (error instanceof ProviderError && error.kind === 'invalid_input') throw error;
       attempts.push({
         provider,
+        status: error instanceof ProviderError && ['empty', 'unsupported'].includes(error.kind) ? 'uncovered' : 'failed',
         failure: error instanceof ProviderError ? error.reason ?? reasonFor(provider, error.kind) : '调用失败',
       });
     }
   }
 
+  const status = attempts.some(item => item.status === 'failed') ? 'failed' : 'uncovered';
+  // Keep the source's actionable explanation for old callers, after trying every alternative.
+  if (explanation && status === 'uncovered') {
+    const { result, provider } = explanation;
+    return withRoute(annotateResult(result, provider, attempts), attempts, status, provider.id);
+  }
   const route = attempts.length
     ? attempts.map(attemptLabel).join(' → ')
     : '没有已配置且支持该请求的数据源';
-  return {
+  return withRoute({
     isError: true,
     content: [{
       type: 'text',
       text: `数据来源: 无\n数据源路由: ${route}\n\n# 数据查询失败\n\n没有可用的数据源完成本次请求。`,
     }],
-  };
+  }, attempts, status);
 }

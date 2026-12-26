@@ -1,6 +1,7 @@
 /** Gildata's daily quotes as price history: kept locally, adjusted, put together to weeks and months. */
 import { planIndicators, prepareStockDataRequest, toStockDataArgs, dateRange, withHistory, type PreparedQuotes } from '../../tools/stockDataDetail/request.js';
 import type { FactorPlan } from '../../factors/request.js';
+import { dailyQuote } from '../../quotes/contract.js';
 import { readHistories, type Fetched } from '../../quotes/history.js';
 import { referenceFields, type IndexLevels } from '../../quotes/references.js';
 import { addDays, daysBetween, isOpenDay, marketToday } from '../../quotes/sessions.js';
@@ -126,6 +127,9 @@ export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDepe
     const adjust = request.adjust ?? market.adjust ?? 'none';
     const withFactor = Boolean(request.fields?.has('factor'));
     const chain = market.exRights && (adjust !== 'none' || withFactor) ? factorChain(raw.close, undefined, read('pre_close')) : undefined;
+    if (request.adjust && request.adjust !== 'none' && !chain) {
+      throw new ProviderError('unsupported', '无法复权', undefined, '缺少除权昨收价，无法按指定口径复权');
+    }
     const split = adjust === 'none' && !withFactor && !market.level ? likelySplit(raw) : -1;
     const reference = await referenceFields(request.fields, times, async code => (request.market === 'cn' ? levels(code) : undefined));
     const currency = currencyOf({ rows }) ?? market.mapping.fallbackCurrency;
@@ -182,7 +186,10 @@ export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDepe
       };
       const notices = barNotices({ ...bars, notes: [...bars.notes, ...(truncated ? ['数据太多，没有取全，请缩短日期'] : [])] }, request.timeframe);
       const legend = factors.legend.split('\n').filter(line => line.startsWith('- ')).map(line => line.slice(2).replaceAll('**', ''));
-      return { kind: 'tables', tables: [table], notes: [...notices.split('\n').filter(Boolean).map(line => line.replace(/^> /, '')), ...legend] };
+      return {
+        kind: 'tables', tables: [table], quote: dailyQuote(request, bars, start, Boolean(truncated)),
+        notes: [...notices.split('\n').filter(Boolean).map(line => line.replace(/^> /, '')), ...legend],
+      };
     },
 
     markets: Object.keys(MARKETS),

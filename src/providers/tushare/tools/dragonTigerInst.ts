@@ -1,3 +1,4 @@
+import { recordResult } from '../../../toolResult.js';
 import { failed, invalidInput } from '../../../utils/failure.js';
 import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
 import { parseNumber } from '../../../utils/units.js';
@@ -39,7 +40,8 @@ export const dragonTigerInst = {
 
       const result = await callTushare('top_inst', { trade_date: date, ...(code && { ts_code: code }) });
       const { data, fields } = result;
-      if (!data.length) return { content: [{ type: 'text', text: `${title}\n\n暂无数据` }] };
+      if (!data.length && result.truncated) return recordResult(`${title}\n\n未能取全，无法确认是否有上榜记录。`, false);
+      if (!data.length) return recordResult(`${title}\n\n暂无数据`, false, 'no_records');
 
       const headers = COLUMNS.filter(name => fields.includes(name));
       let table = `| ${headers.join(' | ')} |\n`;

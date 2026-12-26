@@ -1,5 +1,6 @@
 /** Price history of every market this source covers, one definition per market. */
 import { adjustFields, alignTo, factorChain, likelySplit, resample, withVwap, type Fields } from '../../quotes/transform.js';
+import { ProviderError } from '../types.js';
 import { readHistory } from '../../quotes/history.js';
 import { referenceFields } from '../../quotes/references.js';
 import { addDays, isOpenDay, localTime, marketToday, sessionOf } from '../../quotes/sessions.js';
@@ -175,7 +176,8 @@ function adjusted(raw: Fields, times: readonly string[], adjust: Adjustment, mar
     return { fields: raw, adjust, notes: split > 0 ? [note] : [] };
   }
   if (!chain) return { fields: raw, adjust: 'none' as const, notes: [answered ? '有的交易日缺少复权因子，价格未复权' : '复权因子没有取到，价格未复权'] };
-  return { fields: adjustFields(raw, chain.factor, adjust), adjust, notes: chain.derived ? ['复权因子不全，缺的日子用交易所公布的除权昨收价推算'] : [] };
+  const cause = answered ? '复权因子不全' : '复权因子请求失败';
+  return { fields: adjustFields(raw, chain.factor, adjust), adjust, notes: chain.derived ? [cause + '，缺的日子用交易所公布的除权昨收价推算'] : [] };
 }
 
 /** Undefined when the source has nothing for this code and range. */
@@ -201,6 +203,10 @@ export async function readQuotes(request: BarRequest): Promise<Quotes | undefine
     market.exRights && column(rows, row => parseNumber(row.pre_close)),
   );
   const prices = adjusted(raw, times, adjust, market, chain, Boolean(factors));
+  if (request.adjust && request.adjust !== prices.adjust) {
+    const reason = factors ? '复权因子不全' : '复权因子请求失败';
+    throw new ProviderError(factors ? 'unsupported' : 'unavailable', reason, undefined, reason + '，无法按指定口径复权');
+  }
   const [extra, reference] = await Promise.all([extraFields(request, times), referenceFields(request.fields, times, async index => (['cn', 'fund'].includes(request.market) ? indexLevels(request, index) : undefined))]);
   const daily: Bars = {
     code,

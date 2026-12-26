@@ -15,20 +15,22 @@ import { fundData } from './tools/fundData.js';
 import { runFundManagerByName } from './tools/fundManagerByName.js';
 import { futuresData } from './tools/futuresData.js';
 import { hotNews } from './tools/hotNews.js';
-import { indexData } from './tools/indexData.js';
+import { INDEX_HISTORY_TYPES, indexData } from './tools/indexData.js';
 import { macroEcon } from './tools/macroEcon.js';
 import { marginTrade } from './tools/marginTrade.js';
 import { moneyFlow } from './tools/moneyFlow.js';
 import { stockData } from './tools/stockData.js';
 import { stockDataMinutes } from './tools/stockDataMinutes.js';
 
-import { STOCK_MARKET_TYPES } from '../../utils/inputValidation.js';
-import { matchesCapability, type Capability, type SourceProvider } from '../extension.js';
+import { INDEX_DATA_TYPES, STOCK_MARKET_TYPES } from '../../utils/inputValidation.js';
+import { declareCapabilities, type Capability, type SourceProvider } from '../extension.js';
 
 const capabilities: Capability[] = [
   { tool: 'stock_data', when: { market_type: STOCK_MARKET_TYPES.filter(market => MARKETS[market]?.factor) } },
   { tool: 'stock_data', when: { market_type: STOCK_MARKET_TYPES.filter(market => MARKETS[market] && !MARKETS[market].factor), adjust: ['none', undefined] } },
   { tool: 'stock_data_minutes', when: { market_type: ['cn'] } },
+  { tool: 'index_data', when: { data_type: [...INDEX_HISTORY_TYPES, undefined] } },
+  { tool: 'index_data', when: { data_type: INDEX_DATA_TYPES.filter(type => !INDEX_HISTORY_TYPES.includes(type)), indicators: [undefined] } },
 ];
 
 const RUNNERS: Readonly<Record<string, ToolRunner>> = {
@@ -141,12 +143,7 @@ export const tushareProvider: SourceProvider = {
   },
   failureReasons: BUILTIN_FAILURE_REASONS,
   builtin: true,
-  tools: Object.keys(RUNNERS),
-  capabilities,
-  supports(request) {
-    const rules = capabilities.filter(row => row.tool === request.tool);
-    return !rules.length || rules.some(row => matchesCapability(row, request));
-  },
+  ...declareCapabilities(capabilities, Object.keys(RUNNERS)),
   execute: (request, ctx) => withTushareToken(ctx, () => runBuiltinTool(RUNNERS, request)),
   quotes: tushareBars,
 };

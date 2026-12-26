@@ -22,3 +22,16 @@ export function matchesCapability(rule: Capability, request: ToolRequest): boole
   const value = request.args[input.arg];
   return typeof value === 'string' && input.pattern.test(value.trim().toUpperCase());
 }
+
+/** A named tool without restrictions accepts the full schema. Unregistered tools never match. */
+export function declareCapabilities(rows: readonly Capability[], tools = [...new Set(rows.map(row => row.tool))],
+  validate?: (request: ToolRequest) => boolean) {
+  const capabilities = tools.flatMap(tool => {
+    const variants = rows.filter(row => row.tool === tool);
+    return variants.length ? variants : [{ tool, when: {} }];
+  });
+  return {
+    tools, capabilities,
+    supports: (request: ToolRequest) => capabilities.some(row => matchesCapability(row, request)) && (!validate || validate(request)),
+  };
+}

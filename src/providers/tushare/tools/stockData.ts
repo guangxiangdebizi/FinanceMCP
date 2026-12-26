@@ -1,3 +1,5 @@
+import { ProviderError } from '../../types.js';
+import { dailyQuote, DAILY_QUOTE } from '../../../quotes/contract.js';
 import { ADJUST_LABELS, barNotices, factorsOf, numberColumn, quoteTable, TIMEFRAME_LABELS, type QuoteColumn } from '../../../quotes/table.js';
 import type { Bars } from '../../../quotes/types.js';
 import { prepareStockDataRequest, stockDataFailure, type StockDataArgs } from '../../../tools/stockDataDetail/request.js';
@@ -67,7 +69,7 @@ export const stockData = {
       const { plan, request, start } = prepareStockDataRequest(input);
       const quotes = await readQuotes(request);
       if (!quotes || quotes.bars.times[quotes.bars.times.length - 1] < start) {
-        throw new Error(`未找到${request.market}市场${request.code}的行情数据`);
+        throw new ProviderError('empty', `未找到${request.market}市场${request.code}的行情数据`);
       }
       const { bars, market } = quotes;
       const daily = request.timeframe === 'daily';
@@ -81,7 +83,10 @@ export const stockData = {
       const title = `# ${request.code} ${market.title}行情数据${kinds.length ? `（${kinds.join('，')}）` : ''}`;
       const notices = incompleteNotice({ data: [...quotes.rows], truncated: quotes.truncated }) + barNotices(bars, request.timeframe);
       const names = ['cn', 'us', 'hk'].includes(request.market) ? await resolveStockCodes([request.code]) : '';
-      return { content: [{ type: 'text', text: `${title}\n\n${notices}${text}${factors.legend}${names}` }] };
+      return {
+        content: [{ type: 'text', text: `${title}\n\n${notices}${text}${factors.legend}${names}` }],
+        [DAILY_QUOTE]: dailyQuote(request, bars, start, quotes.truncated),
+      };
     } catch (error) {
       console.error('获取股票数据失败:', error);
       return stockDataFailure(error);

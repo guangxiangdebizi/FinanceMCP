@@ -27,6 +27,7 @@ export type MarketName = keyof typeof MARKETS;
 
 /** `named`: the question is about this market, or the interface has no limit. `open`: it names none. `other`: it names a different one. */
 export function marketFit(market: MarketName | undefined, question: string): 'named' | 'open' | 'other' {
-  if (!market || MARKETS[market].named.test(question)) return 'named';
-  return MARKETS[market].others.test(question) ? 'other' : 'open';
+  const normalized = question.normalize('NFKC');
+  if (!market || MARKETS[market].named.test(normalized)) return 'named';
+  return MARKETS[market].others.test(normalized) ? 'other' : 'open';
 }

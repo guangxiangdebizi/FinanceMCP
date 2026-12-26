@@ -1,3 +1,4 @@
+import { recordResult } from '../../../toolResult.js';
 import { formatAudit } from '../../../tools/companyPerformanceDetail/auditFormatters.js';
 import { BALANCE, formatAllBalance, formatBasicBalance } from '../../../tools/companyPerformanceDetail/balanceFormatters.js';
 import { formatMainBusinessCombined } from '../../../tools/companyPerformanceDetail/businessFormatters.js';
@@ -260,7 +261,7 @@ export const companyPerformance = {
       const header = [...basis(query, args.period), ...notes].map(note => `> ${note}\n`).join('');
       const body = rows.length ? query.type.format(rows) : '没有符合条件的记录。\n\n';
       const text = `# 📊 ${query.code ?? '全市场'} 公司财务表现分析\n\n${header && `${header}\n`}${incomplete}## ${query.type.title}\n\n${body}---\n`;
-      return { content: [{ type: 'text', text }] };
+      return recordResult(text, rows.length > 0);
     } catch (error) {
       console.error('公司综合表现查询错误:', error);
       return failed(error, {

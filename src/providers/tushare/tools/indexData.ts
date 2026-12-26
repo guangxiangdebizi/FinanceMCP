@@ -1,3 +1,4 @@
+import { ProviderError } from '../../types.js';
 import type { FactorTable } from '../../../factors/table.js';
 import { barNotices, factorsOf, quoteTable, type QuoteColumn } from '../../../quotes/table.js';
 import type { Bars, Timeframe } from '../../../quotes/types.js';
@@ -26,7 +27,7 @@ const PROFILE: readonly (readonly [field: string, label: string])[] = [
 
 async function profile(code: string) {
   const { data: [row] } = await callTushare('index_basic', { ts_code: code }, `${PROFILE.map(([field]) => field).join(',')},desc`);
-  if (!row) throw new Error(`未找到指数${code}的基本信息`);
+  if (!row) throw new ProviderError('empty', `未找到指数${code}的基本信息`);
   const lines = PROFILE.map(([field, label]) => `| ${label} | ${shown(row[field])} |`);
   return text(`# ${row.name || code} 指数基本信息\n\n| 字段 | 值 |\n|------|-----|\n${lines.join('\n')}\n${row.desc ? `\n**描述**: ${row.desc}` : ''}`);
 }
@@ -46,7 +47,7 @@ async function valuation(code: string, start: string, end: string) {
     'index_dailybasic', { ts_code: code, start_date: start, end_date: end }, `ts_code,trade_date,${VALUATION.map(([field]) => field).join(',')}`,
   );
   const rows = result.data.toSorted((a, b) => String(b.trade_date).localeCompare(String(a.trade_date)));
-  if (rows.length === 0) throw new Error(`未找到指数${code}的估值数据`);
+  if (rows.length === 0) throw new ProviderError('empty', `未找到指数${code}的估值数据`);
   const lines = rows.map(row => `| ${[row.trade_date, ...VALUATION.map(([field, , show]) => show(row[field]))].join(' | ')} |`);
   return text([
     `# ${code} 指数估值指标 (${rows.at(-1)!.trade_date} 至 ${rows[0].trade_date})\n`,
@@ -72,6 +73,7 @@ const TITLES: Readonly<Record<string, { market: string; timeframe: Timeframe; ti
   monthly: { market: 'index', timeframe: 'monthly', title: '月线行情' },
   global: { market: 'index_global', timeframe: 'daily', title: '国际主要指数日线行情' },
 };
+export const INDEX_HISTORY_TYPES = Object.keys(TITLES);
 /** One bar more than shown, so that the first week or month has a previous close. */
 const PREVIOUS_BAR = 2;
 
@@ -82,7 +84,7 @@ async function history(code: string, dataType: string, args: IndexDataArgs) {
   const request = withHistory({ code, market, timeframe, start, end }, { ...plan, bars: Math.max(PREVIOUS_BAR, plan.bars) });
   const quotes = await readQuotes(request);
   const first = quotes ? quotes.bars.times.findIndex(time => time >= start) : -1;
-  if (!quotes || first < 0) throw new Error(`未找到指数${code}的${title}数据`);
+  if (!quotes || first < 0) throw new ProviderError('empty', `未找到指数${code}的${title}数据`);
 
   const { bars, rows } = quotes;
   const { times, fields } = bars;

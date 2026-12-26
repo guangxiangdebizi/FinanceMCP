@@ -1,3 +1,4 @@
+import { recordResult } from '../../toolResult.js';
 import { barNotices, factorsOf, numberColumn, quoteTable, shownTime, TIMEFRAME_LABELS, type QuoteColumn } from '../../quotes/table.js';
 import type { Bars } from '../../quotes/types.js';
 import { prepareStockDataRequest, stockDataFailure, type StockDataArgs } from '../../tools/stockDataDetail/request.js';
@@ -24,7 +25,7 @@ export async function runCryptoDaily(input: StockDataArgs) {
     const symbol = found?.symbol ?? parseBinanceSymbol(request.code);
     const notice = await haltNotice(symbol, found?.bars.times.at(-1), request.end);
     const title = `# ${symbol} 加密货币行情数据（${TIMEFRAME_LABELS[request.timeframe]}，按 UTC 划分）\n\n${notice}`;
-    if (!found) return { content: [{ type: 'text', text: title }] };
+    if (!found) return recordResult(title, false);
 
     const factors = await factorsOf(plan, found.bars, request, start, found.quotes);
     const { text } = quoteTable(found.bars, candleColumns(found.bars, '交易日期'), start, factors);

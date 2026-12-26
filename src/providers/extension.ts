@@ -8,7 +8,7 @@ import type { BarRequest, Bars, Groups, PanelResult, Universe } from '../quotes/
 import type { ToolResult } from '../toolResult.js';
 import type { DataProvider, ProviderContext, ProviderErrorKind, ProviderResult } from './types.js';
 
-export { matchesCapability, matchesConditions, type Capability } from './capabilities.js';
+export { declareCapabilities, matchesCapability, matchesConditions, type Capability } from './capabilities.js';
 
 /** Extra places a credential is accepted from, tried after CredentialSpec.header. */
 export interface CredentialAliases {

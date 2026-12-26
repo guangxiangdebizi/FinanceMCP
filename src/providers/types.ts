@@ -8,6 +8,7 @@
  */
 
 import type { BarService } from '../quotes/types.js';
+import type { DailyQuote } from '../quotes/contract.js';
 
 export type ProviderErrorKind =
   | 'not_configured'
@@ -77,10 +78,12 @@ export interface DataTable {
   readonly total?: number;
 }
 
-/** `text` keeps existing formatter output working; new providers return `tables`. */
-export type ProviderResult =
+/** Only an adapter can confirm a complete, empty event search. Unknown coverage is retryable. */
+export type ResultStatus = 'data' | 'no_records' | 'uncovered';
+export type ProviderResult = { readonly status?: ResultStatus; readonly quote?: DailyQuote } & (
   | { readonly kind: 'text'; readonly text: string }
-  | { readonly kind: 'tables'; readonly tables: readonly DataTable[]; readonly notes?: readonly string[] };
+  | { readonly kind: 'tables'; readonly tables: readonly DataTable[]; readonly notes?: readonly string[] }
+);
 
 export interface CatalogEntry {
   readonly name: string;
@@ -107,7 +110,7 @@ export interface DataProvider {
   readonly tools: readonly string[];
   /** Cheap and synchronous: may this exact argument combination be served? */
   supports(request: ToolRequest): boolean;
-  /** Throws ProviderError. Must throw kind "empty" instead of returning zero rows silently. */
+  /** Throw ProviderError on failure. Mark confirmed empty results explicitly as no_records. */
   execute(request: ToolRequest, ctx: ProviderContext): Promise<ProviderResult>;
   readonly catalog?: ProviderCatalog;
 }

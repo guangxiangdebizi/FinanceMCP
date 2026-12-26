@@ -40,6 +40,7 @@
 > **v5.0.1** says why a query failed (bad token, network error code, rate limit), warns about halted Binance pairs, and points `nano.USDT` at XNO.
 > **v5.1.0** With Gildata, five common tools now use concise, source-aware schemas by default. Other configurations can opt in with `FINANCE_TOOL_PROFILE=lean`. Search with `detail="schema"` to include the top result’s input schema. Daily-only adapters reject weekly and monthly requests.
 > **v5.2.0** A searchable library of 610 indicator and factor definitions, custom formulas, screens, factor evaluation and a local cache. Also fixes quote units, statement versions, fund holdings and upstream error reporting.
+> **v5.3.0** MCP 2026-07-28 on HTTP and stdio, source-aware parameters in every profile, strict price adjustment, explicit empty-event results, batch catalog descriptions and Aave V3 USDC snapshots from Bitpont.
 
 > [!NOTE]
 > To share model prompt/KV-cache routing and conversation lineage across Trae, Cursor, Claude Code, and Codex, optionally run the standalone [`finance-cache-gateway`](./docs/cache-gateway.md). It uses a separate process, port, and configuration; existing MCP tools, stdio, and `/mcp` behavior remain unchanged when it is not enabled.
@@ -204,7 +205,11 @@ With a token there are two ways to use it:
 
 Search with `data_api_search` (Chinese keywords work best, e.g. `龙虎榜`), read the parameters with `data_api_describe`, then fetch with `data_api_call`. The tool list grows by these three only, however many interfaces there are.
 
-With Gildata configured, the five regular tools above automatically narrow their options and examples to the available sources. Gildata alone requires `ts_code` for the company profile and three core statements. Public sources such as Binance may still handle other markets. Daily-only adapters reject weekly and monthly requests. Set `FINANCE_TOOL_PROFILE=lean` or `X-Finance-Tool-Profile: lean` to use concise descriptions with other sources too. Use `full` for legacy common-tool descriptions or `core` to hide catalogs.
+With Gildata configured, the five regular tools above automatically narrow their options and examples to the available sources. Gildata alone requires `ts_code` for the company profile and three core statements. Public sources such as Binance may still handle other markets. Daily-only adapters reject weekly and monthly requests. Set `FINANCE_TOOL_PROFILE=lean` or `X-Finance-Tool-Profile: lean` to use concise descriptions with other sources too. Use `full` for more detail without unavailable enum values or `core` to hide catalogs.
+
+Pass `{"name":["factors.list","secedgar.filings"]}` to `data_api_describe` for a batch. Duplicate names are returned once, in input order. An unavailable entry does not hide the others. Argument errors from a known endpoint include its input schema when available.
+
+Routed results report `source`, `route` and `status` in `structuredContent`. A complete event query with no records stops fallback. Unknown coverage or a failure tries the next source. For daily A-share prices, `stock_data` honors explicit `adjust` values (`qfq`, `hfq`, `none`) or reports why it cannot. Check `structuredContent.basis` for units and the actual reference date. Tushare and Gildata include a chronological series in `_meta["finance-mcp/dailyQuote"]` independent of the table view. See [source and adjustment rules](docs/tool-availability.md).
 
 For example, `data_api_search` with `{"query":"港股公司简介","detail":"schema"}` includes the first candidate's input schema. If only weak suggestions remain, it returns the summary table with a warning instead. Check the market and topic before using `data_api_call`. Describe a different candidate if needed. Omitting `detail` keeps the summary table.
 
@@ -291,6 +296,8 @@ All four credentials are optional and may be supplied independently. `Authorizat
 | `PORT` | `3000` | HTTP server port |
 | `MCP_HTTP_HOST` | `127.0.0.1` | HTTP bind address; containers use `0.0.0.0` |
 | `MCP_ALLOWED_HOSTS` | loopback hostnames | Comma-separated hostname allowlist (without ports); recommended for non-loopback deployments |
+| `MCP_ALLOWED_ORIGIN_HOSTS` | loopback hostnames | Allowed browser Origin hostnames on MCP 2026-07-28 HTTP requests, comma-separated without scheme or port |
+| `FINANCE_LIST_TTL_MS` | `60000` | Positive integer milliseconds for private discovery and list hints. Refresh after credentials, settings or versions change. |
 
 </details>
 

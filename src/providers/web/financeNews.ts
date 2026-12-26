@@ -1,3 +1,4 @@
+import { recordResult } from '../../toolResult.js';
 import { removeDuplicates } from './dedupe.js';
 import { searchBaiduNews } from './baiduNews.js';
 import { NewsItem } from '../../tools/newsItem.js';
@@ -18,16 +19,7 @@ export const financeNews = {
       
       const newsResults = await searchFinanceNews(query);
     
-      if (newsResults.length === 0) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `# ${query} 财经新闻搜索结果\n\n未找到相关财经新闻`
-            }
-          ]
-        };
-      }
+      if (newsResults.length === 0) return recordResult(`# ${query} 财经新闻搜索结果\n\n未找到相关财经新闻`, false);
     
       console.log(`搜索完成，共找到 ${newsResults.length} 条新闻`);
       

@@ -1,3 +1,4 @@
+import { recordResult } from '../../../toolResult.js';
 /** One runner for the statements of Hong Kong and US companies; the two tools differ only in their interfaces. */
 import { failed, invalidInput } from '../../../utils/failure.js';
 import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
@@ -35,7 +36,7 @@ export function statementTool(market: string, sources: Readonly<Record<string, S
         };
         const result = await callTushare(source.api, { ts_code: args.ts_code, ...dates, ...(args.ind_name && { ind_name: args.ind_name }) });
         if (!result.data.length) {
-          return { content: [{ type: 'text', text: `# ${args.ts_code} ${market}${source.title}数据\n\n没有符合条件的记录，请检查股票代码和报告期。` }] };
+          return recordResult(`# ${args.ts_code} ${market}${source.title}数据\n\n没有符合条件的记录，请检查股票代码和报告期。`, false);
         }
         const answer = source.format(result.data, args.ts_code);
         return { content: [{ type: 'text', text: incompleteNotice(result, 'end_date') + answer.content[0].text }] };

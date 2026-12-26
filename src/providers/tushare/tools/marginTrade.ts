@@ -1,3 +1,4 @@
+import { recordResult } from '../../../toolResult.js';
 import { failed, invalidInput } from '../../../utils/failure.js';
 import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
 import { convertUnit, parseNumber } from '../../../utils/units.js';
@@ -86,7 +87,7 @@ export const marginTrade = {
       const text = result.data.length
         ? format(result, args)
         : `# ${subject}${args.ts_code ? ` — ${args.ts_code}` : ''}\n\n暂无数据：${period(args)} 没有记录。${hint}`;
-      return { content: [{ type: 'text', text }] };
+      return recordResult(text, result.data.length > 0);
     } catch (error) {
       console.error('融资融券数据查询错误:', error);
       return failed(error, {

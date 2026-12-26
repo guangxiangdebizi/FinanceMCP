@@ -1,5 +1,6 @@
 /** Adapts the existing tool formatters, which mark failures with failed(), to the provider contract. */
-import { resultText, type ToolResult } from '../toolResult.js';
+import { resultText, statusOf, type ToolResult } from '../toolResult.js';
+import { DAILY_QUOTE, type DailyQuote } from '../quotes/contract.js';
 import { failureOf } from '../utils/failure.js';
 import type { BuiltinResult } from './extension.js';
 import { ProviderError, type ProviderErrorKind, type ToolRequest } from './types.js';
@@ -19,7 +20,8 @@ export function fromBuiltinResult(original: ToolResult): BuiltinResult {
   if (failure) {
     throw new ProviderError(failure.kind, failure.reason ?? '内置工具返回了失败结果', undefined, failure.reason);
   }
-  return { kind: 'text', text: resultText(original), original };
+  const quote = (original as { [DAILY_QUOTE]?: DailyQuote })[DAILY_QUOTE];
+  return { kind: 'text', text: resultText(original), status: statusOf(original), original, ...(quote && { quote }) };
 }
 
 export async function runBuiltinTool(

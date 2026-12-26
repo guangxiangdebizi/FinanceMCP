@@ -9,6 +9,7 @@ import {
   REQUEST_REJECTED,
 } from './client.js';
 import { ProviderError } from '../types.js';
+import { declareCapabilities } from '../extension.js';
 import { isBlank } from '../../utils/jsonSchemaLite.js';
 
 type CanonicalRequest = {
@@ -53,6 +54,16 @@ export const COMPANY_QUERIES: Record<string, string> = {
   stk_basic: 'read-only security master and company profile API',
   ipo: 'read-only IPO calendar API',
 };
+
+// Dynamic endpoints give no guarantee about adjustment, even for explicit "none".
+export const qverisRoutes = declareCapabilities([
+  { tool: 'company_performance', when: { data_type: Object.keys(COMPANY_QUERIES) } },
+  { tool: 'stock_data', when: { adjust: [undefined], indicators: [undefined] } },
+  { tool: 'stock_data_minutes', when: { market_type: ['cn', 'crypto'], indicators: [undefined] } },
+  { tool: 'index_data', when: { indicators: [undefined] } },
+  ...['finance_news', 'macro_econ', 'company_performance_hk', 'company_performance_us',
+    'csi_index_constituents', 'hot_news_7x24'].map(tool => ({ tool, when: {} })),
+], undefined, request => Boolean(buildPlan(request.tool, request.args)));
 
 const INDEX_HISTORY = 'read-only stock index historical OHLCV levels API';
 /** `global` only selects indices outside China; their history is daily as well. Metadata has no interval. */
@@ -122,6 +133,10 @@ function companyPlan(name: string, args: Record<string, unknown>): QverisToolPla
 }
 
 export function getQverisToolPlan(name: string, args: Record<string, unknown>): QverisToolPlan | undefined {
+  return qverisRoutes.supports({ tool: name, args }) ? buildPlan(name, args) : undefined;
+}
+
+function buildPlan(name: string, args: Record<string, unknown>): QverisToolPlan | undefined {
   for (const field of ['start_date', 'end_date', 'period', 'start_datetime', 'end_datetime']) {
     if (args[field] !== undefined && args[field] !== null && args[field] !== '' && !cleanDate(args[field])) {
       return undefined;
@@ -129,7 +144,6 @@ export function getQverisToolPlan(name: string, args: Record<string, unknown>): 
   }
 
   if (name === 'stock_data') {
-    if (cleanString(args.indicators)) return undefined;
     const market = cleanString(args.market_type, 24)?.toLowerCase();
     const timeframe = cleanString(args.timeframe)?.toLowerCase() || 'daily';
     const symbol = cleanSymbol(args.code);
@@ -161,7 +175,6 @@ export function getQverisToolPlan(name: string, args: Record<string, unknown>): 
     if (
       !symbol
       || !market
-      || !['cn', 'crypto'].includes(market)
       || !interval
       || !['1min', '1m', '5min', '5m', '15min', '15m', '30min', '30m', '60min', '60m', '1h'].includes(interval)
     ) return undefined;
