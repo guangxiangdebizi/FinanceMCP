@@ -3,7 +3,7 @@ import type { SourceProvider } from '../extension.js';
 import { financeNews } from './financeNews.js';
 
 const RUNNERS: Readonly<Record<string, ToolRunner>> = {
-  finance_news: args => financeNews.run({ query: String(args.query) }),
+  finance_news: args => financeNews.run({ query: String(args.query ?? '') }),
 };
 
 export const webProvider: SourceProvider = {
