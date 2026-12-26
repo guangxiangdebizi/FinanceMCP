@@ -36,6 +36,14 @@ test('when only a word or two match, the nearest interfaces are offered as such'
   assert.match((await free('央行黄金储备的运输路线')).text, /没有匹配的接口|只有部分字词相符/);
 });
 
+test('weak suggestions do not supply a ready-to-call schema for an unrelated rate', async () => {
+  for (const query of ['银行存款利率', 'USDT 存款利率']) {
+    const result = await runWithRequestContext({}, () => dispatchTool('data_api_search', { query, detail: 'schema' }));
+    assert.doesNotMatch(result.content[0].text, /inputSchema|bitpont\.aave_usdc/, query);
+    if (!result.isError) assert.match(result.content[0].text, WEAK, query);
+  }
+});
+
 test('an interface for one market is not offered for another one', async () => {
   for (const query of ['中国10年期国债收益率', '日本国债收益率', '德国国债收益率', 'LPR利率', 'Shibor利率', 'VIX恐慌指数', 'A股恐慌情绪']) {
     const { names, text } = await free(query);

@@ -68,7 +68,9 @@ async function readLimited(response: Response, label: string): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function attempt(url: string, { label, headers }: OpenRequestOptions): Promise<string> {
+type OpenResponse = { readonly body: string; readonly cacheable: boolean };
+
+async function attempt(url: string, { label, headers }: OpenRequestOptions): Promise<OpenResponse> {
   try {
     const response = await fetch(url, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/json, text/csv;q=0.9, */*;q=0.5', ...headers },
@@ -78,7 +80,10 @@ async function attempt(url: string, { label, headers }: OpenRequestOptions): Pro
       await response.body?.cancel();
       throw statusError(label, response);
     }
-    return await readLimited(response, label);
+    // This cache is shared across callers and cannot revalidate a stored response.
+    const policy = response.headers.get('cache-control') ?? '';
+    const cacheable = !/(?:^|,)\s*(?:no-store|private|no-cache)\s*(?:,|=|$)/i.test(policy);
+    return { body: await readLimited(response, label), cacheable };
   } catch (error) {
     if (error instanceof ProviderError) throw error;
     if (error instanceof Error && error.name === 'TimeoutError') throw new ProviderError('timeout', `${label} 请求超时，请检查本机网络能否访问该服务`);
@@ -88,7 +93,7 @@ async function attempt(url: string, { label, headers }: OpenRequestOptions): Pro
 }
 
 /** A timeout is not repeated: it has already used up the wait. */
-async function load(url: string, options: OpenRequestOptions): Promise<string> {
+async function load(url: string, options: OpenRequestOptions): Promise<OpenResponse> {
   try {
     return await attempt(url, options);
   } catch (error) {
@@ -117,8 +122,9 @@ export async function getText(url: string, options: OpenRequestOptions): Promise
   let request = pending.get(url);
   if (!request) {
     request = load(url, options)
-      .then(body => {
-        cache.set(url, { body, staleAt: Date.now() + (options.ttlMs ?? DEFAULT_TTL_MS) }, body.length);
+      .then(({ body, cacheable }) => {
+        const ttlMs = options.ttlMs ?? DEFAULT_TTL_MS;
+        if (cacheable && ttlMs > 0) cache.set(url, { body, staleAt: Date.now() + ttlMs }, body.length);
         return body;
       })
       .finally(() => pending.delete(url));

@@ -140,7 +140,9 @@ tushare,twingly,qveris,binance,gildata
 
 ### 免 Key 公开数据
 
-Polymarket、SEC EDGAR、美国财政部、纽约联储、CFTC、世界银行、Frankfurter、Alternative.me 和 Binance 不需要任何凭证，同样通过这三个目录工具使用。不管接入多少数据源，工具列表只增加这三个；搜索时先匹配市场和业务，同等条件下免费优先。接口清单、国内连通情况和使用条款见 [docs/open-data-sources.md](docs/open-data-sources.md)。
+Polymarket、SEC EDGAR、美国财政部、纽约联储、CFTC、世界银行、Frankfurter、Alternative.me、Bitpont 和 Binance 不需要任何凭证，同样通过这三个目录工具使用。不管接入多少数据源，工具列表只增加这三个；搜索时先匹配市场和业务，同等条件下免费优先。接口清单、国内连通情况和使用条款见 [docs/open-data-sources.md](docs/open-data-sources.md)。
+
+例如，搜索“USDC 存款利率”，或向 `data_api_call` 传入 `{"name":"bitpont.aave_usdc","arguments":{}}`，对比 Ethereum 和 Base 上 Aave V3 原生 USDC 的存款 APY、浮动借款 APR 和可用流动性。只查一条链时，在 `arguments` 中指定 `network` 为 `ethereum` 或 `base`。只返回当前快照，不需要钱包地址。
 
 ### 自己决定开哪些、关哪些
 
@@ -152,7 +154,7 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 
 工具列表、数据源路由和搜索范围会立即跟着变。服务端和请求两边的设置会合并，请求只能多关，不能打开服务端关掉的。想把免 Key 目录和三个目录工具整体关掉，设置 `FINANCE_TOOL_PROFILE=core`。
 
-数据源 ID：`tushare`、`twingly`、`qveris`、`gildata`、`binance`、`web`、`local`、`polymarket`、`alternativeme`、`secedgar`、`ustreasury`、`nyfed`、`cftc`、`worldbank`、`frankfurter`。
+数据源 ID：`tushare`、`twingly`、`qveris`、`gildata`、`binance`、`web`、`local`、`polymarket`、`alternativeme`、`bitpont`、`secedgar`、`ustreasury`、`nyfed`、`cftc`、`worldbank`、`frankfurter`。
 
 ### 按数据形状自适应展示
 
@@ -221,7 +223,7 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 
 其他配置也可设置 `FINANCE_TOOL_PROFILE=lean` 或请求头 `X-Finance-Tool-Profile: lean` 启用精简说明。`full` 保留原常用工具说明，`core` 关闭目录。它们与结果排版参数 `view` 独立。
 
-已知市场时可调用 `data_api_search`，例如 `{"query":"港股公司简介","detail":"schema"}`。返回首选接口的完整入参和其他候选名称。核对市场与业务后可直接用 `data_api_call`。换候选时再调用 `data_api_describe`。省略 `detail` 仍返回原摘要表格。
+已知市场时可调用 `data_api_search`，例如 `{"query":"港股公司简介","detail":"schema"}`。返回首选接口的完整入参和其他候选名称。只有弱匹配时，返回摘要表格和提示，不附调用参数。核对市场与业务后可直接用 `data_api_call`。换候选时再调用 `data_api_describe`。省略 `detail` 仍返回原摘要表格。
 
 ### 无 Key 数据源
 

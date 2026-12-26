@@ -144,7 +144,7 @@ function topicMatch(query: string, entry: CatalogEntry): boolean {
  */
 async function searchAll(
   sources: readonly CatalogSource[], args: Readonly<Record<string, unknown>>, contextOf: ContextOf,
-): Promise<{ entries: FoundEntry[]; notes: string[] }> {
+): Promise<{ entries: FoundEntry[]; notes: string[]; weakMatch?: boolean }> {
   const query = String(args.query);
   const limit = Number(args.limit ?? DEFAULT_LIMIT);
   const category = isBlank(args.category) ? undefined : String(args.category).trim();
@@ -157,7 +157,7 @@ async function searchAll(
     .searchScored(query, { category, limit: documents.size })
     .map(({ entry, coverage }) => {
       const { source, document } = documents.get(entry.name)!;
-      const answers = coverage >= MIN_COVERAGE && !document.notFor?.test(query);
+      const answers = coverage >= MIN_COVERAGE;
       return { entry: found(source, entry), coverage, answers, fit: marketFit(document.market, query) };
     });
   const openWith = (fit: string) => matches.filter(item => item.answers && item.fit === fit).map(item => item.entry);
@@ -186,7 +186,7 @@ async function searchAll(
   const nearest = matches[0]?.fit === 'other' ? [] : matches.filter(item => item.coverage > 0 && item.fit !== 'other');
   const weak = nearest.slice(0, Math.min(limit, MAX_WEAK_MATCHES)).map(item => item.entry);
   if (weak.length === 0 && failures.length > 0) throw failures[0].error;
-  return { entries: weak, notes: weak.length > 0 ? [WEAK_NOTE, ...notes] : notes };
+  return { entries: weak, notes: weak.length > 0 ? [WEAK_NOTE, ...notes] : notes, weakMatch: true };
 }
 
 function searchResult(entries: readonly (CatalogEntry | FoundEntry)[], notes: readonly string[]): ProviderResult {
@@ -217,15 +217,17 @@ async function searchResponse(
 ): Promise<{ provider: Pick<DataProvider, 'label'>; result: ProviderResult }> {
   const selected = sources.length === 1 || !isBlank(args.source) ? selectSource(sources, args.source, '') : undefined;
   const category = isBlank(args.category) ? undefined : String(args.category).trim();
-  const { entries, notes } = selected
+  const { entries, notes, weakMatch } = selected
     ? {
         entries: await selected.catalog.search(String(args.query), { category, limit: Number(args.limit ?? DEFAULT_LIMIT) }, contextOf(selected)),
         notes: [],
+        weakMatch: false,
       }
     : await searchAll(sources, args, contextOf);
   const provider = selected ?? { label: '数据接口目录' };
   const first = entries[0];
-  if (args.detail !== 'schema' || !first) return { provider, result: searchResult(entries, notes) };
+  // Keep approximate suggestions discoverable without offering a ready-to-call schema.
+  if (args.detail !== 'schema' || !first || weakMatch) return { provider, result: searchResult(entries, notes) };
 
   const owner = selected ?? selectSource(sources, 'source' in first ? first.source : undefined, first.name);
   let inputSchema: Readonly<Record<string, unknown>>;

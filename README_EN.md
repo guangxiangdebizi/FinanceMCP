@@ -206,11 +206,12 @@ Search with `data_api_search` (Chinese keywords work best, e.g. `龙虎榜`), re
 
 With Gildata configured, the five regular tools above automatically narrow their options and examples to the available sources. Gildata alone requires `ts_code` for the company profile and three core statements. Public sources such as Binance may still handle other markets. Daily-only adapters reject weekly and monthly requests. Set `FINANCE_TOOL_PROFILE=lean` or `X-Finance-Tool-Profile: lean` to use concise descriptions with other sources too. Use `full` for legacy common-tool descriptions or `core` to hide catalogs.
 
-For example, `data_api_search` with `{"query":"港股公司简介","detail":"schema"}` includes the first candidate's input schema. Check the market and topic before using `data_api_call`. Describe a different candidate if needed. Omitting `detail` keeps the summary table.
+For example, `data_api_search` with `{"query":"港股公司简介","detail":"schema"}` includes the first candidate's input schema. If only weak suggestions remain, it returns the summary table with a warning instead. Check the market and topic before using `data_api_call`. Describe a different candidate if needed. Omitting `detail` keeps the summary table.
 
 
 ### Keyless providers
 
+- **Bitpont**: call `data_api_call` with `{"name":"bitpont.aave_usdc","arguments":{}}` to compare Aave V3 native USDC supply APY, variable borrowing APR and pool liquidity on Ethereum and Base. Set `network` inside `arguments` to `ethereum` or `base` for one chain. Current snapshots only; no wallet address required. Disable with `FINANCE_DISABLED=bitpont`.
 - **Binance**: FinanceMCP calls only public market-data endpoints on `data-api.binance.vision` with security type `NONE`; no Binance account, API key, or trading permission is required.
 - **Baidu News**: public news search requires no developer credential. If the network or upstream search is unavailable, routing may try a Qveris news capability according to the configured priority.
 

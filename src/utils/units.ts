@@ -28,6 +28,16 @@ const UNITS = {
 
 export type Unit = keyof typeof UNITS;
 
+/** ERC-20 uint256 atomic units to a decimal token amount, with no floating-point round trip. */
+export function tokenAmountFromAtoms(atoms: unknown, decimals: number): string | undefined {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new RangeError('Token decimals must fit uint8');
+  if (typeof atoms !== 'string' || !/^\d{1,78}$/.test(atoms)) return undefined;
+  const value = BigInt(atoms);
+  if (value >= 2n ** 256n) return undefined;
+  const digits = value.toString().padStart(decimals + 1, '0');
+  return decimals === 0 ? digits : digits.slice(0, -decimals) + '.' + digits.slice(-decimals);
+}
+
 /**
  * Drops binary noise such as 700.0000000000001 without touching real digits. 13
  * significant digits do that for ordinary figures, but would cut whole yuan off
