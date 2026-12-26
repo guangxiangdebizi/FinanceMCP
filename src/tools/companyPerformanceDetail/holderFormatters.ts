@@ -1,106 +1,48 @@
-// 股东数据格式化函数模块
-// 用于处理股东人数和股东增减持数据展示
+import type { TushareRow } from '../../providers/tushare/client.js';
+import { column, fixed, grouped, isMissing, knownTotal, sharesInWan, table, type Column } from '../../providers/tushare/display.js';
+import { MISSING, shown } from '../../providers/tushare/figures.js';
+import { newestFirst } from '../../providers/tushare/rows.js';
 
-// 辅助函数：格式化数字
-function formatNumber(num: any): string {
-  if (num === null || num === undefined || num === '') return 'N/A';
-  const number = parseFloat(num);
-  if (isNaN(number)) return 'N/A';
-  return number.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+const HOLDER_TYPES: Readonly<Record<string, string>> = { G: '👤 高管', P: '👤 个人', C: '🏢 公司' };
+const DIRECTIONS = { IN: '增持', DE: '减持' } as const;
+const DIRECTION_ICONS: Readonly<Record<string, string>> = { IN: '🔼', DE: '🔽' };
+
+export function formatHolderNumber(rows: readonly TushareRow[]): string {
+  return `${table([
+    column('公告日期', 'ann_date'),
+    column('截止日期', 'end_date'),
+    column('股东户数(户)', 'holder_num', grouped),
+  ], newestFirst(rows, 'ann_date'))}\n📊 数据统计: 共 ${rows.length} 条记录\n\n`;
 }
 
-// 辅助函数：获取股东类型描述
-function getHolderType(type: string): string {
-  const typeMap: Record<string, string> = {
-    'G': '👤 高管',
-    'P': '👤 个人',
-    'C': '🏢 公司'
-  };
-  return typeMap[type] || type;
+const traded: Column = {
+  title: '增减持期间',
+  cell: row => (isMissing(row.begin_date) && isMissing(row.close_date) ? MISSING : `${shown(row.begin_date)} 至 ${shown(row.close_date)}`),
+};
+
+/**
+ * after_share 和 after_ratio 只算流通股（官方：变动后占流通比例），高管锁定的股份不在内；
+ * 真正还持有多少看 total_share（持股总数）。
+ */
+export function formatHolderTrade(rows: readonly TushareRow[]): string {
+  const sides = (Object.entries(DIRECTIONS)).map(([code, name]) => ({
+    name, icon: DIRECTION_ICONS[code], rows: rows.filter(row => row.in_de === code),
+  }));
+  const overview = sides.map(side => `${side.name} ${side.rows.length} 条`).join('，');
+  return `📊 增减持概况: ${overview}\n\n${table([
+    column('公告日期', 'ann_date'),
+    column('股东名称', 'holder_name'),
+    column('股东类型', 'holder_type', type => HOLDER_TYPES[String(type)] ?? shown(type)),
+    column('增减持', 'in_de', code => (code === 'IN' || code === 'DE' ? `${DIRECTION_ICONS[code]} ${DIRECTIONS[code]}` : shown(code))),
+    column('变动数量(万股)', 'change_vol', sharesInWan),
+    column('变动占流通股(%)', 'change_ratio', ratio => fixed(ratio, 4)),
+    column('变动后流通持股(万股)', 'after_share', sharesInWan),
+    column('变动后占流通股(%)', 'after_ratio', ratio => fixed(ratio, 4)),
+    column('持股总数(万股)', 'total_share', sharesInWan),
+    column('均价(元)', 'avg_price', price => fixed(price, 2)),
+    traded,
+  ], newestFirst(rows, 'ann_date'))}\n`
+    + sides.filter(side => side.rows.length).map(side => `### ${side.icon} ${side.name}统计\n\n`
+      + `- ${side.name}次数: ${side.rows.length} 次\n`
+      + `- 累计${side.name}数量: ${knownTotal(side.rows.map(row => row.change_vol), total => `${sharesInWan(total)} 万股`)}\n\n`).join('');
 }
-
-// 格式化股东人数数据
-export function formatHolderNumber(data: any[]): string {
-  if (!data || data.length === 0) {
-    return `暂无数据\n\n`;
-  }
-
-  let output = '';
-  
-  // 按公告日期排序（最新的在前）
-  const sortedData = data.sort((a, b) => (b.ann_date || '').localeCompare(a.ann_date || ''));
-  
-  // 创建表格头
-  output += `| 公告日期 | 截止日期 | 股东户数(户) |\n`;
-  output += `|---------|---------|------------|\n`;
-  
-  // 添加数据行
-  for (const item of sortedData) {
-    const annDate = item.ann_date || 'N/A';
-    const endDate = item.end_date || 'N/A';
-    const holderNum = item.holder_num ? formatNumber(item.holder_num) : 'N/A';
-    
-    output += `| ${annDate} | ${endDate} | ${holderNum} |\n`;
-  }
-  
-  output += '\n';
-  output += `📊 数据统计: 共 ${data.length} 条记录\n\n`;
-  
-  return output;
-}
-
-// 格式化股东增减持数据
-export function formatHolderTrade(data: any[]): string {
-  if (!data || data.length === 0) {
-    return `暂无数据\n\n`;
-  }
-
-  let output = '';
-  
-  // 按公告日期排序（最新的在前）
-  const sortedData = data.sort((a, b) => (b.ann_date || '').localeCompare(a.ann_date || ''));
-  
-  // 分类统计
-  const increaseData = sortedData.filter(item => item.in_de === 'IN');
-  const decreaseData = sortedData.filter(item => item.in_de === 'DE');
-  
-  output += `📊 增减持概况: 增持 ${increaseData.length} 条，减持 ${decreaseData.length} 条\n\n`;
-  
-  // 创建详细表格
-  output += `| 公告日期 | 股东名称 | 股东类型 | 增减持 | 变动数量(万股) | 变动比例(%) | 变动后持股(万股) | 变动后比例(%) | 均价(元) |\n`;
-  output += `|---------|---------|---------|--------|-------------|-----------|-------------|-------------|--------|\n`;
-  
-  // 添加数据行
-  for (const item of sortedData) {
-    const annDate = item.ann_date || 'N/A';
-    const holderName = item.holder_name || 'N/A';
-    const holderType = getHolderType(item.holder_type);
-    const inDe = item.in_de === 'IN' ? '🔼 增持' : '🔽 减持';
-    const changeVol = item.change_vol ? formatNumber(item.change_vol / 10000) : 'N/A';
-    const changeRatio = item.change_ratio ? item.change_ratio.toFixed(4) : 'N/A';
-    const afterShare = item.after_share ? formatNumber(item.after_share / 10000) : 'N/A';
-    const afterRatio = item.after_ratio ? item.after_ratio.toFixed(4) : 'N/A';
-    const avgPrice = item.avg_price ? item.avg_price.toFixed(2) : 'N/A';
-    
-    output += `| ${annDate} | ${holderName} | ${holderType} | ${inDe} | ${changeVol} | ${changeRatio} | ${afterShare} | ${afterRatio} | ${avgPrice} |\n`;
-  }
-  
-  output += '\n';
-  
-  // 增减持统计
-  if (increaseData.length > 0) {
-    output += `### 🔼 增持统计\n\n`;
-    const totalIncreaseVol = increaseData.reduce((sum, item) => sum + (item.change_vol || 0), 0);
-    output += `- 增持次数: ${increaseData.length} 次\n`;
-    output += `- 累计增持数量: ${formatNumber(totalIncreaseVol / 10000)} 万股\n\n`;
-  }
-  
-  if (decreaseData.length > 0) {
-    output += `### 🔽 减持统计\n\n`;
-    const totalDecreaseVol = decreaseData.reduce((sum, item) => sum + (item.change_vol || 0), 0);
-    output += `- 减持次数: ${decreaseData.length} 次\n`;
-    output += `- 累计减持数量: ${formatNumber(totalDecreaseVol / 10000)} 万股\n\n`;
-  }
-  
-  return output;
-} 

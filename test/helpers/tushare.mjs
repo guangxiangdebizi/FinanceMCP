@@ -10,7 +10,7 @@ export const INTERFACES = Object.keys(CONTRACT);
 const PAGING = ['limit', 'offset'];
 
 /** Names the documentation does not have. Nothing else would report a typo or an invented filter. */
-function undocumented(api, kind, names) {
+export function undocumented(api, kind, names) {
   const known = Object.hasOwn(CONTRACT, api) ? CONTRACT[api][kind].split(' ') : undefined;
   return known ? names.filter(name => !known.includes(name)).map(name => `${api}: ${name} is not among the documented ${kind}`) : [];
 }
