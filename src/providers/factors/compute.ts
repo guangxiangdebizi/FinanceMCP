@@ -49,7 +49,7 @@ export function assertUniverse(plan: FactorPlan, size: number): void {
 /** One table column per factor output, with names that stay unique as row keys. */
 export function factorColumns(plan: FactorPlan): { meta: ColumnMeta; unit: Unit; node: Node }[] {
   return plan.items.flatMap((item, order) => item.columns.map(({ label, unit, node }, slot) => ({
-    meta: { key: `f${order}_${slot}`, label, type: 'number' as const, priority: 10 + order * 10 + slot, ...(unit === 'percent' && { unit: '%' }) }, unit, node,
+    meta: { key: `f${order}_${slot}`, label, type: 'number' as const, requested: true as const, ...(unit === 'percent' && { unit: '%' }) }, unit, node,
   })));
 }
 
@@ -135,7 +135,7 @@ async function history(code: string, args: Readonly<Record<string, any>>, plan: 
   return {
     table: {
       title: `${bars.code} 指标与因子（${ADJUST_LABELS[bars.adjust]}）`,
-      columns: [...columns(['date', '日期'], ['close', '收盘', 'number']), ...table.headers.map((label, slot) => ({ key: `f${slot}`, label, type: 'number' as const, priority: 10 + slot }))],
+      columns: [...columns(['date', '日期'], ['close', '收盘', 'number']), ...table.headers.map((label, slot) => ({ key: `f${slot}`, label, type: 'number' as const, requested: true as const }))],
       rows,
     },
     notes: [`行情来源：${source}`, ...bars.notes, ...(bars.live ? [`${shownTime(bars.times[newest])} 的K线还没走完`] : []), ...table.legend.split('\n').filter(line => line.startsWith('- ')).map(line => line.slice(2).replaceAll('**', ''))],

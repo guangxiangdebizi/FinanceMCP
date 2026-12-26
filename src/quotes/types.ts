@@ -1,6 +1,5 @@
 /** Price history in one shape for every source: oldest first, base units, unadjusted unless stated. */
 import type { Series } from '../factors/kernels.js';
-import type { ProviderContext } from '../providers/types.js';
 
 export const TIMEFRAMES = ['1min', '5min', '15min', '30min', '60min', 'daily', 'weekly', 'monthly'] as const;
 export type Timeframe = typeof TIMEFRAMES[number];
@@ -51,21 +50,6 @@ export interface Universe {
 
 /** Industry of every security, by grouping name (sector, industry, subindustry), in the order asked for. */
 export type Groups = Readonly<Record<string, readonly string[]>>;
-
-/** Optional part of a source: lets other features read its prices without knowing the source. */
-export interface BarSource {
-  readonly markets: readonly string[];
-  supports(request: Pick<BarRequest, 'market' | 'timeframe' | 'adjust'>): boolean;
-  /** Throws ProviderError `empty` when there are no bars. */
-  bars(request: BarRequest, ctx: ProviderContext): Promise<Bars>;
-  /** Many instruments at once, when that is cheaper than one call each. Stops at `deadline`; what was fetched stays in the local store. */
-  panel?(requests: readonly BarRequest[], deadline: number, ctx: ProviderContext): Promise<PanelResult | undefined>;
-  /** Names this source accepts as a universe, for the caller to choose from. */
-  readonly universes?: string;
-  /** Undefined when the name means nothing to this source. */
-  universe?(name: string, date: string, ctx: ProviderContext): Promise<Universe | undefined>;
-  groups?(codes: readonly string[], market: string, date: string, ctx: ProviderContext): Promise<Groups | undefined>;
-}
 
 export interface PanelResult {
   /** In the order of the requests. */

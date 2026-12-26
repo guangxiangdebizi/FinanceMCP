@@ -15,10 +15,15 @@ export interface Shape {
   readonly rows: readonly Row[];
 }
 
-/** Lower priority numbers matter more; ties keep the source's order. */
+/** Requested columns alone would not say what a row is about. */
+const MIN_CONTEXT = 2;
+
+/** Lower priority numbers matter more; ties keep the source's order. What the caller asked for always stays. */
 function pick(columns: readonly ColumnMeta[], limit: number): ColumnMeta[] {
   const rank = (column: ColumnMeta) => column.priority ?? Number.MAX_SAFE_INTEGER;
-  const kept = new Set([...columns].sort((left, right) => rank(left) - rank(right)).slice(0, limit));
+  const requested = columns.filter(column => column.requested);
+  const others = columns.filter(column => !column.requested).sort((left, right) => rank(left) - rank(right));
+  const kept = new Set([...requested, ...others.slice(0, Math.max(limit - requested.length, Math.min(limit, MIN_CONTEXT)))]);
   return columns.filter(column => kept.has(column));
 }
 

@@ -1,6 +1,7 @@
 /** Price history of every market this source covers, one definition per market. */
 import { adjustFields, alignTo, factorChain, likelySplit, resample, withVwap, type Fields } from '../../quotes/transform.js';
 import { readHistory } from '../../quotes/history.js';
+import { referenceFields } from '../../quotes/references.js';
 import { addDays, isOpenDay, localTime, marketToday, sessionOf } from '../../quotes/sessions.js';
 import { accessScope, currentStore } from '../../quotes/store.js';
 import type { Adjustment, BarRequest, Bars } from '../../quotes/types.js';
@@ -29,12 +30,6 @@ export interface Market {
 }
 
 const EQUITY = 'ts_code,trade_date,open,high,low,close,pre_close,change,pct_chg,vol,amount';
-/** Indices that formulas refer to, by the prefix of the field name. */
-const REFERENCES = [
-  { prefix: 'index_', code: '000300.SH', label: '基准指数：沪深300' },
-  { prefix: 'index500_', code: '000905.SH', label: '基准指数：中证500' },
-] as const;
-
 const middle = (...sides: unknown[]) => {
   const known = sides.map(parseNumber).filter(side => side !== undefined);
   return known.length ? known.reduce((sum, side) => sum + side, 0) / known.length : NaN;
@@ -157,19 +152,9 @@ async function extraFields(request: BarRequest, times: readonly string[]): Promi
   return Object.assign({}, ...parts);
 }
 
-/** Index levels on the stock's own trading days, so that a return across a halt spans the same days for both. */
-async function references(request: BarRequest, times: readonly string[]): Promise<{ fields: Fields; notes: string[] }> {
-  const parts = await Promise.all(REFERENCES.map(async ({ prefix, code, label }) => {
-    const wanted = ['open', 'close'].filter(name => request.fields?.has(prefix + name));
-    if (!['cn', 'fund'].includes(request.market) || wanted.length === 0) return { fields: {}, notes: [] };
-    const { rows } = await readRows({ ...request, api: MARKETS.index.api, fields: MARKETS.index.fields, code });
-    const dates = rows.map(row => row.time);
-    return {
-      fields: Object.fromEntries(wanted.map(name => [prefix + name, alignTo(times, { times: dates, values: column(rows, row => parseNumber(row[name])) })])),
-      notes: [label],
-    };
-  }));
-  return { fields: Object.assign({}, ...parts.map(part => part.fields)), notes: parts.flatMap(part => part.notes) };
+async function indexLevels(request: BarRequest, code: string) {
+  const { rows } = await readRows({ ...request, api: MARKETS.index.api, fields: MARKETS.index.fields, code });
+  return { times: rows.map(row => row.time), open: column(rows, row => parseNumber(row.open)), close: column(rows, row => parseNumber(row.close)) };
 }
 
 export interface Quotes {
@@ -185,7 +170,7 @@ const day = (time: string) => `${time.slice(0, 4)}-${time.slice(4, 6)}-${time.sl
 /** Adjusted fields, or the unadjusted ones with the reason. */
 function adjusted(raw: Fields, times: readonly string[], adjust: Adjustment, market: Market, chain: ReturnType<typeof factorChain>, answered: boolean) {
   if (adjust === 'none') {
-    const split = market.multiplied ? -1 : likelySplit(raw);
+    const split = market.multiplied || chain ? -1 : likelySplit(raw);
     const note = `${day(times[split] ?? '')} 价格突变而成交额没有，多半是拆股或送股；不复权时跨过这一天的指标会失真${market.factor ? '，可以加 adjust=qfq' : ''}`;
     return { fields: raw, adjust, notes: split > 0 ? [note] : [] };
   }
@@ -216,7 +201,7 @@ export async function readQuotes(request: BarRequest): Promise<Quotes | undefine
     market.exRights && column(rows, row => parseNumber(row.pre_close)),
   );
   const prices = adjusted(raw, times, adjust, market, chain, Boolean(factors));
-  const [extra, reference] = await Promise.all([extraFields(request, times), references(request, times)]);
+  const [extra, reference] = await Promise.all([extraFields(request, times), referenceFields(request.fields, times, async index => (['cn', 'fund'].includes(request.market) ? indexLevels(request, index) : undefined))]);
   const daily: Bars = {
     code,
     times,

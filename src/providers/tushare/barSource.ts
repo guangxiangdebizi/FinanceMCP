@@ -2,9 +2,11 @@
 import { addDays, addMonths, isIntraday, marketToday, periodOf } from '../../quotes/sessions.js';
 import { accessScope, currentStore } from '../../quotes/store.js';
 import { factorChain, withVwap } from '../../quotes/transform.js';
-import type { BarRequest, Bars, BarSource, Groups, PanelResult, Universe } from '../../quotes/types.js';
+import type { BarRequest, Bars, Groups, PanelResult, Universe } from '../../quotes/types.js';
 import { convertUnit, parseNumber, type Unit } from '../../utils/units.js';
 import { describeFailure } from '../../utils/failure.js';
+import { inParallel } from '../../utils/parallel.js';
+import type { BarSource } from '../extension.js';
 import { ProviderError, type ProviderContext } from '../types.js';
 import { callTushare, type TushareRow } from './client.js';
 import { TUSHARE_CONFIG, withTushareToken } from './config.js';
@@ -68,23 +70,19 @@ async function wholeMarket(requests: readonly BarRequest[], deadline: number): P
   const days = weekdays(start, end);
   const jobs = days.flatMap((day, index) => sources.map(source => ({ day, index, ...source })));
   const tables: Record<string, DayTable>[] = days.map(() => ({}));
-  let next = 0;
-  let limited = false;
-  await Promise.all(Array.from({ length: PARALLEL }, async () => {
-    while (next < jobs.length && !limited && Date.now() < deadline) {
-      const { api, names, day, index } = jobs[next++];
-      try {
-        tables[index][api] = await readDay(api, names, day);
-      } catch (error) {
-        if (isRateLimit(error)) {
-          limited = true;
-          next -= 1;
-        // Without permission for an extra interface the prices still stand; the formula says what it misses.
-        } else if (api === market.api) throw error;
-      }
+  let limited = 0;
+  const { done } = await inParallel(jobs, PARALLEL, deadline, async ({ api, names, day, index }) => {
+    if (limited > 0) return void (limited += 1);
+    try {
+      tables[index][api] = await readDay(api, names, day);
+    } catch (error) {
+      if (isRateLimit(error)) limited += 1;
+      // Without permission for an extra interface the prices still stand; the formula says what it misses.
+      else if (api === market.api) throw error;
     }
-  }));
-  if (next < jobs.length) return { bars: [], unfinished: `${limited ? '达到每分钟调用次数，' : ''}还差 ${Math.ceil((jobs.length - next) / sources.length)} 个交易日` };
+  });
+  const left = jobs.length - done + limited;
+  if (left > 0) return { bars: [], unfinished: `${limited > 0 ? '达到每分钟调用次数，过一分钟再试，' : ''}还差约 ${Math.ceil(left / sources.length)} 个交易日` };
 
   const position = new Map(requests.map((request, index) => [request.code, index]));
   const series = requests.map(() => ({ times: [] as string[], values: {} as Record<string, number[]> }));

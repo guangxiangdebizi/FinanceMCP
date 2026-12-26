@@ -77,35 +77,66 @@ const dayOf = (row: TimedRow) => row.time.slice(0, 8);
 const earliest = (...days: string[]) => days.reduce((a, b) => (a < b ? a : b));
 const latest = (...days: string[]) => days.reduce((a, b) => (a > b ? a : b));
 
+type Answer<Row> = Fetched<Row> & { readonly range: Range };
+
+async function load<Row extends TimedRow>(store: FileStore, key: string): Promise<Stored<Row>> {
+  const entry = (await store.read<Stored<Row>>(key))?.value;
+  return entry && Date.now() - entry.created < MAX_AGE_MS ? entry : { created: Date.now(), ranges: [], rows: [] };
+}
+
+/** Adds what was fetched and returns all rows. Only complete answers about finished days are kept. */
+async function merge<Row extends TimedRow>(store: FileStore, key: string, stored: Stored<Row>, answers: readonly Answer<Row>[], finalUntil: string): Promise<Row[]> {
+  const rows = new Map(stored.rows.map(row => [row.time, row]));
+  const settled = answers.flatMap(({ range: [from, to], rows: fetched, truncated }): Range[] => {
+    fetched.forEach(row => rows.set(row.time, row));
+    const until = earliest(to, finalUntil, latest(addDays(finalUntil, -PUBLICATION_DAYS), ...fetched.map(dayOf)));
+    return !truncated && until >= from ? [[from, until]] : [];
+  });
+  const all = [...rows.values()];
+  if (settled.length > 0) {
+    const ranges = joinRanges([...stored.ranges, ...settled]);
+    await store.write(key, { created: stored.created, ranges, rows: all.filter(row => ranges.some(([from, to]) => dayOf(row) >= from && dayOf(row) <= to)) });
+  }
+  return all;
+}
+
+const within = <Row extends TimedRow>(rows: readonly Row[], start: string, end: string) => (
+  rows.filter(row => dayOf(row) >= start && dayOf(row) <= end).sort((a, b) => (a.time < b.time ? -1 : 1))
+);
+
 export async function readHistory<Row extends TimedRow>(store: FileStore | undefined, query: HistoryQuery<Row>): Promise<Fetched<Row>> {
   const { key, start, end, finalUntil } = query;
-  const within = (rows: readonly Row[]) => rows.filter(row => dayOf(row) >= start && dayOf(row) <= end).sort((a, b) => (a.time < b.time ? -1 : 1));
   if (!store) {
     const { rows, truncated } = await query.fetch(start, end);
-    return { rows: within(rows), truncated };
+    return { rows: within(rows, start, end), truncated };
   }
-
   return inTurn(key, async () => {
-    const entry = (await store.read<Stored<Row>>(key))?.value;
-    const stored = entry && Date.now() - entry.created < MAX_AGE_MS ? entry : { created: Date.now(), ranges: [], rows: [] };
-    const gaps = missingRanges([start, end], stored.ranges);
-    if (gaps.length === 0) return { rows: within(stored.rows) };
+    const stored = await load<Row>(store, key);
+    const answers: Answer<Row>[] = [];
+    for (const range of missingRanges([start, end], stored.ranges)) answers.push({ range, ...await query.fetch(...range) });
+    const rows = answers.length > 0 ? await merge(store, key, stored, answers, finalUntil) : stored.rows;
+    return { rows: within(rows, start, end), truncated: answers.some(answer => answer.truncated) };
+  });
+}
 
-    const rows = new Map(stored.rows.map(row => [row.time, row]));
-    const settled: Range[] = [];
-    let truncated = false;
-    for (const [from, to] of gaps) {
-      const fetched = await query.fetch(from, to);
-      fetched.rows.forEach(row => rows.set(row.time, row));
-      truncated ||= Boolean(fetched.truncated);
-      const until = earliest(to, finalUntil, latest(addDays(finalUntil, -PUBLICATION_DAYS), ...fetched.rows.map(dayOf)));
-      if (!fetched.truncated && until >= from) settled.push([from, until]);
-    }
-    if (settled.length > 0) {
-      const ranges = joinRanges([...stored.ranges, ...settled]);
-      const known = [...rows.values()].filter(row => ranges.some(([from, to]) => dayOf(row) >= from && dayOf(row) <= to));
-      await store.write(key, { created: stored.created, ranges, rows: known });
-    }
-    return { rows: within([...rows.values()]), truncated };
+export interface HistoriesQuery<Row extends TimedRow> extends Omit<HistoryQuery<Row>, 'key' | 'fetch'> {
+  readonly keys: readonly string[];
+  /** One answer per key, in the same order. */
+  fetch(start: string, end: string): Promise<readonly Fetched<Row>[]>;
+}
+
+/** Several series that one call to the source fetches together. The call covers the days that any of them lacks. */
+export async function readHistories<Row extends TimedRow>(store: FileStore | undefined, query: HistoriesQuery<Row>): Promise<readonly Fetched<Row>[]> {
+  const { keys, start, end, finalUntil } = query;
+  if (!store) return (await query.fetch(start, end)).map(({ rows, truncated }) => ({ rows: within(rows, start, end), truncated }));
+  return inTurn(keys.join('\n'), async () => {
+    const stored = await Promise.all(keys.map(key => load<Row>(store, key)));
+    const answers: { range: Range; parts: readonly Fetched<Row>[] }[] = [];
+    for (const range of joinRanges(stored.flatMap(({ ranges }) => missingRanges([start, end], ranges)))) answers.push({ range, parts: await query.fetch(...range) });
+    return Promise.all(keys.map(async (key, index) => {
+      const own = answers.map(({ range, parts }) => ({ range, ...parts[index] }));
+      const rows = own.length > 0 ? await merge(store, key, stored[index], own, finalUntil) : stored[index].rows;
+      return { rows: within(rows, start, end), truncated: own.some(answer => answer.truncated) };
+    }));
   });
 }

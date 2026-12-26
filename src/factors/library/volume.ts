@@ -18,7 +18,7 @@ export const VOLUME = defineFactors('volume', [
   { id: 'nvi', title: '负成交量指标', params: '', formula: '1000*cumprod(volume<delay(volume,1) ? close/delay(close,1) : 1)', outputs: ':NVI:number', note: '只累计缩量日的涨跌，从 1000 起；看趋势不看数值' },
   { id: 'pvi', title: '正成交量指标', params: '', formula: '1000*cumprod(volume>delay(volume,1) ? close/delay(close,1) : 1)', outputs: ':PVI:number', note: '只累计放量日的涨跌，从 1000 起；看趋势不看数值' },
   { id: 'pvt', title: '价量趋势', params: '', formula: 'cumsum(pct(close,1)*volume)', outputs: ':PVT:volume', note: '按涨跌幅给成交量加权后累加' },
-  { id: 'wvad', title: '威廉变异离散量', params: 'n=24 m=6', formula: 'wvad: sum(safediv(close-open,high-low,0)*volume,n)/10000; ma: mean(wvad,m)', outputs: 'wvad:WVAD:number ma:WVAD_MA:number', note: '通达信口径（除以 10000）；由负转正偏多' },
+  { id: 'wvad', title: '威廉变异离散量', params: 'n=24 m=6', formula: 'wvad: 0.0001*sum(safediv(close-open,high-low,0)*volume,n); ma: mean(wvad,m)', outputs: 'wvad:WVAD:number ma:WVAD_MA:number', note: '通达信口径（除以一万）；由负转正偏多' },
   { id: 'wad', title: '威廉多空力度线', params: '', formula: 'c1 := delay(close,1); cumsum(close>c1 ? close-min(low,c1) : close<c1 ? close-max(high,c1) : 0)', outputs: ':WAD:change', note: '不用成交量的累积派发，与价格背离时留意' },
   { id: 'vr', title: '成交量变异率', aliases: '容量比率', params: 'n=26', formula: 'c1 := delay(close,1); u := sum(close>c1 ? volume : 0,n); d := sum(close<c1 ? volume : 0,n); e := sum(close==c1 ? volume : 0,n); 100*(2*u+e)/(2*d+e)', outputs: ':VR:score', note: '100 附近均衡，>450 过热，<40 过冷' },
   { id: 'pvo', title: '百分比成交量振荡', params: 'fast=12 slow=26 signal=9', formula: 'pvo: 100*(ema(volume,fast)/ema(volume,slow)-1); s: ema(pvo,signal); hist: pvo-s', outputs: 'pvo:PVO:percent s:PVO_信号:percent hist:PVO_柱:percent', note: '成交量版的 PPO，>0 表示量在放大' },

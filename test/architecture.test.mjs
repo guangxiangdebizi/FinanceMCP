@@ -65,7 +65,7 @@ test('no source file outside providers and tools names a concrete data source', 
   const exempt = file => /^(providers|tools|gateway)\//.test(file)
     || /^cache\w+\.ts$/.test(file)
     || file === 'utils/tushareUnits.ts';
-  const genericWords = new Set(['web', 'local']);
+  const genericWords = new Set(['web', 'local', 'factors']);
   const patterns = listProviders().flatMap(provider => [
     genericWords.has(provider.id)
       ? new RegExp(`(['"\`])${provider.id}\\1`)

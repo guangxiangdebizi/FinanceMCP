@@ -45,7 +45,10 @@ export function shownTime(time: string): string {
 /** What a reader has to know before using the numbers. */
 export function barNotices(bars: Bars, timeframe: BarRequest['timeframe']): string {
   const newest = bars.times[bars.times.length - 1];
-  const unfinished = bars.live && `${shownTime(newest)} 这根${isIntraday(timeframe) ? '' : TIMEFRAME_LABELS[timeframe]}还没走完，收盘价、成交量和指标都会变`;
+  const name = isIntraday(timeframe) ? 'K线' : TIMEFRAME_LABELS[timeframe];
+  const unfinished = bars.live && (timeframe === 'weekly' || timeframe === 'monthly'
+    ? `最后一根${name}只算到 ${newest}，还不完整，收盘价、成交量和指标不是最终值`
+    : `${shownTime(newest)} 这根${name}还没走完，收盘价、成交量和指标都会变`);
   return [...bars.notes, unfinished].filter(Boolean).map(note => `> ${note}\n`).join('') + (bars.notes.length > 0 || unfinished ? '\n' : '');
 }
 

@@ -65,6 +65,8 @@ export interface ColumnMeta {
   readonly type?: 'string' | 'number' | 'date' | 'boolean';
   /** Lower number = kept first when the renderer has to drop columns. */
   readonly priority?: number;
+  /** The caller asked for this column by name, so no view leaves it out. */
+  readonly requested?: true;
 }
 
 export interface DataTable {

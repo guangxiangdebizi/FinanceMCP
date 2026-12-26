@@ -6,6 +6,7 @@ import { CatalogOptions, GildataCatalog } from './catalog.js';
 import { GILDATA_CREDENTIAL, GildataClient, GildataClientOptions, UpstreamResult } from './client.js';
 import { ParamSpec, REQUIRED_PARAMS, SERIES_COLUMNS, TOOL_MAPPINGS, ToolMapping } from './mappings.js';
 import { matchSeries, normalizeMapped, totalOf } from './normalize.js';
+import { createGildataQuotes } from './quotes.js';
 import { SymbolResolver } from './symbols.js';
 
 export interface GildataProviderOptions extends GildataClientOptions {
@@ -98,6 +99,7 @@ export function createGildataProvider(options: GildataProviderOptions = {}): Sou
   const { catalog: catalogOptions, now = Date.now, ...clientOptions } = options;
   const client = new GildataClient(clientOptions);
   const symbols = new SymbolResolver(client, now);
+  const quotes = createGildataQuotes({ call: (api, params, ctx) => client.callTool(api, params, ctx), symbols });
 
   /** Reads pages until the total is covered or the mapping's page limit is reached. */
   async function fetchRows(mapping: ToolMapping, params: Record<string, unknown>, ctx: ProviderContext): Promise<UpstreamResult> {
@@ -174,6 +176,7 @@ export function createGildataProvider(options: GildataProviderOptions = {}): Sou
       if (!mapping) throw rejection(request);
 
       if (mapping.series) return readSeries(mapping, mapping.series, request, ctx);
+      if (mapping.quotes) return quotes.table(request, ctx);
 
       const { inputs, notes } = await resolveInputs(mapping, request, ctx);
       const fetched = await fetchRows(mapping, buildParams(mapping, request, inputs), ctx);
@@ -182,6 +185,7 @@ export function createGildataProvider(options: GildataProviderOptions = {}): Sou
       return { kind: 'tables', tables: [normalized.table], notes: [...(mapping.notes ?? []), ...notes, ...normalized.notes] };
     },
     catalog: new GildataCatalog(client, { now, ...catalogOptions }),
+    quotes,
   };
 }
 

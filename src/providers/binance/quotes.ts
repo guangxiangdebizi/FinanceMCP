@@ -1,6 +1,7 @@
-import type { BarSource, Universe } from '../../quotes/types.js';
+import type { Universe } from '../../quotes/types.js';
 import { getJson } from '../openHttp.js';
 import { num } from '../openCatalog.js';
+import type { BarSource } from '../extension.js';
 import { ProviderError } from '../types.js';
 import { MARKET_DATA_HOST, readCryptoBars } from './klines.js';
 
