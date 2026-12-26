@@ -177,15 +177,18 @@ test('a body of an unknown shape is reported as such, by every interface', async
   const samples = {
     company: 'AAPL', concept: 'Assets', phrase: 'tariff', slug: 'x', keyword: 'x', market: 'GOLD', symbols: ['BTCUSDT'], symbol: 'BTCUSDT', countries: ['CN'], indicator: 'gdp',
   };
+  const asked = new Set();
   for (const body of [{ message: 'Service under maintenance' }, null, []]) {
     for (const { catalog, credentials } of listProviders()) {
       if (credentials.length > 0 || !catalog) continue;
       for (const { entry } of catalog.documents) {
-        stubFetch(t, () => body);
+        const requests = stubFetch(t, () => body);
         const { inputSchema } = await catalog.describe(entry.name, {});
         const args = Object.fromEntries(inputSchema.required.map(name => [name, samples[name]]));
         if (entry.name === 'frankfurter.rates') args.symbols = ['CNY'];
         const { isError, text } = await callOpen(entry.name, args);
+        if (requests.length === 0) continue; // answered without an upstream
+        asked.add(entry.name);
         assert.ok(isError, `${entry.name} accepted ${JSON.stringify(body)}`);
         assert.doesNotMatch(text, /undefined|Cannot read|is not/, entry.name);
         // A notice in place of the data is not "nothing found" and not a wrong code.
@@ -193,6 +196,7 @@ test('a body of an unknown shape is reported as such, by every interface', async
       }
     }
   }
+  assert.ok(asked.size >= 18, `only ${asked.size} interfaces were checked`);
 });
 
 test('an endpoint may refuse arguments with either kind of error', async () => {
