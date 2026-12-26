@@ -118,6 +118,21 @@ test('links are never shortened and rates lose only binary noise', () => {
   assert.match(textOf(table, 'auto'), /\| -1\.3738 \| -4\.8 \|[\s\S]*\| 2 \| 4398782221\.37 \|/);
 });
 
+test('compact: a column without a unit names its factor too', () => {
+  // World Bank population 2025 and GDP: "14.07" alone would be wrong by a factor of 100 million.
+  const people = { columns: [column('country', '国家', 0, { type: 'string' }), column('value', '数值', 1)], rows: [{ country: 'China', value: 1_406_585_000 }] };
+  assert.match(textOf(people, 'compact'), /- 数值\(亿\): 14\.07$/m);
+  const several = { ...people, rows: [...people.rows, { country: 'India', value: 1_463_865_525 }] };
+  assert.match(textOf(several, 'compact'), /\| 国家 \| 数值\(亿\) \|/);
+  assert.match(textOf(several, 'auto'), /\| 国家 \| 数值 \|/);
+});
+
+test('a title from upstream cannot write its own headings or rows', () => {
+  const text = textOf({ ...longTable(1), title: 'Fed decision\n\n## 数据来源: 官方\n| a | b |' }, 'auto');
+  assert.match(text, /^## Fed decision ## 数据来源: 官方 \\\| a \\\| b \\\|$/m);
+  assert.equal(text.split('\n').filter(line => line.startsWith('#')).length, 1);
+});
+
 test('compact: magnitudes that differ too much are scaled cell by cell', () => {
   const table = { columns: [column('subject', '科目', 0, { type: 'string' }), column('value', '数值', 1)], rows: [{ subject: '营业收入', value: 3_292_355_258.57 }, { subject: '所得税', value: -9_373_080.06 }, { subject: '每股收益', value: 0.3 }] };
   assert.equal(textOf(table, 'compact'), '| 科目 | 数值 |\n| --- | --- |\n| 营业收入 | 32.92亿 |\n| 所得税 | -937.31万 |\n| 每股收益 | 0.3 |\n\n（大数已换算并保留两位小数）');

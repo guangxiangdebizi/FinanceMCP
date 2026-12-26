@@ -25,7 +25,8 @@ export function scaleFor(column: ColumnMeta, values: readonly unknown[]): Scale 
 }
 
 export function heading(column: ColumnMeta, scale?: Scale): string {
-  const unit = column.unit && `${scale?.per === 'column' ? scale.label : ''}${UNIT_LABELS[column.unit] ?? column.unit}`;
+  const factor = scale?.per === 'column' ? scale.label : '';
+  const unit = `${factor}${column.unit ? UNIT_LABELS[column.unit] ?? column.unit : ''}`;
   return inline(unit ? `${column.label}(${unit})` : column.label);
 }
 
