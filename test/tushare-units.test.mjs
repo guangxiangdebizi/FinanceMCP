@@ -11,10 +11,9 @@ import { formatIndicators } from '../build/tools/companyPerformanceDetail/indica
 import { formatPledgeDetail, formatPledgeStat } from '../build/tools/companyPerformanceDetail/pledgeFormatters.js';
 import { formatRepurchase } from '../build/tools/companyPerformanceDetail/repurchaseFormatters.js';
 import { formatShareFloat } from '../build/tools/companyPerformanceDetail/shareFloatFormatters.js';
-import { formatHkBalanceData } from '../build/tools/companyPerformanceDetail_hk/hkBalanceFormatters.js';
-import { formatHkCashflowData } from '../build/tools/companyPerformanceDetail_hk/hkCashflowFormatters.js';
-import { formatUsBalanceData } from '../build/tools/companyPerformanceDetail_us/usBalanceFormatters.js';
-import { formatUsIndicatorData } from '../build/tools/companyPerformanceDetail_us/usIndicatorFormatters.js';
+import { formatHkBalanceData, formatHkCashflowData } from '../build/tools/companyPerformanceDetail_hk/hkStatements.js';
+import { formatUsIndicatorData } from '../build/tools/companyPerformanceDetail_us/usIndicators.js';
+import { formatUsBalanceData } from '../build/tools/companyPerformanceDetail_us/usStatements.js';
 
 /** Runs a tool against invented rows. Units follow the Tushare interface documentation. */
 async function run(t, tool, args, rows) {
@@ -130,22 +129,22 @@ const items = (values, extra = {}) => Object.entries(values).map(([ind_name, ind
 
 test('statement items are found by exact name', () => {
   // Order and figures from the samples in the Tushare documentation (doc_id=390, 391, 395).
-  const balance = formatHkBalanceData(items({ 总资产: 1.780995e12, 总权益及总负债: 1.780995e12, 总负债: 7.27099e11, 少数股东权益: 8.0348e10, 股东权益: 9.73548e11 }), '00700.HK', 'balance').content[0].text;
+  const balance = formatHkBalanceData(items({ 总资产: 1.780995e12, 总权益及总负债: 1.780995e12, 总负债: 7.27099e11, 少数股东权益: 8.0348e10, 股东权益: 9.73548e11 }), '00700.HK').content[0].text;
   assert.match(balance, /\*\*资产负债率\*\*: 40\.83%/);
-  assert.match(balance, /- \*\*股东权益\*\*: [^\n]*9[,.]?73/);
+  assert.match(balance, /- \*\*归母股东权益\*\*: 9735\.48亿/);
   assert.match(balance, /货币单位\*\*: 人民币/);
 
-  const cash = formatHkCashflowData(items({ 营运资金变动前经营溢利: 2.82824e11, 经营业务现金净额: 2.58521e11, 购建无形资产及其他资产: 3.3121e10 }), '00700.HK', 'cashflow').content[0].text;
+  const cash = formatHkCashflowData(items({ 营运资金变动前经营溢利: 2.82824e11, 经营业务现金净额: 2.58521e11, 购建无形资产及其他资产: 3.3121e10 }), '00700.HK').content[0].text;
   const [operating, free] = ['经营活动现金流净额', '自由现金流'].map(name => new RegExp(`\\*\\*${name}\\*\\*: ([^\\n]+)`).exec(cash)[1]);
   assert.match(operating, /^\D*2[,.]?58/);
   assert.match(free, /^\D*2[,.]?25/);
 
-  const us = formatUsBalanceData(items({ 负债及股东权益合计: 1.25254e11, 股东权益合计: 8.3843e10 }), 'NVDA', 'balance').content[0].text;
-  assert.match(us, /\*\*股东权益\*\*: \D*83\.84/);
+  const us = formatUsBalanceData(items({ 负债及股东权益合计: 1.25254e11, 股东权益合计: 8.3843e10 }), 'NVDA').content[0].text;
+  assert.match(us, /\*\*股东权益合计\(含少数股东\)\*\*: \$83\.84十亿/);
 });
 
 test('ratios and amounts keep their own unit', () => {
-  const us = formatUsIndicatorData([{ ts_code: 'NVDA', end_date: '20250427', currency: 'USD', current_ratio: 3.39, debt_asset_ratio: 33.1, gross_profit_ratio: 60.5 }], 'NVDA', 'indicator').content[0].text;
+  const us = formatUsIndicatorData([{ ts_code: 'NVDA', end_date: '20250427', currency: 'USD', current_ratio: 3.39, debt_asset_ratio: 33.1, gross_profit_ratio: 60.5 }], 'NVDA').content[0].text;
   assert.match(us, /流动比率\*\* \| 3\.39倍/);
   assert.match(us, /资产负债率\*\* \| 33\.10%/);
   assert.match(us, /毛利率\*\* \| 60\.50%/);

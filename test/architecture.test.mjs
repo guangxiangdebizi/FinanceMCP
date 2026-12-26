@@ -114,13 +114,6 @@ test('new code converts units only through utils/units.ts', () => {
     'providers/tushare/tools/fundData.ts',
     'providers/tushare/tools/indexData.ts',
     'providers/tushare/tools/marginTrade.ts',
-    'tools/companyPerformanceDetail_hk/hkBalanceFormatters.ts',
-    'tools/companyPerformanceDetail_hk/hkCashflowFormatters.ts',
-    'tools/companyPerformanceDetail_hk/hkIncomeFormatters.ts',
-    'tools/companyPerformanceDetail_us/usBalanceFormatters.ts',
-    'tools/companyPerformanceDetail_us/usCashflowFormatters.ts',
-    'tools/companyPerformanceDetail_us/usIncomeFormatters.ts',
-    'tools/companyPerformanceDetail_us/usIndicatorFormatters.ts',
   ]);
   const factor = /[*/]\s*(?:1e[468]|10000|10_000|1000000|1_000_000|100000000|100_000_000)\b/;
   const found = files.filter(file => !file.startsWith('gateway/') && file !== 'utils/units.ts' && factor.test(source(file)));
