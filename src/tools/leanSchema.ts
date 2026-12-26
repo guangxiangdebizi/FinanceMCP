@@ -37,6 +37,8 @@ function allows(row: Capability, key: string, value: string): boolean {
   return !row.when[key] || row.when[key].includes(value);
 }
 
+const LEAN_INDICATORS = '空格分隔，参数可省，如macd rsi(6,12) boll kdj ma(5,10,20)；自写公式用分号隔开，如x: close/ma(close,20)-1；更多名称用data_api_search查';
+
 /** Preserve relationships between markets and optional features even on simple MCP clients. */
 function stockHints(props: Properties, rows: Capability[]): void {
   const markets = props.market_type.enum!;
@@ -45,20 +47,16 @@ function stockHints(props: Properties, rows: Capability[]): void {
   props.market_type.description = markets.filter(m => names[m]).map(m => m + '=' + names[m]).join(' ');
   const scope = (predicate: (row: Capability) => boolean) =>
     markets.filter(m => rows.some(row => allows(row, 'market_type', m) && predicate(row)));
+  const only = (allowed: string[]) => (allowed.length === markets.length ? '' : '仅' + allowed.join('/') + '。');
   const indicators = scope(row => !row.when.indicators);
-  if (!indicators.length) delete props.indicators;
-  else {
-    const prefix = indicators.length === markets.length ? '' : '仅' + indicators.join('/') + '。';
-    props.indicators.description = prefix + '空格分隔，需参数，如macd(12,26,9) rsi(14) kdj(9,3,3) boll(20,2) ma(10)';
-  }
+  if (indicators.length) props.indicators.description = only(indicators) + LEAN_INDICATORS;
+  else delete props.indicators;
   const longer = scope(row => allows(row, 'timeframe', 'weekly'));
-  const hints = ['默认日线'];
-  if (longer.length && longer.length < markets.length) hints.push('周月线仅' + longer.join('/'));
-  const combined = scope(row => allows(row, 'timeframe', 'weekly') && !row.when.indicators);
-  if (longer.length && indicators.length && combined.length < longer.length) {
-    hints.push(combined.length ? '周月线指标仅' + combined.join('/') : '周月线不带指标');
-  }
-  props.timeframe.description = hints.join('，');
+  props.timeframe.description = '默认日线' + (longer.length && longer.length < markets.length ? '，周月线仅' + longer.join('/') : '');
+  const adjustable = scope(row => allows(row, 'adjust', 'qfq'));
+  if (adjustable.length) {
+    props.adjust.description = only(adjustable) + 'qfq=前复权 hfq=后复权 none=不复权' + (adjustable.includes('cn') ? '，A股默认qfq，其他默认none' : '，默认none');
+  } else delete props.adjust;
 }
 
 /** Only rewrite tools with a curated business vocabulary. Never edit shared definitions. */
@@ -85,6 +83,7 @@ export function leanSchema(tool: ToolDefinition, sources: readonly SourceProvide
     case 'index_data':
       props.code.description = '指数代码，如000300.SH';
       props.data_type.description += '，默认daily';
+      props.indicators.description = LEAN_INDICATORS;
       break;
     case 'company_performance':
       props.ts_code.description = '如600570.SH';
@@ -113,7 +112,7 @@ export function capabilityHint(tool: ToolDefinition, args: Record<string, unknow
   for (const [key, field] of Object.entries(props)) {
     if (key === 'view') continue;
     if (field.enum) hints.push(key + '=' + field.enum.join('|'));
-    if (field.description && ['code', 'ts_code', 'timeframe', 'indicators'].includes(key)) hints.push(key + ' ' + field.description);
+    if (field.description && ['code', 'ts_code', 'timeframe', 'adjust', 'indicators'].includes(key)) hints.push(key + ' ' + field.description);
   }
   if ('indicators' in args && !props.indicators) hints.push('请去掉 indicators');
   return '当前数据源不支持该参数组合。' + hints.join('。');
