@@ -3,10 +3,11 @@
  *
  * Upstream messages can quote request details, so they never reach the client.
  * The reason is picked from a fixed list; the only variable parts are a Node
- * error code and an HTTP status, both checked against a strict pattern. The one
- * exception is invalidInput(), whose message this project writes itself.
+ * error code and an HTTP status, both checked against a strict pattern. The two
+ * exceptions are invalidInput() and the reason of a ProviderError, which this
+ * project writes itself.
  */
-import type { ProviderErrorKind } from '../providers/types.js';
+import { ProviderError, type ProviderErrorKind } from '../providers/types.js';
 import { INDEX_DATA_TYPES, InvalidToolInputError, MACRO_INDICATORS, STOCK_MARKET_TYPES } from './inputValidation.js';
 
 /** Without a `reason` the cause is unknown, and the source's general wording applies. */
@@ -71,6 +72,7 @@ function networkCode(error: unknown): string | undefined {
 
 export function describeFailure(error: unknown): Failure | undefined {
   if (!(error instanceof Error)) return undefined;
+  if (error instanceof ProviderError) return { kind: error.kind, reason: error.reason };
   if (error instanceof InvalidInputError) return { kind: 'invalid_input', reason: error.message };
   if (error instanceof InvalidToolInputError) return { kind: 'invalid_input', reason: fieldReason(error) };
   if (error.name === 'AbortError' || error.name === 'TimeoutError') return { kind: 'timeout', reason: '请求超时' };

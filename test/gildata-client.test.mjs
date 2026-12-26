@@ -47,7 +47,8 @@ test('maps upstream failures onto ProviderError kinds without quoting upstream t
     ['quota', { status: 429, raw: 'Daily call limit exceeded' }],
     ['quota', { result: { isError: true, content: [{ type: 'text', text: 'Daily call limit exceeded' }] } }],
     ['unsupported', { error: { code: -32602, message: 'Unknown tool: invalid_tool_name', data: 'Tool not found: NoSuchTool' } }],
-    ['invalid_input', { error: { code: -32602, message: 'Invalid params', data: echo } }],
+    // Local checks passed before, so this is a limit of the interface: the router may ask another source.
+    ['unsupported', { error: { code: -32602, message: 'Invalid params', data: echo } }],
     ['unavailable', { error: { code: -32603, message: `Internal error ${echo}` } }],
     ['auth', { status: 401, raw: echo }],
     ['auth', { status: 403, raw: echo }],

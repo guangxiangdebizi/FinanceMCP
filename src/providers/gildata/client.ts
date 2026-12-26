@@ -49,12 +49,13 @@ const DEFAULTS = {
 const MAX_LIST_PAGES = 20;
 
 /** First match wins. Upstream reuses JSON-RPC codes, so the text is checked before the code. */
-const FAILURE_RULES: readonly { pattern?: RegExp; code?: number; kind: ProviderErrorKind; message: string }[] = [
+const FAILURE_RULES: readonly { pattern?: RegExp; code?: number; kind: ProviderErrorKind; message: string; reason?: string }[] = [
   { pattern: /daily call limit exceeded/i, kind: 'quota', message: '聚源当日调用配额已用尽' },
   { pattern: /unauthori[sz]ed/i, kind: 'auth', message: '聚源凭证无效或无权访问' },
   { pattern: /too many requests|rate limit/i, kind: 'rate_limit', message: '聚源请求达到频率限制' },
   { pattern: /unknown tool|tool not found/i, kind: 'unsupported', message: '聚源接口不存在，或当前凭证无权使用' },
-  { code: -32602, kind: 'invalid_input', message: '聚源拒绝了请求参数' },
+  // The caller's arguments passed the local checks, so this is what the interface cannot do. Another source may.
+  { code: -32602, kind: 'unsupported', message: '聚源拒绝了请求参数', reason: '拒绝了请求参数' },
   { code: -32601, kind: 'unsupported', message: '聚源不支持该方法' },
 ];
 
@@ -75,7 +76,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Upstream text can echo a credential, so it selects a message but is never quoted. */
 function classifyFailure(text: string, code?: number): ProviderError | undefined {
   const rule = FAILURE_RULES.find(item => (item.pattern ? item.pattern.test(text) : item.code === code));
-  return rule && new ProviderError(rule.kind, rule.message);
+  return rule && new ProviderError(rule.kind, rule.message, undefined, rule.reason);
 }
 
 function parseJson(raw: string): unknown {

@@ -242,6 +242,9 @@ function normalizeRequestedSize(size: number, fallback: number): number {
   return Number.isFinite(size) ? Math.max(1, Math.floor(size)) : fallback;
 }
 
+/** Results are sorted by time, so the window only bounds how far back a rare topic can reach. */
+const NEWS_DAYS = 7;
+
 export async function searchTwinglyFinanceNews(query: string, size = 20): Promise<TwinglySearchResult> {
   const now = new Date();
   const requestedSize = normalizeRequestedSize(size, 20);
@@ -252,7 +255,7 @@ export async function searchTwinglyFinanceNews(query: string, size = 20): Promis
     sort: 'timestamp',
     order: 'desc',
     timestamp: {
-      since: isoSeconds(new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)),
+      since: isoSeconds(new Date(now.getTime() - NEWS_DAYS * 24 * 60 * 60 * 1000)),
       until: isoSeconds(now),
     },
     group_identical_documents: true,
@@ -310,9 +313,9 @@ export async function runTwinglyForExistingTool(
     if (!query) throw new ProviderError('invalid_input', 'finance_news 缺少 query');
     const result = await searchTwinglyFinanceNews(query, 20);
     if (result.items.length === 0) {
-      throw new ProviderError('empty', 'Twingly 未找到匹配新闻');
+      throw new ProviderError('empty', `Twingly 近 ${NEWS_DAYS} 天没有匹配的新闻`, undefined, `近 ${NEWS_DAYS} 天没有匹配的新闻`);
     }
-    return `# ${query} 财经新闻搜索结果\n\n${result.items.map(formatItem).join('\n\n---\n\n')}`
+    return `# ${query} 财经新闻搜索结果（近 ${NEWS_DAYS} 天）\n\n${result.items.map(formatItem).join('\n\n---\n\n')}`
       + `\n\n---\nTwingly 估算匹配总数: ${result.estimatedTotal}`;
   }
 
@@ -322,9 +325,9 @@ export async function runTwinglyForExistingTool(
       : 100;
     const result = await searchTwinglyHotNews(limit);
     if (result.items.length === 0) {
-      throw new ProviderError('empty', 'Twingly 最近 24 小时无匹配新闻');
+      throw new ProviderError('empty', 'Twingly 近 24 小时没有匹配的新闻', undefined, '近 24 小时没有匹配的新闻');
     }
-    return `# 7x24 财经热点\n\n${result.items.map(formatItem).join('\n\n---\n\n')}`
+    return `# 7x24 财经热点（近 24 小时）\n\n${result.items.map(formatItem).join('\n\n---\n\n')}`
       + sizeLimitLine(result)
       + `\n\n---\nTwingly 估算匹配总数: ${result.estimatedTotal}`;
   }
