@@ -160,7 +160,7 @@ export function createGildataQuotes({ call, symbols }: QuoteDependencies): Gilda
       const first = bars ? firstBarFrom(bars.times, start) : 0;
       if (!found || !bars || first >= bars.times.length) throw new ProviderError('empty', `聚源没有 ${request.code} 在这段时间的行情，请检查代码和日期`);
 
-      const factors = factorsOf(plan, bars, request, start, found.rows.map(row => row.close));
+      const factors = await factorsOf(plan, bars, request, start, found.rows.map(row => row.close));
       const newest = bars.times.length - 1;
       const daily = request.timeframe === 'daily';
       const columns = quoteColumns(market.mapping, daily ? found.rows : [], daily);

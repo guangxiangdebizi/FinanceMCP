@@ -1,6 +1,7 @@
 /** Loads what the factor interfaces work on: one security or a universe, with the history the formulas need. */
 import { fieldsOf, groupsOf, type Node } from '../../factors/compile.js';
-import { byDate, evaluateAsync } from '../../factors/evaluate.js';
+import { byDate } from '../../factors/evaluate.js';
+import { cachedValues } from '../../quotes/values.js';
 import { buildPanel, type DatedPanel, type PanelMember } from '../../factors/panel.js';
 import { empty, type Series } from '../../factors/kernels.js';
 import { barsPerYear, marketToday, sessionOf, startWithHistory } from '../../quotes/sessions.js';
@@ -103,7 +104,7 @@ export async function loadPanel(
 
 /** Values of each node: one row of dates per security. */
 export async function valuesOf(nodes: readonly Node[], { panel }: LoadedPanel): Promise<Series[][]> {
-  const results = await evaluateAsync(nodes, panel);
+  const results = await cachedValues(nodes, panel);
   return results.map(result => byDate(result, panel.calendar));
 }
 

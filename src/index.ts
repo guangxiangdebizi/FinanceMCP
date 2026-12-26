@@ -5,6 +5,8 @@ async function main() {
   // STDIO reserves stdout for JSON-RPC frames; application logs belong on stderr.
   console.log = (...args: unknown[]) => console.error(...args);
   const { createMcpServer } = await import("./mcpServer.js");
+  const { openStore } = await import("./quotes/store.js");
+  openStore();
 
   serveStdio(createMcpServer);
 }

@@ -107,7 +107,7 @@ async function history(code: string, dataType: string, args: IndexDataArgs) {
         { label: '成交额', cell: (index: number) => shown(rows[index].amount) },
       ]),
   ];
-  const factors: FactorTable = factorsOf(plan, bars, request, start, rows.map(row => row.close));
+  const factors: FactorTable = await factorsOf(plan, bars, request, start, rows.map(row => row.close));
   const notices = incompleteNotice({ data: [...rows], truncated: quotes.truncated }) + barNotices(bars, timeframe);
   const table = quoteTable(bars, columns, start, factors).text;
   return text(`# ${code} 指数${title} (${times[first]} 至 ${times[times.length - 1]})\n\n## 期间走势: ${trend(bars, first, previous(first))}\n\n${notices}${table}${factors.legend}`);

@@ -16,7 +16,7 @@ export async function runCryptoMinutes(args: StockDataMinutesArgs) {
     const notice = await haltNotice(symbol, bars?.times.at(-1), request.end);
     if (!found || !bars || bars.times.length === 0) return { content: [{ type: 'text', text: `${title}返回条数: 0\n\n${notice || '这段时间没有K线。\n'}` }] };
 
-    const factors = factorsOf(plan, bars, request, start, found.quotes);
+    const factors = await factorsOf(plan, bars, request, start, found.quotes);
     const { text, count } = quoteTable(bars, candleColumns(bars, '开始时间(UTC)'), start, factors);
     return { content: [{ type: 'text', text: `${title}返回条数: ${count}\n\n${notice}${barNotices(bars, request.timeframe)}${text}${factors.legend}` }] };
   } catch (error) {

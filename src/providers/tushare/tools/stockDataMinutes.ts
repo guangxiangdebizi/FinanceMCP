@@ -24,7 +24,7 @@ export const stockDataMinutes = {
         numberColumn('开盘', fields.open), numberColumn('最高', fields.high), numberColumn('最低', fields.low), numberColumn('收盘', fields.close),
         numberColumn('成交量(股)', fields.volume), numberColumn('成交额(万元)', wan, 2),
       ];
-      const factors = factorsOf(plan, bars, request, start, quotes.rows.map(row => row.close));
+      const factors = await factorsOf(plan, bars, request, start, quotes.rows.map(row => row.close));
       const { text, count } = quoteTable(bars, columns, start, factors);
       const notices = incompleteNotice({ data: [...quotes.rows], truncated: quotes.truncated }, 'trade_time') + barNotices(bars, request.timeframe);
       const names = await resolveStockCodes([request.code]);

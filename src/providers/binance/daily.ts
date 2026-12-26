@@ -26,7 +26,7 @@ export async function runCryptoDaily(input: StockDataArgs) {
     const title = `# ${symbol} 加密货币行情数据（${TIMEFRAME_LABELS[request.timeframe]}，按 UTC 划分）\n\n${notice}`;
     if (!found) return { content: [{ type: 'text', text: title }] };
 
-    const factors = factorsOf(plan, found.bars, request, start, found.quotes);
+    const factors = await factorsOf(plan, found.bars, request, start, found.quotes);
     const { text } = quoteTable(found.bars, candleColumns(found.bars, '交易日期'), start, factors);
     return { content: [{ type: 'text', text: `${title}${barNotices(found.bars, request.timeframe)}${text}${factors.legend}` }] };
   } catch (error) {

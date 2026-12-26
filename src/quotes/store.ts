@@ -10,6 +10,7 @@ const DEFAULT_MEGABYTES = 2048;
 let store: FileStore | undefined;
 
 export function openStore(): void {
+  store = undefined;
   if (/^(off|false|0|no)$/i.test(readEnv('FINANCE_CACHE') ?? '')) return;
   const megabytes = Number(readEnv('FINANCE_CACHE_MAX_MB') ?? DEFAULT_MEGABYTES);
   store = new FileStore({

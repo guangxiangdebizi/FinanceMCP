@@ -1,7 +1,7 @@
 /** Computes a plan for one instrument and lays it out as table columns, with the notes a reader needs. */
 import { fieldsOf } from './compile.js';
 import type { FactorDefinition, Unit } from './definition.js';
-import { evaluate, type Instrument } from './evaluate.js';
+import { evaluateAsync, type Instrument } from './evaluate.js';
 import { FIELD_LABELS } from './fields.js';
 import type { Series } from './kernels.js';
 import type { FactorColumn, FactorItem, FactorPlan } from './request.js';
@@ -90,7 +90,7 @@ function remarks(items: readonly FactorItem[], length: number, { units, first }:
   return lines.filter((line): line is string => Boolean(line));
 }
 
-export function buildFactorTable(plan: FactorPlan, history: PriceHistory): FactorTable {
+export async function buildFactorTable(plan: FactorPlan, history: PriceHistory, run = evaluateAsync): Promise<FactorTable> {
   const length = history.fields.close?.length ?? 0;
   const constant = (value: number) => new Float64Array(length).fill(value);
   const fields = new Map<string, Series>([['year', constant(history.year)], ['lot', constant(history.lot ?? 1)]]);
@@ -101,15 +101,15 @@ export function buildFactorTable(plan: FactorPlan, history: PriceHistory): Facto
   const missing = (item: FactorItem) => [...fieldsOf(item.columns.map(column => column.node))].filter(name => !fields.has(name));
   const usable = plan.items.filter(item => !item.needsUniverse && missing(item).length === 0);
   const price = Array.from(fields.get('close') ?? []).findLast(Number.isFinite) ?? NaN;
-  const compute = (items: readonly FactorItem[], from: number): Map<FactorColumn, Series> => {
+  const compute = async (items: readonly FactorItem[], from: number): Promise<Map<FactorColumn, Series>> => {
     const instrument: Instrument = { length: length - from, field: name => fields.get(name)?.subarray(from) };
     const wanted = items.flatMap(item => item.columns);
-    const results = evaluate(wanted.map(column => column.node), { instruments: [instrument] });
+    const results = await run(wanted.map(column => column.node), { instruments: [instrument] });
     return new Map(wanted.map((column, index) => [column, results[index][0]]));
   };
-  const values = compute(usable.filter(item => !item.cumulative), 0);
+  const values = await compute(usable.filter(item => !item.cumulative), 0);
   for (const item of usable.filter(({ cumulative }) => cumulative)) {
-    compute([item], Math.max(0, (history.first?.index ?? 0) - historyOf(item))).forEach((series, column) => values.set(column, series));
+    (await compute([item], Math.max(0, (history.first?.index ?? 0) - historyOf(item)))).forEach((series, column) => values.set(column, series));
   }
   const columns = usable.flatMap(item => item.columns.map(column => {
     const series = values.get(column)!;
@@ -129,8 +129,14 @@ export function buildFactorTable(plan: FactorPlan, history: PriceHistory): Facto
   return {
     headers: columns.map(column => column.header),
     textual: columns.map(column => column.words !== undefined),
-    cells: row => wordsAt(row).map((words, index) => (words === undefined ? text(row)[index] : words || '-')),
-    values: row => wordsAt(row).map((words, index) => (words === undefined ? number(row)[index] : words || null)),
+    cells: row => {
+      const cells = text(row);
+      return wordsAt(row).map((words, index) => (words === undefined ? cells[index] : words || '-'));
+    },
+    values: row => {
+      const cells = number(row);
+      return wordsAt(row).map((words, index) => (words === undefined ? cells[index] : words || null));
+    },
     legend: notes.length === 0 ? '' : `\n\n## 📊 技术指标说明\n${notes.map(note => `${note}\n`).join('')}`,
   };
 }

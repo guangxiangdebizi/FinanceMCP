@@ -8,6 +8,7 @@ import { fieldsOf } from '../../factors/compile.js';
 import { addMonths, barsPerYear, sessionOf, startWithHistory } from '../../quotes/sessions.js';
 import { ADJUST_LABELS, factorMeta, shownTime } from '../../quotes/table.js';
 import { firstBarFrom } from '../../quotes/transform.js';
+import { cachedValues } from '../../quotes/values.js';
 import type { Timeframe } from '../../quotes/types.js';
 import { columns, isoDate, limitProperty, type OpenEndpoint } from '../openCatalog.js';
 import { type ColumnMeta, ProviderError, type ProviderContext } from '../types.js';
@@ -124,9 +125,9 @@ async function history(code: string, args: Readonly<Record<string, any>>, plan: 
   });
   const first = firstBarFrom(bars.times, start);
   if (first >= bars.times.length) throw new ProviderError('empty', '这段时间没有K线');
-  const table = buildFactorTable(plan, {
+  const table = await buildFactorTable(plan, {
     fields: bars.fields, year: barsPerYear(market, timeframe), lot: sessionOf(market).lot, units: bars.units, first: { index: first, date: shownTime(bars.times[first]) },
-  });
+  }, cachedValues);
   const newest = bars.times.length - 1;
   const rows = Array.from({ length: newest - first + 1 }, (_, row) => ({
     date: shownTime(bars.times[newest - row]), close: significantValue(bars.fields.close[newest - row]),

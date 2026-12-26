@@ -75,7 +75,7 @@ export const stockData = {
         { label: '交易日期', cell: index => bars.times[index] },
         ...(daily ? dailyColumns(quotes, request.market) : periodColumns(bars, market)),
       ];
-      const factors = factorsOf(plan, bars, request, start, quotes.rows.map(row => row.close ?? row.bid_close));
+      const factors = await factorsOf(plan, bars, request, start, quotes.rows.map(row => row.close ?? row.bid_close));
       const { text } = quoteTable(bars, columns, start, factors);
       const kinds = [...(daily ? [] : [TIMEFRAME_LABELS[request.timeframe]]), ...(market.factor && (market.adjust || request.adjust) ? [ADJUST_LABELS[bars.adjust]] : [])];
       const title = `# ${request.code} ${market.title}行情数据${kinds.length ? `（${kinds.join('，')}）` : ''}`;

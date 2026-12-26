@@ -4,6 +4,7 @@ import type { FactorPlan } from '../factors/request.js';
 import type { ColumnMeta } from '../providers/types.js';
 import { barsPerYear, isIntraday, sessionOf } from './sessions.js';
 import { firstBarFrom } from './transform.js';
+import { cachedValues } from './values.js';
 import type { BarRequest, Bars } from './types.js';
 
 export interface QuoteColumn {
@@ -29,12 +30,12 @@ export function numberColumn(label: string, values: ArrayLike<number> | undefine
 /** `start` is the first day shown, `quotes` the prices as the source wrote them. */
 export function factorsOf(
   plan: FactorPlan, bars: Bars, { market, timeframe }: Pick<BarRequest, 'market' | 'timeframe'>, start: string, quotes?: readonly unknown[],
-): FactorTable {
+): Promise<FactorTable> {
   const index = Math.min(firstBarFrom(bars.times, start), bars.times.length - 1);
   return buildFactorTable(plan, {
     fields: bars.fields, year: barsPerYear(market, timeframe), lot: sessionOf(market).lot, units: bars.units, quotes,
     first: { index, date: shownTime(bars.times[index]) },
-  });
+  }, cachedValues);
 }
 
 /** The factor columns of a structured table; their keys are f0, f1 ... */
