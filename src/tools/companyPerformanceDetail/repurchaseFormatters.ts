@@ -1,141 +1,63 @@
-// 股票回购数据格式化器
+import type { TushareRow } from '../../providers/tushare/client.js';
+import { column, day, fixed, isMissing, knownTotal, shortMoney, shortShares, table, type Column } from '../../providers/tushare/display.js';
+import { MISSING } from '../../providers/tushare/figures.js';
+import { groupBy, newestFirst } from '../../providers/tushare/rows.js';
 
-// 格式化股票回购数据
-export function formatRepurchase(data: any[]): string {
-  if (!data || data.length === 0) {
-    return 'ℹ️ 暂无股票回购数据\n\n';
-  }
+const FINISHED = '完成';
+const RUNNING = '实施';
+const PROGRESS_ORDER = [RUNNING, FINISHED, '股东大会通过', '董事会通过'];
 
-  let output = '';
+const shares = (value: unknown) => (isMissing(value) ? MISSING : `${shortShares(value)} 股`);
+const money = (value: unknown) => (isMissing(value) ? MISSING : `${shortMoney(value)} 元`);
 
-  // 按进度状态分组
-  const groupedByProc = data.reduce((acc, item) => {
-    const proc = item.proc || '未知状态';
-    if (!acc[proc]) {
-      acc[proc] = [];
-    }
-    acc[proc].push(item);
-    return acc;
-  }, {} as Record<string, any[]>);
+const priceRange: Column = {
+  title: '价格区间(元)',
+  cell: ({ low_limit: low, high_limit: high }) => {
+    if (isMissing(low) && isMissing(high)) return MISSING;
+    if (isMissing(low)) return `≤${fixed(high, 2)}`;
+    return isMissing(high) ? `≥${fixed(low, 2)}` : `${fixed(low, 2)}-${fixed(high, 2)}`;
+  },
+};
 
-  // 进度排序优先级
-  const procPriority: Record<string, number> = {
-    '实施': 1,
-    '完成': 2,
-    '股东大会通过': 3,
-    '董事会通过': 4,
-    '其他': 5,
-    '未知状态': 6
-  };
+const COLUMNS = [
+  column('代码', 'ts_code'),
+  column('公告日期', 'ann_date', day),
+  column('截止日期', 'end_date', day),
+  column('回购数量', 'vol', shares),
+  column('回购金额', 'amount', money),
+  priceRange,
+  column('过期日期', 'exp_date', day),
+];
 
-  const sortedProcs = Object.keys(groupedByProc).sort((a, b) => {
-    const priorityA = procPriority[a] || 5;
-    const priorityB = procPriority[b] || 5;
-    return priorityA - priorityB;
+const asOf = (row: TushareRow) => String(row.end_date || row.ann_date || '');
+
+/**
+ * “实施”公告写的是这份计划到当时为止的累计数，不能相加：完成的计划逐笔相加，
+ * 进行中的只取最新一条，而且要晚于最近一次完成，否则它属于已经完成的计划。
+ */
+function executed(rows: readonly TushareRow[]): TushareRow[] {
+  return [...groupBy(rows, row => String(row.ts_code)).values()].flatMap(notices => {
+    const finished = notices.filter(row => row.proc === FINISHED);
+    const latest = notices.filter(row => row.proc === RUNNING).sort((a, b) => asOf(b).localeCompare(asOf(a)))[0];
+    return latest && finished.every(row => asOf(row) < asOf(latest)) ? [...finished, latest] : finished;
   });
-
-  for (const proc of sortedProcs) {
-    const items = groupedByProc[proc];
-    
-    output += `### 📊 回购进度: ${proc}\n\n`;
-
-    // 计算该状态下的汇总信息
-    const totalVol = items.reduce((sum: number, item: any) => sum + (parseFloat(item.vol) || 0), 0);
-    const totalAmount = items.reduce((sum: number, item: any) => sum + (parseFloat(item.amount) || 0), 0);
-
-    output += `**汇总信息:**\n`;
-    if (totalVol > 0) {
-      output += `- 回购总股数: ${formatNumber(totalVol)} 股\n`;
-    }
-    if (totalAmount > 0) {
-      output += `- 回购总金额: ${formatMoney(totalAmount)} 元\n`;
-    }
-    output += `- 回购计划数: ${items.length} 个\n\n`;
-
-    // 按公告日期排序（最新在前）
-    const sortedItems = items.sort((a: any, b: any) => {
-      const dateA = a.ann_date || '00000000';
-      const dateB = b.ann_date || '00000000';
-      return dateB.localeCompare(dateA);
-    });
-
-    output += `| 公告日期 | 截止日期 | 回购数量 | 回购金额 | 价格区间 | 过期日期 |\n`;
-    output += `|---------|---------|---------|---------|---------|----------|\n`;
-
-    for (const item of sortedItems) {
-      const annDate = formatDate(item.ann_date);
-      const endDate = formatDate(item.end_date);
-      const expDate = formatDate(item.exp_date);
-      
-      const vol = item.vol ? formatNumber(parseFloat(item.vol)) + ' 股' : '-';
-      const amount = item.amount ? formatMoney(parseFloat(item.amount)) + ' 元' : '-';
-      
-      let priceRange = '-';
-      if (item.high_limit && item.low_limit) {
-        priceRange = `${parseFloat(item.low_limit).toFixed(2)}-${parseFloat(item.high_limit).toFixed(2)} 元`;
-      } else if (item.high_limit) {
-        priceRange = `≤${parseFloat(item.high_limit).toFixed(2)} 元`;
-      } else if (item.low_limit) {
-        priceRange = `≥${parseFloat(item.low_limit).toFixed(2)} 元`;
-      }
-
-      output += `| ${annDate} | ${endDate} | ${vol} | ${amount} | ${priceRange} | ${expDate} |\n`;
-    }
-
-    output += '\n';
-  }
-
-  // 添加整体统计
-  // 预案和股东大会通过的是计划额度，不能和已执行的金额相加
-  const executed = data.filter(item => ['实施', '完成'].includes(item.proc));
-  const allTotalVol = executed.reduce((sum: number, item: any) => sum + (parseFloat(item.vol) || 0), 0);
-  const allTotalAmount = executed.reduce((sum: number, item: any) => sum + (parseFloat(item.amount) || 0), 0);
-  const completedItems = data.filter(item => item.proc === '完成');
-  const ongoingItems = data.filter(item => ['实施', '股东大会通过', '董事会通过'].includes(item.proc));
-
-  output += `### 📈 整体统计\n\n`;
-  if (allTotalVol > 0) {
-    output += `- **已执行回购股数**: ${formatNumber(allTotalVol)} 股\n`;
-  }
-  if (allTotalAmount > 0) {
-    output += `- **已执行回购金额**: ${formatMoney(allTotalAmount)} 元\n`;
-  }
-  output += `- **回购计划总数**: ${data.length} 个\n`;
-  output += `- **已完成计划**: ${completedItems.length} 个\n`;
-  output += `- **进行中计划**: ${ongoingItems.length} 个\n\n`;
-
-  return output;
 }
 
-// 格式化日期显示
-function formatDate(dateStr: string): string {
-  if (!dateStr || dateStr === 'None' || dateStr === 'null') {
-    return '-';
+export function formatRepurchase(rows: readonly TushareRow[]): string {
+  const byProgress = groupBy(newestFirst(rows, 'ann_date'), row => String(row.proc || '未知状态'));
+  const position = (progress: string) => (PROGRESS_ORDER.includes(progress) ? PROGRESS_ORDER.indexOf(progress) : PROGRESS_ORDER.length);
+  let output = '';
+  for (const [progress, notices] of [...byProgress].sort(([a], [b]) => position(a) - position(b))) {
+    output += `### 📊 回购进度: ${progress}（公告 ${notices.length} 条）\n\n`
+      + (progress === RUNNING ? '每条公告都是该计划到截止日期为止的累计数，不能相加。\n\n' : '')
+      + `${table(COLUMNS, notices)}\n`;
   }
-  if (dateStr.length === 8) {
-    return `${dateStr.substr(0,4)}-${dateStr.substr(4,2)}-${dateStr.substr(6,2)}`;
-  }
-  return dateStr;
+  const done = executed(rows);
+  return `${output}### 📈 整体统计\n\n`
+    + (done.length
+      ? `- **已执行回购股数**: ${knownTotal(done.map(row => row.vol), shares)}\n`
+        + `- **已执行回购金额**: ${knownTotal(done.map(row => row.amount), money)}\n`
+        + '- **统计口径**: 已完成的回购相加，进行中的取最新一次累计数\n'
+      : '')
+    + `- **公告条数**: ${rows.length} 条\n\n`;
 }
-
-// 格式化数字显示
-function formatNumber(num: number): string {
-  if (num >= 100000000) {
-    return (num / 100000000).toFixed(2) + '亿';
-  } else if (num >= 10000) {
-    return (num / 10000).toFixed(2) + '万';
-  } else {
-    return num.toLocaleString();
-  }
-}
-
-// 格式化金额显示
-function formatMoney(amount: number): string {
-  if (amount >= 100000000) {
-    return (amount / 100000000).toFixed(2) + '亿';
-  } else if (amount >= 10000) {
-    return (amount / 10000).toFixed(2) + '万';
-  } else {
-    return amount.toLocaleString();
-  }
-} 

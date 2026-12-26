@@ -88,8 +88,8 @@ export function leanSchema(tool: ToolDefinition, sources: readonly SourceProvide
       break;
     case 'company_performance':
       props.ts_code.description = '如600570.SH';
-      props.period.description = '报告期YYYYMMDD，优先于日期范围';
-      if (props.data_type.enum!.includes('ipo')) props.start_date.description += '，IPO按发行日';
+      props.period.description = '报告期YYYYMMDD，优先于日期范围，查某一期财报用它';
+      if (props.data_type.enum!.includes('ipo')) props.start_date.description += '，财报按公告日，IPO按上网发行日';
       break;
     case 'finance_news': props.query.description = '多个关键词用空格分隔'; break;
   }
