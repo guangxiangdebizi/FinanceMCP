@@ -13,7 +13,7 @@ const directory = new URL('./fixtures/tools-list/', import.meta.url);
 const index = JSON.parse(readFileSync(new URL('index.json', directory), 'utf8'));
 const expected = name => readFileSync(new URL(`payloads/${index.scenarios[name]}.json`, directory), 'utf8');
 
-test('tools/list is byte-identical to the pre-registry output for every credential combination', async () => {
+test('tools/list is byte-identical to the stored output for every credential combination', async () => {
   const all = scenarios();
   assert.deepEqual(all.map(item => item.name), Object.keys(index.scenarios));
   for (const scenario of all) {

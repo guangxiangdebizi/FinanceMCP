@@ -39,9 +39,13 @@ tools. `tools/list` carries exactly three tools for all catalogs together:
 catalogs are open to every caller, because public data grants a tenant nothing
 new; a keyed catalog is searched only while its credential is present. The
 description of `data_api_search` lists what the current request can search.
-Without `source`, search merges catalogs, preferring free interfaces for comparable matches. Only interfaces
-that the source marks read-only can be called, and arguments are validated
-against the interface schema before anything is sent.
+Without `source`, search merges catalogs, preferring free interfaces for comparable
+matches. A free interface limited to one market comes after the keyed ones when the
+question names no market, and is left out when it names a different one. If nothing
+covers enough of the question, the nearest free interfaces are returned with a note
+that only part of the words match. Only interfaces that the source marks read-only
+can be called, and arguments are validated against the interface schema before
+anything is sent.
 
 Everything is on by default. `FINANCE_DISABLED` or `X-Finance-Disabled` takes
 source IDs and tool names to switch off. The two lists add up, so a request can
@@ -50,7 +54,7 @@ that is off is not listed, routed to or searched.
 
 Use `FINANCE_TOOL_PROFILE` or `X-Finance-Tool-Profile` to select a profile.
 
-- `auto` uses compact definitions for the five common tools backed by Gildata when configured.
+- `auto` uses compact definitions for the five common tools backed by Gildata when it is configured, and for any of them that would otherwise offer a value no enabled source can take. Without a key, `stock_data` offers crypto only.
 - `lean` applies those definitions to other sources too, with catalogs still available.
 - `core` uses automatic common-tool definitions and hides catalogs.
 - `full` keeps legacy common-tool descriptions and catalogs. Some options may have no route.
@@ -60,6 +64,17 @@ least one enabled route can take it. Conditional restrictions are explained in t
 schema and checked together before dispatch. A source may still reject a request
 for reasons such as account permissions or unsupported securities. A daily-only
 route will no longer accept weekly or monthly requests and return daily prices.
+Every tool carries `annotations.readOnlyHint: true`, because none of them writes,
+trades or changes an account.
+
+## When a source fails
+
+The router asks the next source after every failure except one: `invalid_input`
+means the arguments themselves are wrong, so the caller gets that message. A code or
+parameter that only one source cannot handle is `unsupported`, and the search goes
+on. Whether a tool failed is decided by a marker (`failed()` in
+`src/utils/failure.ts`) or MCP's own `isError`, never by the wording of the text.
+"No matching records" is an answer, not a failure.
 
 `data_api_search` defaults to a summary table. With `detail: "schema"`, the text
 after the source heading is JSON containing the top match, its `inputSchema`,

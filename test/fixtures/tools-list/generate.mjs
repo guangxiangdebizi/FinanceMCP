@@ -1,8 +1,10 @@
 /**
  * Regenerates the tools/list snapshot from a given build directory:
  *   node test/fixtures/tools-list/generate.mjs <build-dir> <commit>
- * The committed snapshot comes from c31a70a, the last commit before the
- * provider registry. Regenerate it only when a tool change is intended.
+ * It keeps an unintended change of a schema or description from going unnoticed.
+ * Regenerate it, with FINANCE_TOOL_PROFILE=core, only when a change is intended,
+ * and say in the commit which scenarios changed and why. <commit> is the one the
+ * change was made on.
  */
 import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
