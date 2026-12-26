@@ -1,367 +1,120 @@
-import { TUSHARE_CONFIG } from '../config.js';
-import { failed } from '../../../utils/failure.js';
-// 基金经理按姓名查询工具
-// 类型定义
-interface FundRecord {
-  tsCode: string;
-  annDate: string;
-  beginDate: string;
-  endDate: string;
+import { failed, invalidInput } from '../../../utils/failure.js';
+import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
+import { callTushare, incompleteNotice, type TushareRow } from '../client.js';
+import { column, day, record, table } from '../display.js';
+import { shown } from '../figures.js';
+import { newestFirst } from '../rows.js';
+
+const GENDERS: Readonly<Record<string, string>> = { M: '男', F: '女' };
+const gender = (value: unknown) => GENDERS[String(value)] ?? shown(value);
+
+/**
+ * 履历里写在“加入、任职于、曾任、在、、”后面的机构，如“加入银华基金”。
+ * “任权益投资部基金经理”是职务，“在商业银行”是泛称，都不算。
+ */
+const EMPLOYER = /[于在任入盟职、](?!公募|私募|商业|基金|证券|银行|保险|信托|期货)((?:(?![于在任入盟职])[\u4e00-\u9fa5]){2,8}?(?:基金(?!经理)|证券|银行|保险|信托|期货|资产管理))/g;
+
+export const employersIn = (resume: unknown): string[] => [...new Set([...String(resume ?? '').matchAll(EMPLOYER)].map(([, name]) => name))];
+
+const known = (left: unknown, right: unknown) => Boolean(left && right);
+const differ = (left: unknown, right: unknown) => known(left, right) && left !== right;
+const contradict = (a: TushareRow, b: TushareRow) => differ(a.gender, b.gender) || differ(a.birth_year, b.birth_year);
+
+/**
+ * Many managers share a name. Two records belong to one person only if something
+ * says so: the same fund, the same résumé, or an equal year of birth or employer
+ * without a different degree. Equal gender, degree or nationality says nothing.
+ */
+function isSamePerson(a: TushareRow, b: TushareRow): boolean {
+  if (contradict(a, b)) return false;
+  if (a.ts_code === b.ts_code || (known(a.resume, b.resume) && a.resume === b.resume)) return true;
+  if (differ(a.edu, b.edu)) return false;
+  const other = employersIn(b.resume);
+  return known(a.birth_year, b.birth_year) || employersIn(a.resume).some(name => other.includes(name));
 }
 
-interface ManagerInfo {
-  managerName: string;
-  gender: string;
-  birthYear: string;
-  edu: string;
-  nationality: string;
-  resume: string;
+/** A record joins every group it is linked to, unless that would put two contradicting records together. */
+function people(rows: readonly TushareRow[]): TushareRow[][] {
+  const groups = rows.reduce<TushareRow[][]>((earlier, row) => {
+    let own = [row];
+    const others: TushareRow[][] = [];
+    for (const group of earlier) {
+      const linked = group.some(member => isSamePerson(member, row));
+      if (linked && !group.some(member => own.some(joined => contradict(member, joined)))) own = [...group, ...own];
+      else others.push(group);
+    }
+    return [...others, own];
+  }, []);
+  return groups.sort((a, b) => rows.indexOf(a[0]) - rows.indexOf(b[0]));
 }
 
-interface PersonData {
-  info: ManagerInfo;
-  funds: FundRecord[];
-}
+/** Without a year of birth and a résumé a record cannot be attributed to anybody. */
+const isAttributable = (row: TushareRow) => Boolean(row.birth_year || row.resume);
 
-interface RawRecord {
-  tsCode: string;
-  annDate: string;
-  managerName: string;
-  gender: string;
-  birthYear: string;
-  edu: string;
-  nationality: string;
-  beginDate: string;
-  endDate: string;
-  resume: string;
-}
+const longest = (rows: readonly TushareRow[], field: string) =>
+  rows.map(row => String(row[field] ?? '')).reduce((best, text) => (text.length > best.length ? text : best), '');
 
-// 获取基金经理数据
-async function fetchFundManagerData(
-  name: string,
-  annDate?: string,
-  apiKey?: string,
-  apiUrl?: string
-) {
-  if (!apiKey || !apiUrl) {
-    throw new Error("API配置未找到");
-  }
+const TERM = [column('基金代码', 'ts_code'), column('任职开始日期', 'begin_date', day)];
 
-  const params: any = {
-    api_name: "fund_manager",
-    token: apiKey,
-    params: {
-      name: name
-    },
-    fields: "ts_code,ann_date,name,gender,birth_year,edu,nationality,begin_date,end_date,resume"
-  };
-
-  if (annDate) {
-    params.params.ann_date = annDate;
-  }
-
-  const response = await fetch(apiUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(params)
-  });
-
-  if (!response.ok) {
-    throw new Error(`API请求失败: ${response.statusText}`);
-  }
-
-  const result = await response.json();
-  
-  if (result.code !== 0) {
-    throw new Error(`API返回错误: ${result.msg}`);
-  }
-
-  return result.data;
-}
-
-// 格式化日期显示
-function formatDate(dateStr: string): string {
-  if (!dateStr || dateStr === 'N/A') return 'N/A';
-  if (dateStr.length === 8) {
-    return `${dateStr.substring(0, 4)}-${dateStr.substring(4, 6)}-${dateStr.substring(6, 8)}`;
-  }
-  return dateStr;
-}
-
-// 计算两个简历的相似度
-function calculateResumeSimilarity(resume1: string, resume2: string): number {
-  if (!resume1 || !resume2) return 0;
-  
-  // 提取关键信息进行比较
-  const extractKeywords = (resume: string) => {
-    const keywords = new Set<string>();
-    
-    // 提取学校名称
-    const schoolMatches = resume.match(/[大学|学院|University|College]+/g);
-    if (schoolMatches) {
-      schoolMatches.forEach(school => keywords.add(school.toLowerCase()));
-    }
-    
-    // 提取公司名称
-    const companyMatches = resume.match(/[基金|投资|证券|银行|保险|资管]+/g);
-    if (companyMatches) {
-      companyMatches.forEach(company => keywords.add(company.toLowerCase()));
-    }
-    
-    // 提取学位信息
-    const degreeMatches = resume.match(/[硕士|博士|学士|MBA|CFA|FRM]+/g);
-    if (degreeMatches) {
-      degreeMatches.forEach(degree => keywords.add(degree.toLowerCase()));
-    }
-    
-    return keywords;
-  };
-  
-  const keywords1 = extractKeywords(resume1);
-  const keywords2 = extractKeywords(resume2);
-  
-  if (keywords1.size === 0 && keywords2.size === 0) return 0;
-  
-  // 计算交集
-  const intersection = new Set([...keywords1].filter(x => keywords2.has(x)));
-  const union = new Set([...keywords1, ...keywords2]);
-  
-  return intersection.size / union.size;
-}
-
-// 判断两个记录是否是同一人
-function isSamePerson(record1: RawRecord, record2: RawRecord): boolean {
-  // 姓名和性别必须相同
-  if (record1.managerName !== record2.managerName || record1.gender !== record2.gender) {
-    return false;
-  }
-  
-  // 如果出生年份都有且不同，则认为是不同人
-  if (record1.birthYear && record2.birthYear && 
-      record1.birthYear !== 'N/A' && record2.birthYear !== 'N/A' && 
-      record1.birthYear !== record2.birthYear) {
-    return false;
-  }
-  
-  // 如果学历完全相同（且不为空），认为可能是同一人
-  if (record1.edu && record2.edu && record1.edu !== 'N/A' && record2.edu !== 'N/A') {
-    if (record1.edu === record2.edu) {
-      return true;
-    }
-  }
-  
-  // 如果简历相似度高，认为是同一人
-  const similarity = calculateResumeSimilarity(record1.resume, record2.resume);
-  if (similarity > 0.3) { // 30%以上相似度认为是同一人
-    return true;
-  }
-  
-  // 如果都没有出生年份，学历也不同或为空，但国籍相同，暂时认为是同一人
-  if ((!record1.birthYear || record1.birthYear === 'N/A') && 
-      (!record2.birthYear || record2.birthYear === 'N/A') &&
-      record1.nationality === record2.nationality) {
-    return true;
-  }
-  
-  return false;
-}
-
-// 智能分组：将同一人的记录合并
-function groupRecordsByPerson(records: RawRecord[]): PersonData[] {
-  const groups: PersonData[] = [];
-  
-  for (const record of records) {
-    let foundGroup = false;
-    
-    // 尝试找到匹配的现有组
-    for (const group of groups) {
-      const representativeRecord: RawRecord = {
-        tsCode: '', // 不重要
-        annDate: '',
-        managerName: group.info.managerName,
-        gender: group.info.gender,
-        birthYear: group.info.birthYear,
-        edu: group.info.edu,
-        nationality: group.info.nationality,
-        beginDate: '',
-        endDate: '',
-        resume: group.info.resume
-      };
-      
-      if (isSamePerson(record, representativeRecord)) {
-        // 添加到现有组
-        group.funds.push({
-          tsCode: record.tsCode,
-          annDate: record.annDate,
-          beginDate: record.beginDate,
-          endDate: record.endDate
-        });
-        
-        // 更新组信息（优先使用更完整的信息）
-        if (!group.info.birthYear || group.info.birthYear === 'N/A') {
-          if (record.birthYear && record.birthYear !== 'N/A') {
-            group.info.birthYear = record.birthYear;
-          }
-        }
-        if (!group.info.edu || group.info.edu === 'N/A') {
-          if (record.edu && record.edu !== 'N/A') {
-            group.info.edu = record.edu;
-          }
-        }
-        if (!group.info.resume || group.info.resume.length < record.resume.length) {
-          if (record.resume) {
-            group.info.resume = record.resume;
-          }
-        }
-        
-        foundGroup = true;
-        break;
-      }
-    }
-    
-    // 如果没有找到匹配的组，创建新组
-    if (!foundGroup) {
-      groups.push({
-        info: {
-          managerName: record.managerName,
-          gender: record.gender,
-          birthYear: record.birthYear,
-          edu: record.edu,
-          nationality: record.nationality,
-          resume: record.resume
-        },
-        funds: [{
-          tsCode: record.tsCode,
-          annDate: record.annDate,
-          beginDate: record.beginDate,
-          endDate: record.endDate
-        }]
-      });
-    }
-  }
-  
-  return groups;
-}
-
-// 格式化基金经理数据输出
-function formatFundManagerData(data: any, name: string): string {
-  let output = `# 基金经理查询结果\n\n`;
-  output += `查询基金经理: ${name}\n\n`;
-
-  if (!data || !data.items || data.items.length === 0) {
-    return output + "没有找到相关的基金经理信息。\n";
-  }
-
-  const items = data.items;
-  
-  // 转换为统一的记录格式
-  const records: RawRecord[] = items.map((item: any) => {
-    const [tsCode, annDate, managerName, gender, birthYear, edu, nationality, beginDate, endDate, resume] = item;
-    return {
-      tsCode, annDate, managerName, gender, birthYear, edu, nationality, beginDate, endDate, resume
-    };
-  });
-  
-  // 智能分组
-  const personGroups = groupRecordsByPerson(records);
-
-  let personIndex = 1;
-  for (const personData of personGroups) {
-    const { info, funds } = personData;
-    const { managerName, gender, birthYear, edu, nationality, resume } = info;
-    
-    // 如果有多个人
-    if (personGroups.length > 1) {
-      output += `## ${personIndex}. 基金经理信息\n\n`;
-    }
-
-    // 个人基本信息（只显示一次）
-    output += `### 个人基本信息\n\n`;
-    output += `| 项目 | 信息 |\n`;
-    output += `|------|------|\n`;
-    output += `| 姓名 | ${managerName || 'N/A'} |\n`;
-    output += `| 性别 | ${gender === 'M' ? '男' : gender === 'F' ? '女' : gender || 'N/A'} |\n`;
-    output += `| 出生年份 | ${birthYear || 'N/A'} |\n`;
-    output += `| 学历 | ${edu || 'N/A'} |\n`;
-    output += `| 国籍 | ${nationality || 'N/A'} |\n`;
-    
-    if (resume) {
-      output += `\n个人简历:\n${resume}\n`;
-    }
-    
-    // 基金管理信息统计
-    const activeFunds = funds.filter((fund: FundRecord) => !fund.endDate || fund.endDate === '在任');
-    const historicalFunds = funds.filter((fund: FundRecord) => fund.endDate && fund.endDate !== '在任');
-    
-    output += `\n### 基金管理概况\n\n`;
-    output += `- 管理基金总数: ${funds.length} 只\n`;
-    output += `- 当前在任: ${activeFunds.length} 只\n`;
-    output += `- 历史管理: ${historicalFunds.length} 只\n\n`;
-    
-    // 当前在任基金
-    if (activeFunds.length > 0) {
-      output += `### 当前在任基金 (${activeFunds.length}只)\n\n`;
-      output += `| 基金代码 | 任职开始日期 | 最新公告日期 |\n`;
-      output += `|----------|--------------|---------------|\n`;
-      
-      // 按任职开始日期排序
-      activeFunds.sort((a: FundRecord, b: FundRecord) => (b.beginDate || '').localeCompare(a.beginDate || ''));
-      
-      activeFunds.forEach((fund: FundRecord) => {
-        output += `| ${fund.tsCode} | ${formatDate(fund.beginDate)} | ${formatDate(fund.annDate)} |\n`;
-      });
-      output += `\n`;
-    }
-    
-    // 历史管理基金
-    if (historicalFunds.length > 0) {
-      output += `### 历史管理基金 (${historicalFunds.length}只)\n\n`;
-      output += `| 基金代码 | 任职开始日期 | 任职结束日期 | 公告日期 |\n`;
-      output += `|----------|--------------|--------------|----------|\n`;
-      
-      // 按结束日期倒序排序
-      historicalFunds.sort((a: FundRecord, b: FundRecord) => (b.endDate || '').localeCompare(a.endDate || ''));
-      
-      historicalFunds.forEach((fund: FundRecord) => {
-        output += `| ${fund.tsCode} | ${formatDate(fund.beginDate)} | ${formatDate(fund.endDate)} | ${formatDate(fund.annDate)} |\n`;
-      });
-      output += `\n`;
-    }
-    
-    if (personGroups.length > 1) {
-      output += `---\n\n`;
-    }
-    personIndex++;
-  }
-
+function funds(rows: readonly TushareRow[]): string {
+  const serving = newestFirst(rows.filter(row => !row.end_date), 'begin_date');
+  const past = newestFirst(rows.filter(row => row.end_date), 'end_date');
+  const count = (terms: readonly TushareRow[]) => new Set(terms.map(row => row.ts_code)).size;
+  let output = `### 基金管理概况\n\n- 管理基金总数: ${count(rows)} 只\n- 当前在任: ${count(serving)} 只\n- 历史管理: ${count(past)} 只\n\n`;
+  if (serving.length) output += `### 当前在任基金 (${count(serving)}只)\n\n${table([...TERM, column('最新公告日期', 'ann_date', day)], serving)}\n`;
+  if (past.length) output += `### 历史管理基金 (${count(past)}只)\n\n${table([...TERM, column('任职结束日期', 'end_date', day), column('公告日期', 'ann_date', day)], past)}\n`;
   return output;
 }
 
-// 工具实现函数
-export async function runFundManagerByName(args: { 
-  name: string; 
-  ann_date?: string; 
-}) {
+function person(rows: readonly TushareRow[]): string {
+  const facts = Object.fromEntries(['name', 'gender', 'birth_year', 'edu', 'nationality'].map(field => [field, rows.map(row => row[field]).find(Boolean)]));
+  const resume = longest(rows, 'resume');
+  return `### 个人基本信息\n\n${record([
+    column('姓名', 'name'),
+    column('性别', 'gender', gender),
+    column('出生年份', 'birth_year'),
+    column('学历', 'edu'),
+    column('国籍', 'nationality'),
+  ], facts)}${resume && `\n个人简历:\n${resume}\n`}\n${funds(rows)}`;
+}
+
+function unattributed(rows: readonly TushareRow[]): string {
+  return `## 无法判断归属的记录\n\n这些记录没有出生年份和简历，不能确定是哪一位同名经理。\n\n${table([
+    ...TERM,
+    column('任职结束日期', 'end_date', value => (value ? day(value) : '在任')),
+    column('性别', 'gender', gender),
+    column('学历', 'edu'),
+    column('公告日期', 'ann_date', day),
+  ], rows)}\n`;
+}
+
+function formatManagers(rows: readonly TushareRow[]): string {
+  const attributable = rows.filter(isAttributable);
+  const persons = people(attributable);
+  const rest = rows.filter(row => !isAttributable(row));
+  const note = persons.length > 1
+    ? `> 同名记录按基金、出生年份和任职机构归并，得到 ${persons.length} 位。同名者可能是不同的人；换过公司的同一位经理也可能分列两处，请对照简历。\n\n`
+    : '';
+  return note
+    + persons.map((records, index) => `${persons.length > 1 ? `## ${index + 1}. 基金经理信息\n\n` : ''}${person(records)}`).join('---\n\n')
+    + (rest.length ? unattributed(rest) : '');
+}
+
+export async function runFundManagerByName(args: { name: string; ann_date?: string }) {
   try {
-    const TUSHARE_API_KEY = TUSHARE_CONFIG.API_TOKEN;
-    const TUSHARE_API_URL = TUSHARE_CONFIG.API_URL;
-
-    const data = await fetchFundManagerData(
-      args.name,
-      args.ann_date,
-      TUSHARE_API_KEY,
-      TUSHARE_API_URL
+    const name = args.name.trim();
+    if (!name) throw invalidInput('请填写 name（基金经理姓名）');
+    const announced = normalizeOptionalDate(args.ann_date, 'ann_date');
+    const result = await callTushare(
+      'fund_manager',
+      { name, ...(announced && { ann_date: announced }) },
+      'ts_code,ann_date,name,gender,birth_year,edu,nationality,begin_date,end_date,resume',
     );
-
-    const formattedOutput = formatFundManagerData(data, args.name);
-    
-    return {
-      content: [{ type: "text", text: formattedOutput }]
-    };
-
+    const body = result.data.length ? formatManagers(result.data) : '没有找到相关的基金经理信息。\n';
+    return { content: [{ type: 'text', text: `# 基金经理查询结果\n\n查询基金经理: ${name}\n\n${incompleteNotice(result, 'ann_date')}${body}` }] };
   } catch (error) {
     return failed(error, {
-      content: [{ type: "text", text: `查询基金经理信息时发生错误: ${error instanceof Error ? error.message : String(error)}` }]
+      content: [{ type: 'text', text: `查询基金经理信息时发生错误: ${error instanceof Error ? error.message : String(error)}` }],
     });
   }
-} 
+}

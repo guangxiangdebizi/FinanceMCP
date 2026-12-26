@@ -8,7 +8,7 @@ export const fundData = {
     properties: {
       ts_code: {
         type: "string",
-        description: "基金代码，如'150018.SZ'表示银华深证100分级，'001753.OF'表示场外基金。注意：查询基金列表(basic)时必须提供此参数"
+        description: "基金代码，如'150018.SZ'表示银华深证100分级，'001753.OF'表示场外基金。basic、dividend和all必须提供；nav和portfolio必须提供此参数或period"
       },
       data_type: {
         type: "string",
@@ -18,7 +18,7 @@ export const fundData = {
 
       start_date: {
         type: "string",
-        description: "起始日期，格式为YYYYMMDD，如'20230101'。重要：对于基金持仓(portfolio)数据和基金净值(nav)数据，如果不指定时间参数，将返回所有历史数据，可能数据量很大。建议指定时间范围或使用period参数"
+        description: "起始日期，格式为YYYYMMDD，如'20230101'。nav按净值日期、portfolio按报告期、dividend按公告日期、adjustment和factor按交易日期筛选。不指定时，dividend返回全部历史，其他类型从截止日（默认今天）上一年的1月1日起"
       },
       end_date: {
         type: "string",
@@ -26,15 +26,15 @@ export const fundData = {
       },
       period: {
         type: "string",
-        description: "特定报告期，格式为YYYYMMDD。例如：'20231231'表示2023年年报，'20240630'表示2024年中报，'20220630'表示2022年三季报，'20240331'表示2024年一季报。指定此参数时将忽略start_date和end_date"
+        description: "特定报告期，格式为YYYYMMDD。例如：'20231231'表示2023年年报，'20240630'表示2024年中报，'20220930'表示2022年三季报，'20240331'表示2024年一季报。指定此参数时将忽略start_date和end_date"
       },
       trade_date: {
         type: "string",
-        description: "交易日期，格式为YYYYMMDD。用于 adjustment/factor 等按交易日查询的分支"
+        description: "交易日期，格式为YYYYMMDD。用于 nav、adjustment、factor 查询某一天"
       },
       name: {
         type: "string",
-        description: "机构名称。用于 sales_volume 查询销售机构保有规模"
+        description: "机构名称。用于 sales_volume 查询销售机构，或 company 按名称查找基金公司"
       },
       year: {
         type: "string",
@@ -42,7 +42,7 @@ export const fundData = {
       },
       quarter: {
         type: "string",
-        description: "季度。用于 sales_volume，例如'1'、'2'、'3'、'4'"
+        description: "季度。用于 sales_volume，'1'到'4'"
       }
     },
     required: ["data_type"]

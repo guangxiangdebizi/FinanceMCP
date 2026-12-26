@@ -111,7 +111,6 @@ test('new code converts units only through utils/units.ts', () => {
   // Existing files with bare factors. This list may only get shorter.
   const legacy = new Set([
     'providers/gildata/normalize.ts',
-    'providers/tushare/tools/fundData.ts',
     'providers/tushare/tools/indexData.ts',
     'providers/tushare/tools/marginTrade.ts',
   ]);
