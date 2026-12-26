@@ -21,8 +21,8 @@ interface Interface {
   readonly api: string;
   readonly fields: string;
   readonly subject: string;
-  /** Without a code the rows belong to many securities. */
-  readonly manyTargets?: boolean;
+  /** The rows belong to single securities: a code picks one, without a code all are listed. */
+  readonly perSecurity?: boolean;
   /** Default period when no date is given. Connect holdings of A shares are published quarterly, so they need a year. */
   readonly months: number;
 }
@@ -34,11 +34,11 @@ const INTERFACES = {
     fields: 'trade_date,close_sh,pct_change_sh,close_sz,pct_change_sz,net_amount,net_amount_rate,buy_elg_amount,buy_elg_amount_rate,buy_lg_amount,buy_lg_amount_rate,buy_md_amount,buy_md_amount_rate,buy_sm_amount,buy_sm_amount_rate',
   },
   sector: {
-    api: 'moneyflow_ind_dc', subject: '板块资金流向', manyTargets: true, months: 1,
+    api: 'moneyflow_ind_dc', subject: '板块资金流向', perSecurity: true, months: 1,
     fields: 'trade_date,content_type,ts_code,name,pct_change,close,net_amount,net_amount_rate,buy_elg_amount,buy_elg_amount_rate,buy_lg_amount,buy_lg_amount_rate,buy_md_amount,buy_md_amount_rate,buy_sm_amount,buy_sm_amount_rate,rank',
   },
   stock: {
-    api: 'moneyflow', subject: '个股资金流向', manyTargets: true, months: 1,
+    api: 'moneyflow', subject: '个股资金流向', perSecurity: true, months: 1,
     fields: 'ts_code,trade_date,buy_sm_amount,sell_sm_amount,buy_md_amount,sell_md_amount,buy_lg_amount,sell_lg_amount,buy_elg_amount,sell_elg_amount,net_mf_amount',
   },
   hsgt_flow: {
@@ -46,15 +46,15 @@ const INTERFACES = {
     fields: 'trade_date,ggt_ss,ggt_sz,hgt,sgt,north_money,south_money',
   },
   stock_ths: {
-    api: 'moneyflow_ths', subject: '同花顺个股资金流', manyTargets: true, months: 1,
+    api: 'moneyflow_ths', subject: '同花顺个股资金流', perSecurity: true, months: 1,
     fields: 'trade_date,ts_code,name,pct_change,latest,net_amount,net_d5_amount,buy_lg_amount,buy_lg_amount_rate,buy_md_amount,buy_md_amount_rate,buy_sm_amount,buy_sm_amount_rate',
   },
   concept_ths: {
-    api: 'moneyflow_cnt_ths', subject: '同花顺概念资金流', manyTargets: true, months: 1,
+    api: 'moneyflow_cnt_ths', subject: '同花顺概念资金流', perSecurity: true, months: 1,
     fields: 'trade_date,ts_code,name,lead_stock,close_price,pct_change,industry_index,company_num,pct_change_stock,net_buy_amount,net_sell_amount,net_amount',
   },
   connect_holding: {
-    api: 'hk_hold', subject: '沪深港股通持股', months: 12,
+    api: 'hk_hold', subject: '沪深港股通持股', perSecurity: true, months: 12,
     fields: 'code,trade_date,ts_code,name,vol,ratio,exchange',
   },
   connect_top10: {
@@ -133,7 +133,10 @@ async function answer(
   format: (result: TushareResult) => string,
   hint = '可能是非交易日、数据尚未更新，或该代码不在接口范围内。',
 ) {
-  const { api, fields, subject, manyTargets, months } = source;
+  const { api, fields, subject, perSecurity, months } = source;
+  if (args.ts_code && !perSecurity) {
+    throw invalidInput(`query_type=${args.query_type} 是汇总数据，不区分代码。个股请用 stock，板块请用 sector，单只股票的沪深港通持股请用 northbound；查汇总请去掉 ts_code`);
+  }
   const target = {
     ...(args.ts_code && { ts_code: args.ts_code }),
     ...(source === INTERFACES.sector && args.content_type && { content_type: args.content_type }),
@@ -144,7 +147,7 @@ async function answer(
 
   let result: TushareResult;
   let note = '';
-  if (dated || args.ts_code || !manyTargets) {
+  if (dated || args.ts_code || !perSecurity) {
     result = await callTushare(api, { ...target, ...period }, fields);
     if (!dated) note = `> 未指定日期，本结果为最近 ${months} 个月（${window.start_date} 至 ${window.end_date}）。\n\n`;
   } else {

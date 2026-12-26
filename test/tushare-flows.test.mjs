@@ -114,6 +114,17 @@ test('connect holdings follow the requested range and explain quarterly gaps', a
   assert.match(between.text, /暂无数据：20260715 没有记录。沪深股通（A 股）持股自 2024-08-20 起由交易所按季度披露/);
 });
 
+test('market totals take no code and say which type does', async t => {
+  const requests = upstream(t, { moneyflow_mkt_dc: [], moneyflow_hsgt: HSGT });
+  for (const query_type of ['market', 'hsgt_flow']) {
+    const refused = await ask('money_flow', { query_type, ts_code: '600519.SH' });
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, new RegExp(`query_type=${query_type} 是汇总数据，不区分代码`));
+    assert.match(refused.text, /个股请用 stock，板块请用 sector，单只股票的沪深港通持股请用 northbound/);
+  }
+  assert.deepEqual(requests, []);
+});
+
 test('the five-day THS figure is named as main-force only', async t => {
   upstream(t, { moneyflow_ths: [{ trade_date: '20250320', ts_code: '000001.SZ', name: 'X', pct_change: 1, latest: 10, net_amount: 5, net_d5_amount: 7, buy_lg_amount: 1, buy_lg_amount_rate: 1, buy_md_amount: 1, buy_sm_amount: 1 }] });
   const [header, , row] = cells((await ask('money_flow', { query_type: 'stock_ths', trade_date: '20250320' })).text);
