@@ -110,7 +110,7 @@ test('"revenue" finds the tag a company really uses', async t => {
   assert.match(walmart.table.title, /us-gaap:Revenues/);
 
   const old = await callOpen('secedgar.financial_concept', { company: CIK.NVDA, concept: 'RevenueFromContractWithCustomerExcludingAssessedTax' });
-  assert.match(old.notes.join('\n'), /最新一期只到 2022-01-30，公司之后可能改用了别的科目/);
+  assert.match(old.notes.join('\n'), /最新一期只到 2022-01-30：可能是公司改用了别的科目，也可能是 SEC 的结构化数据还没有收录之后的报告/);
 });
 
 test('companies on IFRS answer under the usual names', async t => {

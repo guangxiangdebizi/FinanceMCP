@@ -54,7 +54,7 @@ function notesFor(series: Series, others: readonly Series[], shown: readonly Per
   const today = new Date().toISOString().slice(0, 10);
   return [
     '同一期间被多次申报时取最后一次',
-    ...(newest(series) < shiftDays(today, -STALE_AFTER_DAYS[kind]) ? [`最新一期只到 ${newest(series)}，公司之后可能改用了别的科目`] : []),
+    ...(newest(series) < shiftDays(today, -STALE_AFTER_DAYS[kind]) ? [`最新一期只到 ${newest(series)}：可能是公司改用了别的科目，也可能是 SEC 的结构化数据还没有收录之后的报告，可以用 secedgar.filings 查原文`] : []),
     ...(shown.some(period => period.derived) ? ['“累计相减”的季度没有单独申报，由年初至今的累计值相减得出'] : []),
     ...(spans.length ? [`以下区间没有单季数据：${spans.join('；')}${dependsOnShares(unit) ? '。每股和股数类数据不能用全年减前三季度推算' : ''}`] : []),
     ...missed.map(split => `“未计入 ${splitLabel(split)}”的期间仍是当时的股本口径，数值没有换算，不能与其他行直接比较。依据：${split.since} 起的文件按 ${splitLabel(split)}重报了部分较早期间`),
