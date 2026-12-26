@@ -13,6 +13,9 @@ const COMMON: Readonly<Record<string, { code: string; label: string }>> = {
   current_account: { code: 'BN.CAB.XOKA.GD.ZS', label: '经常账户占 GDP 比重（%）' },
 };
 
+/** More than every country and year of one indicator (about 270 × 70), so nothing is left on a second page. */
+const PAGE_SIZE = 20_000;
+
 /** Rates arrive with 15 digits of estimation detail; totals are kept in full. */
 const readable = (value?: number) => (value !== undefined && Math.abs(value) < 1000 ? Number(value.toPrecision(6)) : value);
 
@@ -44,10 +47,10 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
       const start = args.start_year ?? end - 10;
       if (start > end) throw new ProviderError('invalid_input', '起始年份不能晚于结束年份');
       const body = await client.json(`https://api.worldbank.org/v2/country/${codes.join(';')}/indicator/${code}?${query({
-        format: 'json', per_page: 1000, date: `${start}:${end}`,
+        format: 'json', per_page: PAGE_SIZE, date: `${start}:${end}`,
       })}`, { ttlMs: 12 * 60 * 60 * 1000 });
-      // Unknown codes come back as HTTP 200 with a single message object.
-      if (!Array.isArray(body) || body[0]?.message) throw new ProviderError('invalid_input', '世界银行没有这个国家或指标代码');
+      // Unknown codes come back as HTTP 200 with a message in the header; without data for the years, the second part is null.
+      if (body[0].message) throw new ProviderError('invalid_input', '世界银行没有这个国家或指标代码');
       const rows = (body[1] ?? []).filter((item: any) => item.value !== null).map((item: any) => ({
         country: item.country.value, year: item.date, value: readable(num(item.value)), code: item.countryiso3code, indicator: item.indicator.value,
       }));
@@ -57,7 +60,10 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
           columns: columns(['country', '国家'], ['year', '年份'], ['value', '数值', 'number'], ['code', '代码'], ['indicator', '指标']),
           rows,
         },
-        notes: ['来源：The World Bank: World Development Indicators，CC BY 4.0；年度数据，最近一年可能尚未公布'],
+        notes: [
+          '来源：The World Bank: World Development Indicators，CC BY 4.0；年度数据，最近一年可能尚未公布',
+          ...(body[0].pages > 1 ? [`结果不完整：世界银行共有 ${body[0].total} 条，这里只取了前 ${body[0].per_page} 条，请减少国家或年份`] : []),
+        ],
       };
     },
   },

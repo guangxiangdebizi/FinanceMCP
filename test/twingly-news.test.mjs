@@ -129,6 +129,7 @@ test('Twingly routes news, preserves 64-bit IDs, groups duplicates, and never re
     const successText = textOf(success);
     assert.equal(nativeCalls, 0);
     assert.match(successText, /^数据来源: Twingly/m);
+    assert.match(successText, /财经新闻搜索结果（近 7 天）/);
     assert.match(successText, /Federal Reserve & markets/);
     assert.match(successText, /article_id: 18446744073709551614/);
     assert.match(successText, /site_id: 18446744073709551613/);
@@ -204,7 +205,7 @@ test('Twingly routes news, preserves 64-bit IDs, groups duplicates, and never re
       return { content: [{ type: 'text', text: '# public fallback' }] };
     }));
     assert.match(textOf(emptyFallback), /^数据来源: 公开新闻源/m);
-    assert.match(textOf(emptyFallback), /Twingly（无匹配数据） → 公开新闻源（成功）/);
+    assert.match(textOf(emptyFallback), /Twingly（近 7 天没有匹配的新闻） → 公开新闻源（成功）/);
 
     mode = 'auth';
     const authFallback = await runWithRequestContext({

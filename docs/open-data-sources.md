@@ -38,8 +38,8 @@
 ## 新增一个公开数据源
 
 1. 实测接口可用，并读完使用条款。
-2. 新建 `src/providers/<id>/index.ts`，用 `createOpenProvider` 声明每个接口的标题、常用说法、入参和取数方法。
+2. 新建 `src/providers/<id>/index.ts`，用 `createOpenProvider` 声明每个接口的标题、常用说法、入参和取数方法。只覆盖一个国家或市场的接口要写 `market`，问别国数据时就不会被搜到；字面相近但给不了的数据写进 `notFor`。
 3. 在 `src/providers/registry.ts` 加一行。
 4. 在 `scripts/check-open-sources.mjs` 加一条示例入参，运行 `npm run build && node scripts/check-open-sources.mjs`。
 
-搜索、参数校验、超时、大小限制、缓存、错误说明和表格展示都由公共层处理。
+搜索、参数校验、超时、重试、大小限制、缓存、错误说明和表格展示都由公共层处理。遇到 429 或 5xx 会重试一次，最多等 10 秒：两次请求各 20 秒加上等待，仍在 MCP 客户端默认的 60 秒之内；对方要求等得更久时，直接把秒数告诉调用方。

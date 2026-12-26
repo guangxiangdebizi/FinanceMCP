@@ -45,7 +45,8 @@ test('lean common tools keep the same surface and do not leak restricted choices
 test('each advertised enum has a route and each routable enum stays visible across credential scopes', async () => {
   const codes = { cn:'600570.SH', us:'AAPL', hk:'00700.HK', crypto:'BTCUSDT', fx:'USDCNH.FXCM',
     repo:'204001.SH', futures:'CU2501.SHF', fund:'159919.SZ', convertible_bond:'113008.SH', options:'10001313.SH' };
-  for (const config of [g, {...g,disabled:'binance'}, {...g,...q}, {...g,...t}, {...q,toolProfile:'lean'}, {toolProfile:'lean'}]) {
+  // Without a profile this has to hold for every caller, not only next to the source that prefers short schemas.
+  for (const config of [{}, q, t, {...q,...t}, g, {...g,disabled:'binance'}, {...g,...q}, {...g,...t}, {...q,toolProfile:'lean'}, {toolProfile:'lean'}]) {
     const full = await list({...config, toolProfile:'full'});
     await runWithRequestContext(config, async () => {
       const current = getAvailableToolList();
@@ -63,6 +64,19 @@ test('each advertised enum has a route and each routable enum stays visible acro
         }
       }
     });
+  }
+});
+
+test('without a key only what the public sources serve is offered, and the text says nothing else', async () => {
+  const stock = (await list({})).find(tool => tool.name === 'stock_data');
+  assert.deepEqual(stock.inputSchema.properties.market_type.enum, ['crypto']);
+  assert.doesNotMatch(JSON.stringify(stock), /AAPL|600570|港股/);
+  assert.equal(props(await list({ toolProfile: 'full' }), 'stock_data').market_type.enum.length, 10, 'the full profile keeps every option');
+});
+
+test('every tool is marked read-only', async () => {
+  for (const config of [{}, g, { ...t, ...q }]) {
+    for (const tool of await list(config)) assert.deepEqual(tool.annotations, { readOnlyHint: true }, tool.name);
   }
 });
 

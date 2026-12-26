@@ -19,6 +19,8 @@ export interface RecallQuery {
 const RECALL_TOOL = 'ParamCandidateRecall';
 const RECALL_TOP_K = 20;
 const MAX_LISTED_CANDIDATES = 10;
+/** The route line of an answer from another source repeats the reason, so it stays short. */
+const MAX_CANDIDATES_IN_REASON = 3;
 
 const US_EXCHANGE_SUFFIX = /\.(N|O|OQ|NYSE|NASDAQ)$/;
 
@@ -52,8 +54,8 @@ function uniqueByCode(candidates: readonly Candidate[]): Candidate[] {
   return [...new Map(candidates.map(item => [item.code, item])).values()];
 }
 
-function listCandidates(candidates: readonly Candidate[]): string {
-  const shown = candidates.slice(0, MAX_LISTED_CANDIDATES)
+function listCandidates(candidates: readonly Candidate[], limit: number): string {
+  const shown = candidates.slice(0, limit)
     .map(item => `${item.caption.replace(/\s+/g, ' ').slice(0, 40)}（${item.refCode.slice(0, 20) || '无代码'}，内码 ${item.code.slice(0, 20)}）`);
   const rest = candidates.length - shown.length;
   return shown.join('；') + (rest > 0 ? `；另有 ${rest} 个` : '');
@@ -67,7 +69,11 @@ export class SymbolResolver {
     this.cache = new TtlCache({ ttlMs: 24 * 60 * 60 * 1000, maxEntries: 2000, now });
   }
 
-  /** Never guesses: anything but exactly one matching entity is an error that lists the candidates. */
+  /**
+   * Never guesses: anything but exactly one matching entity is an error that lists
+   * the candidates. It is not the caller's mistake, because another source may know
+   * the code, so the router goes on.
+   */
   async resolveSymbol(
     market: 'hk' | 'us',
     query: RecallQuery,
@@ -85,8 +91,11 @@ export class SymbolResolver {
       .map(spelling => found.filter(item => item.aliases.has(spelling)))
       .find(items => items.length > 0) ?? [];
     if (matches.length !== 1) {
-      const reason = matches.length > 1 ? '对应多个标的' : '没有完全匹配的标的';
-      throw new ProviderError('invalid_input', `代码 ${query.keyword} 在聚源${reason}，候选：${listCandidates(matches.length > 1 ? matches : found)}`);
+      const problem = matches.length > 1 ? '对应多个标的' : '没有完全匹配的标的';
+      const describe = (limit: number) => `${problem}，候选：${listCandidates(matches.length > 1 ? matches : found, limit)}`;
+      throw new ProviderError(
+        'unsupported', `代码 ${query.keyword} 在聚源${describe(MAX_LISTED_CANDIDATES)}`, undefined, `代码 ${query.keyword} ${describe(MAX_CANDIDATES_IN_REASON)}`,
+      );
     }
     this.cache.set(cacheKey, matches[0].code);
     return matches[0].code;

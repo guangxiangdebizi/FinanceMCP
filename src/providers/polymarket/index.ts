@@ -7,12 +7,18 @@ const CLOB = 'https://clob.polymarket.com';
 const CATEGORY = '预测市场';
 const NOTE = '概率由成交价换算，反映交易者押注，不是官方预测；成交稀少的市场参考价值低';
 
-const MARKET_COLUMNS = columns(
-  ['question', '问题'], ['odds', '各结果概率'], ['volume24h', '24小时成交额', 'number', 'USD'], ['endDate', '截止日', 'date'],
+const MARKET = [
+  ['question', '问题'], ['odds', '各结果概率'], ['volume24h', '24小时成交额', 'number', 'USD'], ['endDate', '截止日（美东）', 'date'],
   ['volume', '累计成交额', 'number', 'USD'], ['liquidity', '流动性', 'number', 'USD'], ['slug', '市场 slug'], ['eventSlug', '事件 slug'],
-);
+] as const;
+const MARKET_COLUMNS = columns(...MARKET);
+/** Only an event also contains markets that are settled or not open yet. */
+const EVENT_COLUMNS = columns(...MARKET.slice(0, 2), ['status', '状态'], ...MARKET.slice(2));
 const SLUG = { type: 'string', maxLength: 200, description: '市场 slug，取自本数据源其他接口结果的“市场 slug”列' };
 const OUTCOME = { type: 'string', maxLength: 100, description: '结果名称，如 Yes；不填取第一个结果' };
+
+/** Twenty busy events already weigh over a megabyte. */
+const SEARCHED_EVENTS = 20;
 
 const slugOf = (value: unknown) => matching(value, /^[\w.-]{1,200}$/, 'slug 只能包含字母、数字、连字符、点和下划线');
 
@@ -32,6 +38,21 @@ const dollars = (value: unknown) => {
   return amount === undefined ? undefined : Math.round(amount);
 };
 
+const NEW_YORK_DAY = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York' });
+
+/** Midnight UTC stands for a plain date. Every other deadline is a New York time, and 00:00 there closes the day before. */
+function deadline(value: unknown): string | undefined {
+  const time = Date.parse(String(value));
+  if (Number.isNaN(time)) return undefined;
+  return String(value).includes('T00:00:00') ? String(value).slice(0, 10) : NEW_YORK_DAY.format(time - 1);
+}
+
+function statusOf(market: any): string {
+  if (market.closed === true) return '已结算';
+  if (market.active !== true) return '未开盘';
+  return market.umaResolutionStatus ? '结果待确认' : '进行中';
+}
+
 function toRow(market: any, eventSlug?: string) {
   const prices = list(market.outcomePrices);
   return {
@@ -40,7 +61,8 @@ function toRow(market: any, eventSlug?: string) {
     volume24h: dollars(market.volume24hr),
     volume: dollars(market.volumeNum ?? market.volume),
     liquidity: dollars(market.liquidityNum ?? market.liquidity),
-    endDate: market.endDate?.slice(0, 10),
+    endDate: deadline(market.endDate),
+    status: statusOf(market),
     slug: market.slug,
     eventSlug: eventSlug ?? market.events?.[0]?.slug,
   };
@@ -52,6 +74,7 @@ const isOpen = (market: any) => market.active === true && market.closed !== true
 async function resolveOutcome(args: Readonly<Record<string, any>>, client: OpenClient) {
   const market = await client.json(`${GAMMA}/markets/slug/${encodeURIComponent(slugOf(args.slug))}`);
   const outcomes = list(market.outcomes);
+  if (outcomes.length === 0) throw new ProviderError('invalid_response', 'Polymarket 没有给出这个市场的结果列表，请稍后再试');
   const index = args.outcome ? outcomes.findIndex(name => name.toLowerCase() === String(args.outcome).trim().toLowerCase()) : 0;
   const token = list(market.version === 'v2' ? market.positionIds : market.clobTokenIds)[index];
   if (!token) throw new ProviderError('invalid_input', `没有这个结果，可用：${outcomes.join('、')}`);
@@ -61,21 +84,25 @@ async function resolveOutcome(args: Readonly<Record<string, any>>, client: OpenC
 const ENDPOINTS: readonly OpenEndpoint[] = [
   {
     name: 'search',
-    title: 'Polymarket 预测市场搜索',
+    title: 'Polymarket 预测市场概率搜索',
     summary: '按关键词找进行中的预测市场，返回各结果的隐含概率和成交额',
     category: CATEGORY,
-    aliases: '预测 概率 赔率 押注 选举 大选 美联储 降息 加息 比特币 事件 polymarket prediction market odds',
+    aliases: '预测 预期 概率 赔率 押注 选举 大选 胜选 冠军 胜率 美联储 降息 加息 比特币 事件 polymarket prediction market odds',
     properties: {
       keyword: { type: 'string', maxLength: 100, description: '英文关键词，如 fed、bitcoin、recession' },
       limit: limitProperty(20, 50),
     },
     required: ['keyword'],
     async run(args, client) {
-      const body = await client.json(`${GAMMA}/public-search?${query({ q: args.keyword, limit_per_type: 20, events_status: 'active' })}`);
+      const body = await client.json(`${GAMMA}/public-search?${query({ q: args.keyword, limit_per_type: SEARCHED_EVENTS, events_status: 'active' })}`);
+      const { hasMore, totalResults } = body.pagination; // `events` is missing when nothing matches, this is not
       const rows = (body.events ?? [])
         .flatMap((event: any) => (event.markets ?? []).filter(isOpen).map((market: any) => toRow(market, event.slug)))
         .sort((left: any, right: any) => (right.volume24h ?? 0) - (left.volume24h ?? 0));
-      return { table: { title: `Polymarket：${args.keyword}`, columns: MARKET_COLUMNS, rows: rows.slice(0, args.limit ?? 20), total: rows.length }, notes: [NOTE] };
+      return {
+        table: { title: `Polymarket：${args.keyword}`, columns: MARKET_COLUMNS, rows: rows.slice(0, args.limit ?? 20), total: rows.length },
+        notes: [NOTE, ...(hasMore ? [`只统计了最相关的 ${SEARCHED_EVENTS} 个事件，匹配的事件共有 ${totalResults} 个；换用更具体的关键词可以缩小范围`] : [])],
+      };
     },
   },
   {
@@ -93,7 +120,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
   {
     name: 'event',
     title: 'Polymarket 单个事件的全部结果',
-    summary: '一个事件下所有市场的概率，例如某次美联储会议的各种利率结果',
+    summary: '一个事件下所有市场的概率和状态，例如某次美联储会议的各种结果',
     category: CATEGORY,
     aliases: '预测 事件 概率分布 会议 选举 polymarket event',
     properties: { slug: { ...SLUG, description: '事件 slug，取自 polymarket.search 的“事件 slug”列，或网址 polymarket.com/event/ 后面的部分' } },
@@ -101,7 +128,20 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     async run(args, client) {
       const [event] = await client.json(`${GAMMA}/events?${query({ slug: slugOf(args.slug) })}`);
       if (!event) throw new ProviderError('invalid_input', '没有这个事件，请先用 polymarket.search 查 slug');
-      return { table: { title: event.title, columns: MARKET_COLUMNS, rows: (event.markets ?? []).map((market: any) => toRow(market, event.slug)) }, notes: [NOTE] };
+      const markets: any[] = event.markets ?? [];
+      const priced = markets.filter(market => list(market.outcomePrices).length > 0);
+      // Settled outcomes stay visible, but after the open ones: their 100% is a result, not a forecast.
+      const chance = (market: any) => num(list(market.outcomePrices)[0]) ?? 0;
+      const ranked = [...priced].sort((left, right) => Number(isOpen(right)) - Number(isOpen(left)) || chance(right) - chance(left));
+      const settled = priced.filter(market => market.closed === true).length;
+      return {
+        table: { title: event.title, columns: EVENT_COLUMNS, rows: ranked.map(market => toRow(market, event.slug)) },
+        notes: [
+          NOTE,
+          ...(settled ? [`${settled} 个市场已结算，它们的 100% 或 0% 是最终结果，不是概率`] : []),
+          ...(priced.length < markets.length ? [`另有 ${markets.length - priced.length} 个市场还没有价格，没有列出`] : []),
+        ],
+      };
     },
   },
   {
@@ -120,8 +160,8 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     async run(args, client) {
       const { title, token } = await resolveOutcome(args, client);
       const body = await client.json(`${DATA}/prices-history?${query({ token_id: token, interval: args.interval ?? '1w' })}`);
-      const points: any[] = body.data ?? [];
-      // Upstream answers in 5-minute steps; evenly spaced picks keep the whole range and the latest point.
+      const points: any[] = body.data;
+      // Upstream leaves out quiet stretches, so equal steps in the list are not equal steps in time.
       const count = Math.min(points.length, args.limit ?? 50);
       const picked = Array.from({ length: count }, (_, index) => points[points.length - 1 - Math.floor(index * points.length / count)]);
       return {
@@ -130,7 +170,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
           columns: columns(['time', '时间(UTC)', 'date'], ['probability', '概率', 'number', '%']),
           rows: picked.map(point => ({ time: utcMinute(point.timestamp, '秒'), probability: percent(point.price) })),
         },
-        notes: [NOTE, ...(count < points.length ? [`从 ${points.length} 个数据点中等距抽取 ${count} 个，最新在前`] : [])],
+        notes: [NOTE, ...(count < points.length ? [`从 ${points.length} 个数据点中按先后顺序均匀抽取 ${count} 个，最新在前，相邻两行的时间间隔不一定相同`] : [])],
       };
     },
   },
@@ -145,7 +185,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     async run(args, client) {
       const { title, token } = await resolveOutcome(args, client);
       const book = await client.json(`${CLOB}/book?${query({ token_id: token })}`, { ttlMs: 5_000 });
-      const level = (side: string, sign: number) => (book[side === '买' ? 'bids' : 'asks'] ?? [])
+      const level = (side: string, sign: number) => book[side === '买' ? 'bids' : 'asks']
         .map((item: any) => ({ side, price: percent(item.price), size: num(item.size) }))
         .sort((left: any, right: any) => sign * (left.price - right.price))
         .slice(0, args.limit ?? 10);

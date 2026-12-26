@@ -25,13 +25,14 @@ export function scaleFor(column: ColumnMeta, values: readonly unknown[]): Scale 
 }
 
 export function heading(column: ColumnMeta, scale?: Scale): string {
-  const unit = column.unit && `${scale?.per === 'column' ? scale.label : ''}${UNIT_LABELS[column.unit] ?? column.unit}`;
+  const factor = scale?.per === 'column' ? scale.label : '';
+  const unit = `${factor}${column.unit ? UNIT_LABELS[column.unit] ?? column.unit : ''}`;
   return inline(unit ? `${column.label}(${unit})` : column.label);
 }
 
 /** Makes any text safe inside one Markdown table cell or list item. */
 export function inline(text: string): string {
-  return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s*\r?\n\s*/g, ' ');
+  return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s*[\r\n]+\s*/g, ' ');
 }
 
 function readable(value: number, unit?: string, scale?: Scale): string {

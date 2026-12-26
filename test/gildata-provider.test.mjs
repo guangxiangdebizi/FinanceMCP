@@ -114,13 +114,14 @@ test('an ambiguous or inexact candidate list is an error that names the candidat
 
   candidates = [candidate('1', '08999.HK', '虚构控股'), candidate('2', '08999.HK', '虚构控股优先股')];
   const several = await kindOf(provider.execute(HK, context()));
-  assert.equal(several.kind, 'invalid_input');
+  assert.equal(several.kind, 'unsupported', 'another source may still know the code');
   assert.match(several.message, /虚构控股（08999\.HK，内码 1）；虚构控股优先股（08999\.HK，内码 2）/);
 
   candidates = [candidate('3', '08998.HK', '相近控股')];
   const inexact = await kindOf(provider.execute(HK, context()));
-  assert.equal(inexact.kind, 'invalid_input', 'a single near miss is still not the requested stock');
+  assert.equal(inexact.kind, 'unsupported', 'a single near miss is still not the requested stock');
   assert.match(inexact.message, /没有完全匹配.*相近控股/);
+  assert.match(inexact.reason, /^代码 08999\.HK 没有完全匹配的标的，候选：相近控股（08998\.HK，内码 3）$/, 'the route line shows the candidates');
 
   candidates = [];
   assert.equal((await kindOf(provider.execute(HK, context()))).kind, 'empty');
@@ -133,7 +134,7 @@ test('a US share class is not confused with its base ticker', async t => {
     : toolResult(responses.USStockDailyQuotes)));
   await provider.execute({ tool: 'stock_data', args: { code: 'ZVZ.B', market_type: 'us' } }, context());
   assert.deepEqual(calls.at(-1).args.stockObject, ['2']);
-  assert.equal((await kindOf(provider.execute({ tool: 'stock_data', args: { code: 'ZVZ', market_type: 'us' } }, context()))).kind, 'invalid_input');
+  assert.equal((await kindOf(provider.execute({ tool: 'stock_data', args: { code: 'ZVZ', market_type: 'us' } }, context()))).kind, 'unsupported');
 });
 
 // Case 3 of #47: units differ by market.
