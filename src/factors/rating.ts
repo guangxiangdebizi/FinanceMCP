@@ -4,8 +4,9 @@
  * (https://www.tradingview.com/script/jDWyb5PG-TechnicalRating/), which is what draws the gauge; its help
  * page describes the ADX vote differently.
  */
-import { createCompiler } from './registry.js';
+import { fieldsOf, type Node } from './compile.js';
 import { evaluate, type Instrument } from './evaluate.js';
+import { createCompiler } from './registry.js';
 
 interface Vote {
   readonly name: string;
@@ -85,17 +86,21 @@ export function ratingLabel(score: number): string {
   return score >= -0.5 ? '看空' : '强烈看空';
 }
 
-const program = () => createCompiler().formula(`${LINES}\n${VOTES.map((vote, index) => `x${index}: ${vote.value}; b${index}: ${vote.buy}; s${index}: ${vote.sell};`).join('\n')}`);
+/** Per vote its value and its two conditions. */
+function program(): { readonly vote: Vote; readonly nodes: readonly Node[] }[] {
+  const outputs = createCompiler().formula(`${LINES}\n${VOTES.map(vote => `${vote.value}; ${vote.buy}; ${vote.sell};`).join('\n')}`);
+  return VOTES.map((vote, index) => ({ vote, nodes: outputs.slice(index * 3, index * 3 + 3).map(output => output.node) }));
+}
 
 /** Bars the rating needs so that every vote has settled. */
-export const ratingHistory = () => Math.max(...program().map(output => output.node.history)) + 1;
+export const ratingHistory = () => Math.max(...program().flatMap(({ nodes }) => nodes.map(node => node.history))) + 1;
 
 export function rate(instrument: Instrument): Rating {
-  const outputs = program();
-  const last = evaluate(outputs.map(output => output.node), { instruments: [instrument] }).map(([series]) => series[instrument.length - 1]);
-  const votes = VOTES.flatMap(({ name, group }, index): RatedVote[] => {
+  // A vote whose input is missing does not take part, instead of counting as neutral.
+  const usable = program().filter(({ nodes }) => [...fieldsOf(nodes)].every(name => instrument.field(name)));
+  const last = evaluate(usable.flatMap(({ nodes }) => nodes), { instruments: [instrument] }).map(([series]) => series[instrument.length - 1]);
+  const votes = usable.flatMap(({ vote: { name, group } }, index): RatedVote[] => {
     const [value, buy, sell] = last.slice(index * 3, index * 3 + 3);
-    // A vote whose input is missing does not take part, instead of counting as neutral.
     if (!Number.isFinite(value) || Number.isNaN(buy) || Number.isNaN(sell)) return [];
     return [{ name, group, value, vote: buy ? 1 : sell ? -1 : 0 }];
   });
