@@ -89,6 +89,10 @@ test('paging ends early once the newest day is complete', async t => {
   // Oldest first says nothing about the newest day, so paging has to go on.
   assert.equal(newestDayComplete([...rows].reverse()), false);
   assert.equal(newestDayComplete([]), false);
+  // Nor does a list by security: the next security may have rows of the newest day.
+  const byStock = ['20260130', '20260129', '20260130', '20260129'].map(trade_date => ({ trade_date }));
+  assert.equal(newestDayComplete(byStock), false);
+  assert.equal(newestDay({ data: byStock, fields: FIELDS, truncated: true }).truncated, true);
   assert.equal(newestDay({ data: rows.slice(0, 5), fields: FIELDS, truncated: true }).truncated, true);
 });
 
