@@ -4,6 +4,7 @@ import { FAMILIES, type FactorDefinition, type Family } from './definition.js';
 import { ALPHA101 } from './library/alpha101.js';
 import { GTJA191 } from './library/gtja191.js';
 import { MOMENTUM } from './library/momentum.js';
+import { PATTERN } from './library/pattern.js';
 import { QLIB158 } from './library/qlib158.js';
 import { RISK } from './library/risk.js';
 import { CYCLE, PRICE, STATISTIC } from './library/statistic.js';
@@ -13,7 +14,7 @@ import { VOLUME } from './library/volume.js';
 import { FormulaError } from './syntax.js';
 
 export const FACTORS: readonly FactorDefinition[] = [
-  ...TREND, ...MOMENTUM, ...VOLATILITY, ...VOLUME, ...STATISTIC, ...CYCLE, ...PRICE, ...RISK,
+  ...TREND, ...MOMENTUM, ...VOLATILITY, ...VOLUME, ...STATISTIC, ...CYCLE, ...PRICE, ...RISK, ...PATTERN,
   ...ALPHA101, ...GTJA191, ...QLIB158,
 ];
 

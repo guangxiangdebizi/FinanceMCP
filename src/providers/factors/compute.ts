@@ -6,7 +6,7 @@ import { buildFactorTable } from '../../factors/table.js';
 import type { Node } from '../../factors/compile.js';
 import { fieldsOf } from '../../factors/compile.js';
 import { addMonths, barsPerYear, sessionOf, startWithHistory } from '../../quotes/sessions.js';
-import { ADJUST_LABELS, shownTime } from '../../quotes/table.js';
+import { ADJUST_LABELS, factorMeta, shownTime } from '../../quotes/table.js';
 import { firstBarFrom } from '../../quotes/transform.js';
 import type { Timeframe } from '../../quotes/types.js';
 import { columns, isoDate, limitProperty, type OpenEndpoint } from '../openCatalog.js';
@@ -130,12 +130,12 @@ async function history(code: string, args: Readonly<Record<string, any>>, plan: 
   const newest = bars.times.length - 1;
   const rows = Array.from({ length: newest - first + 1 }, (_, row) => ({
     date: shownTime(bars.times[newest - row]), close: significantValue(bars.fields.close[newest - row]),
-    ...Object.fromEntries(table.cells(row).map((cell, slot) => [`f${slot}`, cell === 'N/A' ? undefined : Number(cell)])),
+    ...Object.fromEntries(table.values(row).map((value, slot) => [`f${slot}`, value])),
   }));
   return {
     table: {
       title: `${bars.code} 指标与因子（${ADJUST_LABELS[bars.adjust]}）`,
-      columns: [...columns(['date', '日期'], ['close', '收盘', 'number']), ...table.headers.map((label, slot) => ({ key: `f${slot}`, label, type: 'number' as const, requested: true as const }))],
+      columns: [...columns(['date', '日期'], ['close', '收盘', 'number']), ...factorMeta(table)],
       rows,
     },
     notes: [`行情来源：${source}`, ...bars.notes, ...(bars.live ? [`${shownTime(bars.times[newest])} 的K线还没走完`] : []), ...table.legend.split('\n').filter(line => line.startsWith('- ')).map(line => line.slice(2).replaceAll('**', ''))],

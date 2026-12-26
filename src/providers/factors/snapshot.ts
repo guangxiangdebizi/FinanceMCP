@@ -1,5 +1,6 @@
 import { fieldsOf, type Node } from '../../factors/compile.js';
 import { evaluate, type Instrument } from '../../factors/evaluate.js';
+import { patternNames } from '../../factors/library/pattern.js';
 import { rate, ratingHistory } from '../../factors/rating.js';
 import { createCompiler } from '../../factors/registry.js';
 import { barsPerYear, sessionOf, startWithHistory } from '../../quotes/sessions.js';
@@ -81,6 +82,14 @@ function readings(instrument: Instrument) {
   });
 }
 
+const RECENT_BARS = 3;
+
+function recentPatterns(instrument: Instrument, times: readonly string[]) {
+  const fields = Object.fromEntries(['open', 'high', 'low', 'close'].map(name => [name, instrument.field(name)!]));
+  const names = patternNames(fields).slice(-RECENT_BARS).map((text, index, { length }) => ({ text, time: times[times.length - length + index] })).filter(({ text }) => text);
+  return names.toReversed().map(({ text, time }) => ({ group: 'K线形态', name: shownTime(time), value: undefined, text }));
+}
+
 const BAR_WORDS: Readonly<Record<string, string>> = { daily: '日', weekly: '周', monthly: '月' };
 
 export const SNAPSHOT_ENDPOINTS: readonly OpenEndpoint[] = [{
@@ -127,6 +136,7 @@ export const SNAPSHOT_ENDPOINTS: readonly OpenEndpoint[] = [{
           { group: '评级', name: '综合', value: score(rating.score), text: rating.label },
           { group: '评级', name: '均线', value: score(rating.average), text: votes('ma') },
           { group: '评级', name: '振荡指标', value: score(rating.oscillator), text: votes('oscillator') },
+          ...recentPatterns(instrument, times),
           ...readings(instrument).map(({ group, name, value, percent, text }) => ({ group, name: (percent ? `${name}（%）` : name).replaceAll('根', BAR_WORDS[timeframe] ?? '根'), value: significantValue(percent ? Number(value.toFixed(2)) : value), text })),
         ],
       },

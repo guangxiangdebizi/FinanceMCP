@@ -1,6 +1,7 @@
 /** Markdown for one instrument's bars and the factors computed from them, newest first. */
 import { buildFactorTable, type FactorTable } from '../factors/table.js';
 import type { FactorPlan } from '../factors/request.js';
+import type { ColumnMeta } from '../providers/types.js';
 import { barsPerYear, isIntraday, sessionOf } from './sessions.js';
 import { firstBarFrom } from './transform.js';
 import type { BarRequest, Bars } from './types.js';
@@ -34,6 +35,11 @@ export function factorsOf(
     fields: bars.fields, year: barsPerYear(market, timeframe), lot: sessionOf(market).lot, units: bars.units, quotes,
     first: { index, date: shownTime(bars.times[index]) },
   });
+}
+
+/** The factor columns of a structured table; their keys are f0, f1 ... */
+export function factorMeta({ headers, textual }: FactorTable): ColumnMeta[] {
+  return headers.map((label, slot) => ({ key: `f${slot}`, label, type: textual[slot] ? 'string' : 'number', requested: true }));
 }
 
 /** 20261226 or 2026-12-26 10:30:00 */

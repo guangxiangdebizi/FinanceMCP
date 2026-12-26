@@ -47,6 +47,8 @@ export interface FactorDefinition {
   readonly outputs: readonly Output[];
   readonly formula?: string;
   readonly native?: NativeFactor;
+  /** Words for every bar, shown instead of the number where one instrument is listed. */
+  text?(fields: Readonly<Record<string, Series>>): readonly string[];
   /** Sums up from the first bar inside, but takes a difference at the end, so the start does not show. */
   readonly settles?: true;
   /** Relation the parameters must satisfy, with the wording of the error. */

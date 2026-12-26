@@ -1,6 +1,6 @@
 /** Indicators whose next value depends on the path so far, which no formula over windows can express. */
 import type { NativeFactor } from './definition.js';
-import { empty, rolling, type Series } from './kernels.js';
+import { barsToConverge, empty, rolling, type Series } from './kernels.js';
 
 type Fields = Readonly<Record<string, Series>>;
 
@@ -361,11 +361,17 @@ function filterOf(kind: string, n: number, delta: number): Filter {
   }
 }
 
+/** Largest root of z² = a1·z + a2: how much of the starting value is left after each bar. */
+function decayOf({ a1, a2 }: Filter): number {
+  const root = a1 * a1 + 4 * a2;
+  return root < 0 ? Math.sqrt(-a2) : (Math.abs(a1) + Math.sqrt(root)) / 2;
+}
+
 export function ehlersFilter(kind: 'gauss' | 'butter' | '2php' | 'hp' | 'bp' | 'ssf'): NativeFactor {
   const lowPass = kind === 'gauss' || kind === 'butter' || kind === 'ssf';
   return {
     fields: ['close'],
-    history: ([n]) => 6 * n,
+    history: ([n, delta]) => barsToConverge(1 - decayOf(filterOf(kind, n, delta))),
     run: ({ close }, [n, delta]) => {
       const { value } = blanks(close.length, 'value');
       const { gain, b, a1, a2 } = filterOf(kind, n, delta);

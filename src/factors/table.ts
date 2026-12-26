@@ -23,8 +23,12 @@ export interface PriceHistory {
 
 export interface FactorTable {
   readonly headers: readonly string[];
+  /** Whether each column holds words instead of numbers. */
+  readonly textual: readonly boolean[];
   /** Formatted cells for one row. Row 0 is the newest bar. */
   cells(row: number): string[];
+  /** The same as values: rounded numbers, words, or null. */
+  values(row: number): (number | string | null)[];
   /** Markdown section that states the parameters and definitions used; empty without factors. */
   readonly legend: string;
 }
@@ -107,20 +111,26 @@ export function buildFactorTable(plan: FactorPlan, history: PriceHistory): Facto
   for (const item of usable.filter(({ cumulative }) => cumulative)) {
     compute([item], Math.max(0, (history.first?.index ?? 0) - historyOf(item))).forEach((series, column) => values.set(column, series));
   }
-  const columns = usable.flatMap(item => item.columns).map(column => {
+  const columns = usable.flatMap(item => item.columns.map(column => {
     const series = values.get(column)!;
-    return { header: heading(column.label, column.unit), series, decimals: decimalsOf(column.unit, series, price, history.quotes) };
-  });
+    const words = item.factor?.text?.(Object.fromEntries(fields));
+    return { header: heading(column.label, column.unit), series, words, decimals: decimalsOf(column.unit, series, price, history.quotes) };
+  }));
   const absent = plan.items.filter(item => !usable.includes(item)).map(item => `- **${item.name}** 没有计算：${item.needsUniverse
     ? '要把多只标的放在一起排名，请用 data_api_call 调 factors.compute 并给出多个代码'
     : `需要${missing(item).map(name => FIELD_LABELS[name] ?? name).join('、')}，当前数据源没有`}`);
   const notes = [...explanations(usable), ...remarks(usable, length, history), ...absent];
+  const at = <T>(read: (column: typeof columns[number], value: number) => T) => (row: number) => columns.map(column => read(column, column.series[column.series.length - 1 - row]));
+  const wordsAt = (row: number) => columns.map(({ words }) => words?.[words.length - 1 - row]);
+  const [text, number] = [
+    at(({ decimals }, value) => (Number.isFinite(value) ? value.toFixed(decimals) : 'N/A')),
+    at(({ decimals }, value) => (Number.isFinite(value) ? Number(value.toFixed(decimals)) : null)),
+  ];
   return {
     headers: columns.map(column => column.header),
-    cells: row => columns.map(({ series, decimals }) => {
-      const value = series[series.length - 1 - row];
-      return Number.isFinite(value) ? value.toFixed(decimals) : 'N/A';
-    }),
+    textual: columns.map(column => column.words !== undefined),
+    cells: row => wordsAt(row).map((words, index) => (words === undefined ? text(row)[index] : words || '-')),
+    values: row => wordsAt(row).map((words, index) => (words === undefined ? number(row)[index] : words || null)),
     legend: notes.length === 0 ? '' : `\n\n## 📊 技术指标说明\n${notes.map(note => `${note}\n`).join('')}`,
   };
 }

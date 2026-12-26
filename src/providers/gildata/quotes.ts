@@ -5,7 +5,7 @@ import { readHistories, type Fetched } from '../../quotes/history.js';
 import { referenceFields, type IndexLevels } from '../../quotes/references.js';
 import { addDays, daysBetween, isOpenDay, marketToday } from '../../quotes/sessions.js';
 import { accessScope, currentStore } from '../../quotes/store.js';
-import { ADJUST_LABELS, barNotices, factorsOf, plainNumber } from '../../quotes/table.js';
+import { ADJUST_LABELS, barNotices, factorMeta, factorsOf, plainNumber } from '../../quotes/table.js';
 import { adjustFields, factorChain, firstBarFrom, likelySplit, resample, withVwap, type Fields } from '../../quotes/transform.js';
 import type { Bars, BarRequest, Groups, PanelResult, Timeframe, Universe } from '../../quotes/types.js';
 import { invalidInput } from '../../utils/failure.js';
@@ -166,13 +166,13 @@ export function createGildataQuotes({ call, symbols }: QuoteDependencies): Gilda
       const columns = quoteColumns(market.mapping, daily ? found.rows : [], daily);
       const rows = Array.from({ length: newest - first + 1 }, (_, back) => {
         const index = newest - back;
-        const cells = factors.cells(back).map((cell, slot) => [`f${slot}`, cell === 'N/A' ? null : Number(cell)]);
-        return { ...(daily ? dailyRow(found.rows[index], bars, index) : periodRow(bars, index)), ...Object.fromEntries(cells) };
+        const values = factors.values(back).map((value, slot) => [`f${slot}`, value]);
+        return { ...(daily ? dailyRow(found.rows[index], bars, index) : periodRow(bars, index)), ...Object.fromEntries(values) };
       });
       const kind = market.exRights ? `（${ADJUST_LABELS[bars.adjust]}）` : '';
       const table: DataTable = {
         title: `${market.mapping.title.replace('日', { daily: '日', weekly: '周', monthly: '月' }[request.timeframe as 'daily'])}${kind}`,
-        columns: [...columns, ...factors.headers.map((label, slot) => ({ key: `f${slot}`, label, type: 'number' as const, requested: true as const }))],
+        columns: [...columns, ...factorMeta(factors)],
         rows,
       };
       const notices = barNotices({ ...bars, notes: [...bars.notes, ...(truncated ? ['数据太多，没有取全，请缩短日期'] : [])] }, request.timeframe);
