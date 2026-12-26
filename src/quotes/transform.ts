@@ -4,28 +4,76 @@ import { periodEnd, periodOf } from './sessions.js';
 import type { Adjustment, Bars, Timeframe } from './types.js';
 
 const PRICES = ['open', 'high', 'low', 'close', 'vwap'] as const;
-const FLOWS = new Set(['volume', 'amount', 'turnover']);
+const FLOWS = new Set(['volume', 'raw_volume', 'amount', 'turnover']);
 
 export type Fields = Readonly<Record<string, Series>>;
 
-/** Turnover divided by volume. Without turnover there is no average price, and none is made up. */
+/** Prices are rounded, so an average may miss the range by a little. */
+const RANGE_TOLERANCE = 0.01;
+
+/**
+ * Turnover divided by volume. Without turnover there is no average price, and none is made up. An
+ * average outside the day's range means that the two do not measure the same thing.
+ */
 export function withVwap(fields: Fields): Fields {
-  const { volume, amount } = fields;
+  const { volume, amount, high, low } = fields;
   if (!volume || !amount || fields.vwap) return fields;
-  return { ...fields, vwap: amount.map((value, index) => (volume[index] > 0 ? value / volume[index] : NaN)) };
+  const vwap = amount.map((value, index) => {
+    const average = volume[index] > 0 ? value / volume[index] : NaN;
+    return average >= low[index] * (1 - RANGE_TOLERANCE) && average <= high[index] * (1 + RANGE_TOLERANCE) ? average : NaN;
+  });
+  return { ...fields, vwap };
 }
 
 /**
- * Scales prices by the cumulative adjustment factor. Volume and turnover stay as traded, as charting
- * software does. Returns undefined when a day has no factor: mixing both kinds of prices would
- * create a price jump that never happened.
+ * Cumulative adjustment factor. Where the source has none for a day, the previous close divided by the
+ * ex-rights previous close that the exchange publishes gives the same step. Undefined when neither
+ * exists: mixing adjusted and unadjusted prices would create a jump that never happened.
  */
-export function adjustPrices(fields: Fields, factor: Series | undefined, adjust: Adjustment): Fields | undefined {
-  if (adjust === 'none') return fields;
-  if (!factor || factor.length === 0 || !factor.every(value => value > 0)) return undefined;
-  const base = adjust === 'qfq' ? factor[factor.length - 1] : 1;
+export function factorChain(close: Series, factor: Series | undefined, exRights?: Series): { factor: Series; derived: boolean } | undefined {
+  const chain = new Float64Array(close.length);
+  let derived = false;
+  for (let index = 0; index < chain.length; index += 1) {
+    if (index === 0) {
+      chain[0] = 1;
+      continue;
+    }
+    const known = factor && factor[index] > 0 && factor[index - 1] > 0;
+    const step = known ? factor[index] / factor[index - 1] : close[index - 1] / (exRights?.[index] ?? NaN);
+    if (!(step > 0 && Number.isFinite(step))) return undefined;
+    derived ||= !known;
+    chain[index] = chain[index - 1] * step;
+  }
+  return { factor: chain, derived };
+}
+
+/**
+ * Scales prices by the cumulative factor and share volume the other way, so that a bonus issue shows up
+ * neither as a crash nor as a surge in volume. Turnover needs no adjustment. `raw_volume` keeps what was
+ * traded, for display.
+ */
+export function adjustFields(fields: Fields, factor: Series, adjust: Adjustment): Fields {
+  if (adjust === 'none' || factor.length === 0) return fields;
+  const base = adjust === 'qfq' ? factor[factor.length - 1] : factor[0];
   const scaled = PRICES.filter(name => fields[name]).map(name => [name, fields[name].map((price, index) => (price * factor[index]) / base)]);
-  return { ...fields, ...Object.fromEntries(scaled) };
+  return {
+    ...fields,
+    ...Object.fromEntries(scaled),
+    ...(fields.volume && { volume: fields.volume.map((shares, index) => (shares * base) / factor[index]), raw_volume: fields.volume }),
+  };
+}
+
+/** Share of the price that a single day can lose or gain in ordinary trading, even without a limit. */
+const SPLIT_SIZE = 1 / 3;
+
+/** A day on which the price jumps while turnover does not: most likely a split or a bonus issue. */
+export function likelySplit({ close, amount }: Fields): number {
+  return close.findIndex((price, index) => {
+    if (index === 0) return false;
+    const change = Math.abs(price / close[index - 1] - 1);
+    const turnover = amount ? amount[index] / amount[index - 1] : 1;
+    return change > SPLIT_SIZE && turnover > SPLIT_SIZE && turnover < 1 / SPLIT_SIZE;
+  });
 }
 
 type Merge = (values: Series, from: number, to: number) => number;
@@ -83,7 +131,7 @@ function lastWeekday(date: string): string {
   return day.toISOString().slice(0, 10).replaceAll('-', '');
 }
 
-/** Positions of the bars from `start` on. The end needs no cut: a source never returns later bars. */
+/** Position of the first bar from `start` on. */
 export function firstBarFrom(times: readonly string[], start: string): number {
   const index = times.findIndex(time => time >= start);
   return index < 0 ? times.length : index;
@@ -93,4 +141,16 @@ export function firstBarFrom(times: readonly string[], start: string): number {
 export function alignTo(times: readonly string[], other: { readonly times: readonly string[]; readonly values: Series }): Series {
   const known = new Map(other.times.map((time, index) => [time, other.values[index]]));
   return Float64Array.from(times, time => known.get(time) ?? NaN);
+}
+
+/** Drops the bars after `end`. */
+export function until(bars: Bars, end: string): Bars {
+  const count = bars.times.findLastIndex(time => time <= end) + 1;
+  if (count === bars.times.length) return bars;
+  return {
+    ...bars,
+    live: false,
+    times: bars.times.slice(0, count),
+    fields: Object.fromEntries(Object.entries(bars.fields).map(([name, values]) => [name, values.subarray(0, count)])),
+  };
 }

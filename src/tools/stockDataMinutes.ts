@@ -1,3 +1,4 @@
+import { INDICATORS_DESCRIPTION } from './stockDataDetail/indicatorsDescription.js';
 import { stockDataMinutes as implementation } from '../providers/tushare/tools/stockDataMinutes.js';
 
 export const stockDataMinutes = {
@@ -8,7 +9,7 @@ export const stockDataMinutes = {
     properties: {
       code: {
         type: 'string',
-        description: "股票代码，如 '600519.SH' 或 '000001.SZ'"
+        description: "代码，如 '600519.SH'（A股）或 'BTCUSDT'（加密币对）"
       },
       market_type: {
         type: 'string',
@@ -16,15 +17,19 @@ export const stockDataMinutes = {
       },
       start_datetime: {
         type: 'string',
-        description: "起始日期时间，支持 'YYYYMMDDHHmmss' 或 'YYYY-MM-DD HH:mm:ss'"
+        description: "起始时间，如 '2026-01-05 09:30:00' 或 '20260105093000'。cn 按北京时间，crypto 按 UTC；也可带时区，如 '2026-01-05T09:30:00+08:00'"
       },
       end_datetime: {
         type: 'string',
-        description: "结束日期时间，支持 'YYYYMMDDHHmmss' 或 'YYYY-MM-DD HH:mm:ss'"
+        description: "结束时间，写法同上；只写日期时取到当天结束"
       },
       freq: {
         type: 'string',
         description: "分钟周期：1MIN/5MIN/15MIN/30MIN/60MIN（不区分大小写）"
+      },
+      indicators: {
+        type: 'string',
+        description: INDICATORS_DESCRIPTION
       }
     },
     required: ['code', 'market_type', 'start_datetime', 'end_datetime', 'freq']

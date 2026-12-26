@@ -5,8 +5,8 @@
 
 export type Series = Float64Array;
 
-/** Share of the starting value that may remain in a recursive average once the warm-up is over. */
-const RESIDUAL = 0.001;
+/** Share of the starting value that may remain in a recursive average once the warm-up is over, so that no printed digit depends on it. */
+const RESIDUAL = 1e-6;
 
 export const emaAlpha = (period: number) => 2 / (period + 1);
 
@@ -192,11 +192,30 @@ function joint(x: Series, y: Series, from: number, to: number): JointMoments {
   return { xx: isFlat(xx / n, x, from) ? 0 : xx, yy: isFlat(yy / n, y, from) ? 0 : yy, xy, meanX, meanY };
 }
 
-/** Pearson correlation. A flat window has no correlation, so the answer is NaN, not 0. */
+/**
+ * Pearson correlation. When one side does not move there is nothing to go along with, which counts as
+ * 0: ranks often stay equal for the few days that formulaic alphas look at, and NaN would leave some of
+ * them without a single value.
+ */
 export function correlation(x: Series, y: Series, n: number): Series {
   return rolling([x, y], n, (from, to) => {
     const { xx, yy, xy } = joint(x, y, from, to);
-    return xx === 0 || yy === 0 ? NaN : Math.max(-1, Math.min(1, xy / Math.sqrt(xx * yy)));
+    return xx === 0 || yy === 0 ? 0 : Math.max(-1, Math.min(1, xy / Math.sqrt(xx * yy)));
+  });
+}
+
+/** Rescaled range (R/S) of Hurst: how far the running sum of deviations from the window mean spreads, in standard deviations. */
+export function rescaledRange(x: Series, n: number): Series {
+  const spread = deviation(x, n, 1);
+  const average = mean(x, n);
+  return rolling([x], n, (from, to) => {
+    let [running, high, low] = [0, -Infinity, Infinity];
+    for (let i = from; i < to; i += 1) {
+      running += x[i] - average[to - 1];
+      high = Math.max(high, running);
+      low = Math.min(low, running);
+    }
+    return spread[to - 1] > 0 ? (high - low) / spread[to - 1] : NaN;
   });
 }
 

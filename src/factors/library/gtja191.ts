@@ -2,7 +2,8 @@ import { defineFactors } from '../definition.js';
 
 /**
  * Guotai Junan Securities, "基于短周期价量特征的多因子选股体系" (2017-06-15), table 6, in this
- * library's notation. Misprints are resolved as NOTES says. Index 0 is Alpha1.
+ * library's notation. Misprints are resolved as NOTES says. Index 0 is Alpha1. The report's
+ * benchmark is the CSI 500, which `index500_open` and `index500_close` stand for.
  */
 const FORMULAS: readonly string[] = [
   '-corr(rank(delta(log(volume),1)),rank((close-open)/open),6)',
@@ -34,7 +35,7 @@ const FORMULAS: readonly string[] = [
   'decay_exp((close-delay(close,3))/delay(close,3)*100+(close-delay(close,6))/delay(close,6)*100,12,0.9)',
   'rsv := 100*(close-ts_min(low,9))/(ts_max(high,9)-ts_min(low,9)); k := sma(rsv,3,1); 3*k-2*sma(k,3,1)',
   '(close-delay(close,6))/delay(close,6)*volume',
-  '', // needs the Fama-French factor returns, which no source here provides
+  '', // see UNAVAILABLE
   '(close-mean(close,12))/mean(close,12)*100',
   '-sum(rank(corr(rank(high),rank(volume),3)),3)',
   '(-ts_min(low,5)+delay(ts_min(low,5),5))*rank((sum(returns,240)-sum(returns,20))/220)*ts_rank(volume,5)',
@@ -79,7 +80,7 @@ const FORMULAS: readonly string[] = [
   'sma((ts_max(high,6)-close)/(ts_max(high,6)-ts_min(low,6))*100,15,1)',
   '-(ts_rank(wma(wma(corr(close,volume,10),16),4),5)-rank(wma(corr(vwap,mean(volume,30),4),3)))',
   'rank(corr(sum(low*0.35+vwap*0.65,20),sum(mean(volume,40),20),7))+rank(corr(rank(vwap),rank(volume),6))',
-  'count(close>open && index_close<index_open,50)/count(index_close<index_open,50)',
+  'count(close>open && index500_close<index500_open,50)/count(index500_close<index500_open,50)',
   'std(abs(close/delay(close,1)-1)/volume,20)/mean(abs(close/delay(close,1)-1)/volume,20)',
   'min(rank(wma((high+low)/2+high-(vwap+high),20)),rank(wma(corr((high+low)/2,mean(volume,40),3),6)))',
   '(hlc3-mean(hlc3,12))/(0.015*mean(abs(close-mean(hlc3,12)),12))',
@@ -147,13 +148,13 @@ const FORMULAS: readonly string[] = [
   'min(rank(wma(rank(open)+rank(low)-(rank(high)+rank(close)),8)),ts_rank(wma(corr(ts_rank(close,8),ts_rank(mean(volume,60),20),8),7),3))',
   '-rank(corr(rank(high),rank(mean(volume,15)),9))',
   '(-rank(ts_rank(close,10)))*rank(delta(delta(close,1),1))*rank(ts_rank(volume/mean(volume,20),5))',
-  'cumprod(close>delay(close,1) ? returns : 1)',
+  '', // see UNAVAILABLE
   'c := close<delay(close,1); sum(c ? abs(returns)/amount : 0,20)/count(c,20)',
   '(mean(volume,9)-mean(volume,26))/mean(volume,12)*100',
-  's := sma(returns,61,2); x := returns-s; mean(x,20)*x/mean(s^2,60)',
+  's := sma(returns,61,2); x := returns-s; mean(x,20)*x/sma(s^2,60,1)',
   'slope(mean(close,12),12)',
   '-(rank(corr(open,sum(mean(volume,60),9),6))<rank(open-ts_min(open,14)))',
-  'f := index_close<delay(index_close,1); x := f ? pct(index_close,1) : 0; y := f ? returns : 0; n := count(f,252); (n*sum(x*y,252)-sum(x,252)*sum(y,252))/(n*sum(x*x,252)-sum(x,252)^2)',
+  'm := pct(index500_close,1); f := m<0; x := f ? m : 0; y := f ? returns : 0; n := count(f,252); n<60 ? 0/0 : (n*sum(x*y,252)-sum(x,252)*sum(y,252))/(n*sum(x*x,252)-sum(x,252)^2)',
   '(close+high+low)/3*volume',
   'sma(close-delay(close,20),20,1)',
   'sma(mean(delay(sma(delay(close/delay(close,9),1),9,1),1),12)-mean(delay(sma(delay(close/delay(close,9),1),9,1),1),26),9,1)',
@@ -169,7 +170,7 @@ const FORMULAS: readonly string[] = [
   'r := 100*sma(max(delta(close,1),0),12,1)/sma(abs(delta(close,1)),12,1); (r-ts_min(r,12))/(ts_max(r,12)-ts_min(r,12))',
   'rank((-returns)*mean(volume,20)*vwap*(high-close))',
   'x := close>delay(close,1) ? 1/delta(close,1) : 1; sma(100*(x-ts_min(x,12))/(high-low),13,2)',
-  'y := cumsum(close-mean(close,48)); (ts_max(y,48)-ts_min(y,48))/std(close,48)',
+  'rescaled_range(close,48)',
   '-skew(returns,20)',
   'sum(close-delay(close,1)>0 ? close-delay(close,1) : 0,12)',
   '(-volume)/mean(volume,20)',
@@ -185,9 +186,9 @@ const FORMULAS: readonly string[] = [
   '(close-delay(close,1))/delay(close,1)*volume',
   'rank(corr(vwap,volume,4))*rank(corr(rank(low),rank(mean(volume,50)),12))',
   'mean(volume,20)<volume ? -ts_rank(abs(delta(close,7)),60)*sign(delta(close,7)) : -volume',
-  'x := index_close-mean(index_close,20); sum((returns-mean(returns,20))*x^2,20)/sum(x^3,20)',
-  'count((close>open && index_close>index_open) || (close<open && index_close<index_open),20)/20',
-  'y := cumsum(close-mean(close,24)); (ts_max(y,24)-ts_min(y,24))/std(close,24)',
+  'm := pct(index500_close,1); x := m-mean(m,20); sum((returns-mean(returns,20))*x^2,20)/sum(x^3,20)',
+  'count((close>open && index500_close>index500_open) || (close<open && index500_close<index500_open),20)/20',
+  'rescaled_range(close,24)',
   'rank(corr(delay(open-close,1),close,200))+rank(open-close)',
   'rank(-(1-open/close)^2)',
   'hd := delta(high,1); ld := -delta(low,1); r := sum(tr,14); m := 100*sum(ld>0 && ld>hd ? ld : 0,14)/r; p := 100*sum(hd>0 && hd>ld ? hd : 0,14)/r; x := mean(100*abs(m-p)/(m+p),6); (x+delay(x,6))/2',
@@ -200,15 +201,18 @@ const FORMULAS: readonly string[] = [
 
 /** Where the printed formula cannot be taken literally. */
 const NOTES: Readonly<Record<number, string>> = {
-  28: '研报第二项分母印错，按 KDJ 的 J 值处理',
+  28: '研报第二项分母印错，按 KDJ 的 J 值还原',
   54: '研报漏印标准差的天数，取 10 日',
-  143: '按研报逐日连乘，很快趋近 0，只作收录',
-  146: '研报最后一个平均漏印参数，按 60 日简单平均',
-  149: '只用基准指数下跌日回归，窗口 252 日，需要基准指数',
-  165: '按重标极差（R/S）理解：累计离差的极差除以标准差',
-  166: '研报漏印立方，按 20 日收益偏度取负处理',
-  181: '研报减号按乘号理解，为收益与基准的协偏度，需要基准指数',
-  183: '按重标极差（R/S）理解：累计离差的极差除以标准差',
+  75: '需要中证500 指数',
+  86: '含固定金额常数，只适用于股票',
+  146: '研报最后一个平均漏印参数，取 SMA(60,1)',
+  149: '只用中证500 下跌的交易日回归，窗口 252 日，至少要有 60 个下跌日',
+  165: '研报漏印窗口，按 48 日重标极差（R/S）还原',
+  166: '研报漏印立方，按 20 日收益偏度取负还原',
+  181: '研报减号按乘号理解，还原成收益与中证500 收益的协偏度',
+  182: '需要中证500 指数',
+  183: '研报漏印窗口，按 24 日重标极差（R/S）还原',
+  190: '研报缺一个右括号，补回后是上下行波动之比的对数',
 };
 
 export const GTJA191 = defineFactors('gtja191', FORMULAS.flatMap((formula, index) => (formula ? [{

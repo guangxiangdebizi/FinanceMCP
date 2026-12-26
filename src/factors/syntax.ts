@@ -12,7 +12,8 @@
 import { isField } from './fields.js';
 
 export type Expression =
-  | { readonly kind: 'number'; readonly value: number }
+  /** `whole` as written: 5 is, 5.0 is not. */
+  | { readonly kind: 'number'; readonly value: number; readonly whole: boolean }
   | { readonly kind: 'name'; readonly name: string }
   | { readonly kind: 'call'; readonly name: string; readonly args: readonly Expression[] }
   | { readonly kind: 'member'; readonly object: Expression; readonly name: string };
@@ -161,7 +162,7 @@ class Parser {
     const token = this.peek();
     if (token.type === 'number') {
       this.position += 1;
-      return { kind: 'number', value: Number(token.text) };
+      return { kind: 'number', value: Number(token.text), whole: /^\d+$/.test(token.text) };
     }
     if (this.accept('(')) {
       const inner = this.expression();

@@ -150,10 +150,11 @@ const TIME: readonly TimeOperator[] = [
   time('ts_min tsmin llv lowest', 'x n', 'n 日最小值；n=0 从头算起', full,
     ([x], n) => (n === 0 ? k.accumulate(x, Infinity, Math.min) : k.extreme(x, n, -1)),
     { cumulative: fromStart, dynamic: (x, from, to) => fold(x, from, to, Infinity, Math.min) }),
-  time('ts_argmax', 'x n', '最大值在窗口里的第几天，1 是最早一天，n 是今天', full, ([x], n) => k.extremePosition(x, n, 1)),
-  time('ts_argmin', 'x n', '最小值在窗口里的第几天，1 是最早一天，n 是今天', full, ([x], n) => k.extremePosition(x, n, -1)),
-  time('highday hhvbars', 'x n', '最大值距今几天', full, ([x], n) => k.barsSinceExtreme(x, n, 1)),
-  time('lowday llvbars', 'x n', '最小值距今几天', full, ([x], n) => k.barsSinceExtreme(x, n, -1)),
+  // WorldQuant's own platform counts back from today, like TongDaXin and Guotai Junan. Counting from the oldest day turns the sign of the alphas.
+  time('highday hhvbars ts_argmax ts_arg_max', 'x n', '最大值距今几天，今天是 0', full, ([x], n) => k.barsSinceExtreme(x, n, 1)),
+  time('lowday llvbars ts_argmin ts_arg_min', 'x n', '最小值距今几天，今天是 0', full, ([x], n) => k.barsSinceExtreme(x, n, -1)),
+  time('idxmax', 'x n', '最大值在窗口里的第几天，1 是最早一天，n 是今天（Qlib 口径）', full, ([x], n) => k.extremePosition(x, n, 1)),
+  time('idxmin', 'x n', '最小值在窗口里的第几天，1 是最早一天，n 是今天（Qlib 口径）', full, ([x], n) => k.extremePosition(x, n, -1)),
   time('ts_rank tsrank', 'x n', '今天的值在 n 日里的百分位，0 到 1', full, ([x], n) => k.windowRank(x, n)),
   time('ts_below', 'x n', '之前 n 天里低于今天的天数占比，不含今天', n => n, ([x], n) => k.rolling([x], n + 1, (from, to) => {
     let below = 0;
@@ -161,7 +162,8 @@ const TIME: readonly TimeOperator[] = [
     return below / n;
   })),
   time('product prod ts_product', 'x n', 'n 日连乘', full, ([x], n) => k.product(x, n)),
-  time('corr correlation ts_corr', 'x x n', 'n 日相关系数', full, ([x, y], n) => k.correlation(x, y, n)),
+  time('rescaled_range', 'x n', 'n 日重标极差（R/S）：累计离差的极差除以标准差', full, ([x], n) => k.rescaledRange(x, n)),
+  time('corr correlation ts_corr', 'x x n', 'n 日相关系数，有一方没有变化时记 0', full, ([x, y], n) => k.correlation(x, y, n)),
   time('cov covariance ts_cov', 'x x n', 'n 日样本协方差', full, ([x, y], n) => k.covariance(x, y, n)),
   time('regbeta', 'x x n', '前者对后者回归的斜率', full, ([y, x], n) => k.regression(y, x, n, 'beta')),
   time('regresi', 'x x n', '前者对后者回归的残差', full, ([y, x], n) => k.regression(y, x, n, 'residual')),
@@ -234,7 +236,8 @@ export function percentileRanks(values: Float64Array): Float64Array {
 
 const total = (values: Float64Array) => values.reduce(add, 0);
 
-function demean(values: Float64Array, groups: readonly string[]): Float64Array {
+/** `smallest` is the size below which a group says more about its members than about the industry. */
+function demean(values: Float64Array, groups: readonly string[], smallest = 1): Float64Array {
   const sums = new Map<string, { sum: number; count: number }>();
   values.forEach((value, index) => {
     const entry = sums.get(groups[index]) ?? { sum: 0, count: 0 };
@@ -242,7 +245,7 @@ function demean(values: Float64Array, groups: readonly string[]): Float64Array {
   });
   return values.map((value, index) => {
     const { sum, count } = sums.get(groups[index])!;
-    return value - sum / count;
+    return count < smallest ? NaN : value - sum / count;
   });
 }
 
@@ -264,13 +267,18 @@ const CROSS: readonly CrossOperator[] = [
     return values.map(value => (value - average) / spread);
   }),
   cross('demean cs_demean', 'x', '当天减去股票池均值', values => demean(values, Array.from(values, () => ''))),
-  cross('indneutralize ind_neutralize group_neutralize', 'x g', '当天减去同行业均值', (values, _numbers, groups) => demean(values, groups!)),
+  cross('indneutralize ind_neutralize group_neutralize', 'x g', '当天减去同行业均值，同行业不足 5 只时没有值', (values, _numbers, groups) => demean(values, groups!, 5)),
   cross('winsorize', 'x a=0.01', '当天把两端极值压到分位数', (values, [share]) => winsorize(values, share)),
   cross('cs_max', 'x', '当天股票池里的最大值', values => values.fill(values.reduce((a, b) => Math.max(a, b)))),
   cross('cs_min', 'x', '当天股票池里的最小值', values => values.fill(values.reduce((a, b) => Math.min(a, b)))),
 ];
 
 export const OPERATORS: readonly Operator[] = [...POINT, ...TIME, ...CROSS];
+
+/** Functions of charting software that read later bars. A near match such as REF for REFX would turn them into something else. */
+const FUTURE = new Set(['refx', 'refxv', 'zig', 'ziga', 'peak', 'peakbars', 'peaka', 'trough', 'troughbars', 'trougha', 'backset', 'xma', 'flatzig', 'flatziga']);
+
+export const readsFuture = (name: string) => FUTURE.has(name);
 
 const byName = new Map(OPERATORS.flatMap(operator => operator.names.map(name => [name, operator] as const)));
 

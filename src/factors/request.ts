@@ -62,7 +62,7 @@ function factorItem(factor: FactorDefinition, params: readonly number[]): Factor
     name: `${factor.id.toUpperCase()}${params.length ? `(${params.join(',')})` : ''}`,
     factor,
     columns: factor.outputs.map(({ label, unit }, index) => ({ label: fill(label), unit, node: nodes[index] })),
-    cumulative: isCumulative(nodes),
+    cumulative: !factor.settles && isCumulative(nodes),
     repaints: repaints(nodes),
     needsUniverse: needsUniverse(nodes),
   };

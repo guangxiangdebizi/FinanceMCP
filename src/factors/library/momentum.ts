@@ -47,7 +47,7 @@ export const MOMENTUM = defineFactors('momentum', [
   { id: 'cti', title: '相关性趋势', params: 'n=20', formula: 'sign(slope(close,n))*sqrt(rsquare(close,n))', outputs: ':CTI:ratio', note: '价格与时间的相关系数，1 为稳步上涨（Ehlers 2020）' },
   { id: 'psy', title: '心理线', params: 'n=12', formula: '100*count(close>delay(close,1),n)/n', outputs: ':PSY:score', note: 'n 日里上涨天数占比，>75 过热，<25 过冷' },
   { id: 'bias', title: '乖离率', params: 'n=6', formula: '100*(close/mean(close,n)-1)', outputs: ':BIAS:percent', note: '收盘价偏离均线百分之几' },
-  { id: 'dpo', title: '区间震荡线', params: 'n=20', formula: 'close-delay(mean(close,n),floor(n/2)+1)', outputs: ':DPO:change', note: '去掉趋势后看周期高低点' },
+  { id: 'dpo', title: '区间震荡线', params: 'n=20 m=10 k=6', formula: 'dpo: close-delay(mean(close,n),m); ma: mean(dpo,k)', outputs: 'dpo:DPO:change ma:DPO_MA:change', note: '通达信口径：收盘价减去 m 日前的均线，去掉趋势后看周期高低点；国外软件把价格往回移，数值不同' },
   { id: 'coppock', title: '估波指标', params: 'r1=14 r2=11 w=10', formula: 'wma(100*pct(close,r1)+100*pct(close,r2),w)', outputs: ':COPPOCK:percent', note: '月线上从 0 下方拐头向上，传统上视为长线买点（Coppock 1962）' },
   { id: 'kst', title: '确然指标', params: 'r1=10 r2=15 r3=20 r4=30 s1=10 s2=10 s3=10 s4=15 m=9', formula: 'kst: 100*(mean(pct(close,r1),s1)+2*mean(pct(close,r2),s2)+3*mean(pct(close,r3),s3)+4*mean(pct(close,r4),s4)); signal: mean(kst,m)', outputs: 'kst:KST:percent signal:KST_信号:percent', note: '四个周期的变动率加权（Pring 1992）' },
   { id: 'smi', title: '随机动量指数', params: 'n=13 r=25 s=2 m=9', formula: 'h := ts_max(high,n); l := ts_min(low,n); smi: 200*ema(ema(close-(h+l)/2,r),s)/ema(ema(h-l,r),s); signal: ema(smi,m)', outputs: 'smi:SMI:score signal:SMI_信号:score', note: '±40 以外视为超买超卖（Blau 1993）' },
@@ -71,6 +71,7 @@ export const MOMENTUM = defineFactors('momentum', [
   { id: 'cr', title: '能量指标', aliases: '带状能量线', params: 'n=26', formula: 'mid := delay(hlc3,1); 100*sum(max(0,high-mid),n)/sum(max(0,mid-low),n)', outputs: ':CR:score', note: '100 附近均衡，<40 过冷，>300 过热' },
   { id: 'cyr', title: '市场强弱', params: 'n=13 m=5', formula: 'd := ema(amount,n)/ema(volume,n); cyr: 100*pct(d,1); ma: mean(cyr,m)', outputs: 'cyr:CYR:percent ma:CYR_MA:percent', note: 'n 日成本均价的日变化' },
   { id: 'si', title: '摆动指数', params: 'limit=3.0', formula: 'c1 := delay(close,1); o1 := delay(open,1); a := abs(high-c1); b := abs(low-c1); r := a>=b && a>=high-low ? a-b/2+abs(c1-o1)/4 : b>=a && b>=high-low ? b-a/2+abs(c1-o1)/4 : high-low+abs(c1-o1)/4; safediv(50*(close-c1+(close-open)/2+(c1-o1)/4)*max(a,b),r*limit,0)', outputs: ':SI:number', note: 'Wilder 1978，limit 是当日涨跌停幅度（价格单位）' },
-  { id: 'asi', title: '累积摆动指数', params: 'limit=3.0', formula: 'cumsum(si(limit))', outputs: ':ASI:number', note: 'SI 从头累加，突破前高可以验证价格突破' },
+  { id: 'asi', title: '振动升降指标', params: 'n=26 m=10', formula: 'c1 := delay(close,1); o1 := delay(open,1); a := abs(high-c1); b := abs(low-c1); c := abs(high-delay(low,1)); d := abs(c1-o1); r := a>b && a>c ? a+b/2+d/4 : b>c && b>a ? b+a/2+d/4 : c+d/4; x := close-c1+(close-open)/2+c1-o1; asi: sum(safediv(16*x,r,0)*max(a,b),n); ma: mean(asi,m)', outputs: 'asi:ASI:number ma:ASIT:number', note: '通达信口径，n 日求和，不从头累计；突破前高可以验证价格突破' },
+  { id: 'asi_wilder', title: '累积摆动指数（Wilder 原始口径）', aliases: 'wilder_asi', params: 'limit=3.0', formula: 'cumsum(si(limit))', outputs: ':ASI_W:number', note: 'SI 从头累加，limit 是当日涨跌停幅度（价格单位）' },
   { id: 'updown', title: '连涨连跌天数', aliases: '连涨 连跌 连阳', formula: 'd := delta(close,1); streak(d>0)-streak(d<0)', outputs: ':连涨连跌:count', note: '正数是连涨天数，负数是连跌天数' },
 ]);

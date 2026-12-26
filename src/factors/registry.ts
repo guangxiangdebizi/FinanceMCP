@@ -49,9 +49,18 @@ export function findFactor(name: string): FactorDefinition | undefined {
 
 export const FACTOR_NAMES: readonly string[] = [...byName.keys()];
 
+/** Published formulas that are left out, with the reason a caller gets. */
+const UNAVAILABLE: Readonly<Record<string, string>> = {
+  gtja30: '要用 A 股每日的 Fama-French 三因子收益，这里没有数据源提供',
+  gtja143: '研报按逐日连乘定义，几十天后就趋近 0，没有信息量',
+};
+
 export function requireFactor(name: string): FactorDefinition {
   const factor = findFactor(name);
   if (factor) return factor;
+  const number = NUMBERED[1][0].exec(name.toLowerCase())?.[1];
+  const reason = number && UNAVAILABLE[`gtja${number}`];
+  if (reason) throw new FormulaError(`${name} 没有收录：${reason}`);
   const hints = nearest(name.toLowerCase(), FACTOR_NAMES);
   throw new FormulaError(`没有名为“${name}”的指标或因子${hints.length ? `，是不是想写 ${hints.join('、')}` : ''}`);
 }

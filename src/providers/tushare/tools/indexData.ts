@@ -1,292 +1,131 @@
-import { parseNumber } from '../../../utils/units.js';
-import { TUSHARE_CONFIG } from '../config.js';
-import { callTushare } from '../client.js';
-import {
-  INDEX_DATA_TYPES,
-  InvalidToolInputError,
-  normalizeFinancialCode,
-  normalizeOptionalDate,
-  normalizeOptionalEnumInput,
-} from '../../../utils/inputValidation.js';
-import { failed } from '../../../utils/failure.js';
+import type { FactorTable } from '../../../factors/table.js';
+import { barNotices, factorsOf, quoteTable, type QuoteColumn } from '../../../quotes/table.js';
+import type { Bars, Timeframe } from '../../../quotes/types.js';
+import { dateRange, planIndicators, withHistory } from '../../../tools/stockDataDetail/request.js';
+import { failed, invalidInput } from '../../../utils/failure.js';
+import { INDEX_DATA_TYPES, normalizeFinancialCode, normalizeOptionalEnumInput } from '../../../utils/inputValidation.js';
+import { convertUnit, parseNumber } from '../../../utils/units.js';
+import { callTushare, incompleteNotice, type TushareResult } from '../client.js';
+import { MISSING, shown } from '../figures.js';
+import { readQuotes } from '../quotes.js';
+
+export interface IndexDataArgs {
+  readonly code: string;
+  readonly start_date?: string;
+  readonly end_date?: string;
+  readonly data_type?: string;
+  readonly indicators?: string;
+}
+
+const text = (value: string) => ({ content: [{ type: 'text', text: value }] });
+
+const PROFILE: readonly (readonly [field: string, label: string])[] = [
+  ['ts_code', '代码'], ['name', '名称'], ['fullname', '全称'], ['market', '市场'], ['publisher', '发布方'], ['index_type', '指数类型'],
+  ['category', '类别'], ['base_date', '基期'], ['base_point', '基点'], ['list_date', '上市日期'], ['weight_rule', '权重规则'], ['exp_date', '终止日期'],
+];
+
+async function profile(code: string) {
+  const { data: [row] } = await callTushare('index_basic', { ts_code: code }, `${PROFILE.map(([field]) => field).join(',')},desc`);
+  if (!row) throw new Error(`未找到指数${code}的基本信息`);
+  const lines = PROFILE.map(([field, label]) => `| ${label} | ${shown(row[field])} |`);
+  return text(`# ${row.name || code} 指数基本信息\n\n| 字段 | 值 |\n|------|-----|\n${lines.join('\n')}\n${row.desc ? `\n**描述**: ${row.desc}` : ''}`);
+}
+
+const YI = (value: unknown) => {
+  const yuan = parseNumber(value);
+  return yuan === undefined ? MISSING : convertUnit(yuan, '元', '亿元').toFixed(2);
+};
+const two = (value: unknown) => parseNumber(value)?.toFixed(2) ?? MISSING;
+const VALUATION: readonly (readonly [field: string, label: string, show: (value: unknown) => string])[] = [
+  ['total_mv', '总市值(亿)', YI], ['float_mv', '流通市值(亿)', YI], ['turnover_rate', '换手率%', two], ['turnover_rate_f', '换手率(自由)%', two],
+  ['pe', 'PE', two], ['pe_ttm', 'PE(TTM)', two], ['pb', 'PB', two],
+];
+
+async function valuation(code: string, start: string, end: string) {
+  const result: TushareResult = await callTushare(
+    'index_dailybasic', { ts_code: code, start_date: start, end_date: end }, `ts_code,trade_date,${VALUATION.map(([field]) => field).join(',')}`,
+  );
+  const rows = result.data.toSorted((a, b) => String(b.trade_date).localeCompare(String(a.trade_date)));
+  if (rows.length === 0) throw new Error(`未找到指数${code}的估值数据`);
+  const lines = rows.map(row => `| ${[row.trade_date, ...VALUATION.map(([field, , show]) => show(row[field]))].join(' | ')} |`);
+  return text([
+    `# ${code} 指数估值指标 (${rows.at(-1)!.trade_date} 至 ${rows[0].trade_date})\n`,
+    incompleteNotice(result) + `| 日期 | ${VALUATION.map(([, label]) => label).join(' | ')} |`,
+    `|------|${VALUATION.map(() => '------').join('|')}|`,
+    ...lines,
+    '\n---\n*数据来源: Tushare index_dailybasic*',
+  ].join('\n'));
+}
+
+/** Change over the period, measured from the close before its first bar, so that the first day counts too. */
+function trend(bars: Bars, first: number, before: number | undefined): string {
+  const { close } = bars.fields;
+  const base = first > 0 ? close[first - 1] : before;
+  const change = base ? (close[close.length - 1] / base - 1) * 100 : NaN;
+  if (!Number.isFinite(change)) return '缺少昨收，无法计算';
+  return change === 0 ? '持平' : `${change > 0 ? '上涨' : '下跌'} ${Math.abs(change).toFixed(2)}%（以首日昨收为基准）`;
+}
+
+const TITLES: Readonly<Record<string, { market: string; timeframe: Timeframe; title: string }>> = {
+  daily: { market: 'index', timeframe: 'daily', title: '日线行情' },
+  weekly: { market: 'index', timeframe: 'weekly', title: '周线行情' },
+  monthly: { market: 'index', timeframe: 'monthly', title: '月线行情' },
+  global: { market: 'index_global', timeframe: 'daily', title: '国际主要指数日线行情' },
+};
+/** One bar more than shown, so that the first week or month has a previous close. */
+const PREVIOUS_BAR = 2;
+
+async function history(code: string, dataType: string, args: IndexDataArgs) {
+  const { market, timeframe, title } = TITLES[dataType];
+  const { start, end } = dateRange(args, market, timeframe);
+  const plan = planIndicators(args.indicators);
+  const request = withHistory({ code, market, timeframe, start, end }, { ...plan, bars: Math.max(PREVIOUS_BAR, plan.bars) });
+  const quotes = await readQuotes(request);
+  const first = quotes ? quotes.bars.times.findIndex(time => time >= start) : -1;
+  if (!quotes || first < 0) throw new Error(`未找到指数${code}的${title}数据`);
+
+  const { bars, rows } = quotes;
+  const { times, fields } = bars;
+  const daily = timeframe === 'daily';
+  const previous = (index: number) => (daily ? parseNumber(rows[index].pre_close) : index > 0 ? fields.close[index - 1] : undefined);
+  const change = (index: number) => fields.close[index] - (previous(index) ?? NaN);
+  const point = (value: number, digits = 4) => (Number.isFinite(value) ? String(Number(value.toFixed(digits))) : MISSING);
+  const amount = (index: number) => (Number.isFinite(fields.amount?.[index]) ? String(convertUnit(fields.amount[index], '元', '千元')) : MISSING);
+  const columns: QuoteColumn[] = [
+    { label: '日期', cell: index => times[index] },
+    ...(['open', 'high', 'low', 'close'] as const).map((name, slot) => ({ label: ['开盘', '最高', '最低', '收盘'][slot], cell: (index: number) => point(fields[name][index]) })),
+    { label: '涨跌', cell: index => point(change(index)) },
+    { label: '涨跌幅%', cell: index => (daily ? shown(rows[index].pct_chg) : point((change(index) / (previous(index) ?? NaN)) * 100)) },
+    ...(market === 'index'
+      ? [
+        { label: '成交量(手)', cell: (index: number) => point(fields.volume[index] / quotes.market.volume!.per, 0) },
+        { label: '成交额(千元)', cell: amount },
+      ]
+      : [
+        { label: '振幅%', cell: (index: number) => shown(rows[index].swing) },
+        { label: '成交量', cell: (index: number) => shown(rows[index].vol) },
+        { label: '成交额', cell: (index: number) => shown(rows[index].amount) },
+      ]),
+  ];
+  const factors: FactorTable = factorsOf(plan, bars, request, start, rows.map(row => row.close));
+  const notices = incompleteNotice({ data: [...rows], truncated: quotes.truncated }) + barNotices(bars, timeframe);
+  const table = quoteTable(bars, columns, start, factors).text;
+  return text(`# ${code} 指数${title} (${times[first]} 至 ${times[times.length - 1]})\n\n## 期间走势: ${trend(bars, first, previous(first))}\n\n${notices}${table}${factors.legend}`);
+}
 
 export const indexData = {
-  async run(args: { code: string; start_date?: string; end_date?: string; data_type?: string }) {
+  async run(args: IndexDataArgs) {
     try {
       const code = normalizeFinancialCode(args.code, { maxLength: 32 });
-      args = {
-        ...args,
-        code,
-        start_date: normalizeOptionalDate(args.start_date, 'start_date'),
-        end_date: normalizeOptionalDate(args.end_date, 'end_date'),
-        data_type: normalizeOptionalEnumInput(args.data_type, INDEX_DATA_TYPES, 'data_type'),
-      };
-      console.log(`使用Tushare API获取指数${code}的数据`);
-
-      // 使用全局配置中的Tushare API设置
-      const TUSHARE_API_KEY = TUSHARE_CONFIG.API_TOKEN;
-      const TUSHARE_API_URL = TUSHARE_CONFIG.API_URL;
-
-      // index_basic 分支：返回指数基本信息，不需要日期参数
-      if (args.data_type === 'basic') {
-        const params = {
-          api_name: "index_basic",
-          token: TUSHARE_API_KEY,
-          params: { ts_code: args.code },
-          fields: "ts_code,name,fullname,market,publisher,index_type,category,base_date,base_point,list_date,weight_rule,desc,exp_date"
-        };
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), TUSHARE_CONFIG.TIMEOUT);
-        try {
-          const response = await fetch(TUSHARE_API_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(params),
-            signal: controller.signal
-          });
-          if (!response.ok) throw new Error(`Tushare API请求失败: ${response.status}`);
-          const data = await response.json();
-          if (data.code !== 0) throw new Error(`Tushare API错误: ${data.msg}`);
-          if (!data.data || !data.data.items || data.data.items.length === 0) {
-            throw new Error(`未找到指数${args.code}的基本信息`);
-          }
-          const fields: string[] = data.data.fields;
-          const rows = data.data.items.map((item: any) => {
-            const r: Record<string, any> = {};
-            fields.forEach((f, i) => { r[f] = item[i]; });
-            return r;
-          });
-          const row = rows[0];
-          const text = [
-            `# ${row.name || args.code} 指数基本信息`,
-            ``,
-            `| 字段 | 值 |`,
-            `|------|-----|`,
-            `| 代码 | ${row.ts_code || 'N/A'} |`,
-            `| 名称 | ${row.name || 'N/A'} |`,
-            `| 全称 | ${row.fullname || 'N/A'} |`,
-            `| 市场 | ${row.market || 'N/A'} |`,
-            `| 发布方 | ${row.publisher || 'N/A'} |`,
-            `| 指数类型 | ${row.index_type || 'N/A'} |`,
-            `| 类别 | ${row.category || 'N/A'} |`,
-            `| 基期 | ${row.base_date || 'N/A'} |`,
-            `| 基点 | ${row.base_point || 'N/A'} |`,
-            `| 上市日期 | ${row.list_date || 'N/A'} |`,
-            `| 权重规则 | ${row.weight_rule || 'N/A'} |`,
-            `| 终止日期 | ${row.exp_date || 'N/A'} |`,
-            ``,
-            row.desc ? `**描述**: ${row.desc}` : ''
-          ].filter(l => l !== undefined).join('\n');
-          return { content: [{ type: "text", text }] };
-        } finally {
-          clearTimeout(timeoutId);
-        }
-      }
-      
-      // valuation 分支：index_dailybasic 估值指标
-      if (args.data_type === 'valuation') {
-        const today = new Date();
-        const defaultEnd = today.toISOString().slice(0, 10).replace(/-/g, '');
-        const oneMonthAgo = new Date(); oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-        const defaultStart = oneMonthAgo.toISOString().slice(0, 10).replace(/-/g, '');
-        const { data, fields } = await callTushare(
-          'index_dailybasic',
-          {
-            ts_code: args.code,
-            start_date: args.start_date || defaultStart,
-            end_date: args.end_date || defaultEnd,
-          },
-          'ts_code,trade_date,total_mv,float_mv,total_share,float_share,free_share,turnover_rate,turnover_rate_f,pe,pe_ttm,pb'
-        );
-        if (!data.length) throw new Error(`未找到指数${args.code}的估值数据`);
-        const sorted = data.sort((a, b) => (b.trade_date || '').localeCompare(a.trade_date || ''));
-        const startD = sorted[sorted.length - 1]?.trade_date;
-        const endD = sorted[0]?.trade_date;
-        let text = `# ${args.code} 指数估值指标 (${startD} 至 ${endD})\n\n`;
-        text += `| 日期 | 总市值(亿) | 流通市值(亿) | 换手率% | 换手率(自由)% | PE | PE(TTM) | PB |\n`;
-        text += `|------|-----------|------------|--------|------------|----|---------|----|  \n`;
-        sorted.forEach(r => {
-          const mv = (v: any) => v != null ? (parseFloat(v) / 1e8).toFixed(2) : 'N/A';
-          const n2 = (v: any) => v != null ? parseFloat(v).toFixed(2) : 'N/A';
-          text += `| ${r.trade_date} | ${mv(r.total_mv)} | ${mv(r.float_mv)} | ${n2(r.turnover_rate)} | ${n2(r.turnover_rate_f)} | ${n2(r.pe)} | ${n2(r.pe_ttm)} | ${n2(r.pb)} |\n`;
-        });
-        text += `\n---\n*数据来源: Tushare index_dailybasic*`;
-        return { content: [{ type: 'text', text }] };
-      }
-
-      if (args.data_type === 'weekly' || args.data_type === 'monthly' || args.data_type === 'global') {
-        const today = new Date();
-        const defaultEnd = today.toISOString().slice(0, 10).replace(/-/g, '');
-        const oneYearAgo = new Date(); oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-        const defaultStart = oneYearAgo.toISOString().slice(0, 10).replace(/-/g, '');
-        const config = getIndexHistoryConfig(args.data_type);
-        const { data } = await callTushare(
-          config.apiName,
-          {
-            ts_code: args.code,
-            start_date: args.start_date || defaultStart,
-            end_date: args.end_date || defaultEnd,
-          },
-          config.fields
-        );
-        if (!data.length) throw new Error(`未找到指数${args.code}的${config.title}数据`);
-        return { content: [{ type: 'text', text: formatIndexHistory(data, args.code, config.title, config.apiName) }] };
-      }
-
-      // 默认参数设置
-      const today = new Date();
-      const defaultEndDate = today.toISOString().slice(0, 10).replace(/-/g, '');
-      
-      const oneMonthAgo = new Date();
-      oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-      const defaultStartDate = oneMonthAgo.toISOString().slice(0, 10).replace(/-/g, '');
-      
-      // 构建请求参数
-      const params = {
-        api_name: "index_daily",
-        token: TUSHARE_API_KEY,
-        params: {
-          ts_code: args.code,
-          start_date: args.start_date || defaultStartDate,
-          end_date: args.end_date || defaultEndDate
-        },
-        fields: "ts_code,trade_date,open,high,low,close,pre_close,change,pct_chg,vol,amount"
-      };
-      
-      // 设置请求超时
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), TUSHARE_CONFIG.TIMEOUT);
-      
-      try {
-        console.log(`请求Tushare API: ${params.api_name}，参数:`, params.params);
-        
-        // 发送请求
-        const response = await fetch(TUSHARE_API_URL, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify(params),
-          signal: controller.signal
-        });
-        
-        if (!response.ok) {
-          throw new Error(`Tushare API请求失败: ${response.status}`);
-        }
-        
-        const data = await response.json();
-        
-        // 处理响应数据
-        if (data.code !== 0) {
-          throw new Error(`Tushare API错误: ${data.msg}`);
-        }
-        
-        // 确保data.data和data.data.items存在
-        if (!data.data || !data.data.items || data.data.items.length === 0) {
-          throw new Error(`未找到指数${args.code}的数据`);
-        }
-        
-        // 获取字段名
-        const fields = data.data.fields;
-        
-        // 将数据转换为对象数组
-        const indexData = data.data.items.map((item: any) => {
-          const result: Record<string, any> = {};
-          fields.forEach((field: string, index: number) => {
-            result[field] = item[index];
-          });
-          return result;
-        });
-        
-        indexData.sort((left: any, right: any) => String(right.trade_date).localeCompare(String(left.trade_date)));
-
-        // 区间涨跌幅 = 最后收盘 / 首日的昨收 − 1，这样首日的涨跌也计入
-        const base = parseNumber(indexData[indexData.length - 1]?.pre_close);
-        const last = parseNumber(indexData[0]?.close);
-        const change = base && last !== undefined ? (last / base - 1) * 100 : undefined;
-        const size = change === undefined ? '' : `${Math.abs(change).toFixed(2)}%`;
-        const direction = change === undefined ? '' : change > 0 ? '上涨' : change < 0 ? '下跌' : '持平';
-        const trend = change === undefined ? '缺少昨收，无法计算' : change === 0 ? '持平' : `${direction} ${size}`;
-        const trendAnalysis = change ? `在此期间，${args.code}整体呈${direction}趋势，累计${change > 0 ? '涨' : '跌'}幅达${size}（以首日昨收为基准）。` : '';
-        
-        // 格式化输出日期范围
-        const startDate = indexData[indexData.length - 1]?.trade_date || args.start_date || defaultStartDate;
-        const endDate = indexData[0]?.trade_date || args.end_date || defaultEndDate;
-
-        // 表格格式输出
-        let tableOutput = `# ${args.code}指数日线行情 (${startDate} 至 ${endDate})\n\n`;
-        tableOutput += `## 期间走势: ${trend}\n${trendAnalysis}\n\n`;
-        tableOutput += `| 日期 | 开盘 | 最高 | 最低 | 收盘 | 涨跌 | 涨跌幅% | 成交量(手) | 成交额(千元) |\n`;
-        tableOutput += `|------|------|------|------|------|------|---------|-----------|------------|\n`;
-        indexData.forEach((d: Record<string, any>) => {
-          tableOutput += `| ${d.trade_date} | ${d.open} | ${d.high} | ${d.low} | ${d.close} | ${d.change} | ${d.pct_chg} | ${d.vol} | ${d.amount} |\n`;
-        });
-
-        return {
-          content: [{ type: "text", text: tableOutput }]
-        };
-      } finally {
-        clearTimeout(timeoutId);
-      }
+      const dataType = normalizeOptionalEnumInput(args.data_type, INDEX_DATA_TYPES, 'data_type') ?? 'daily';
+      if (dataType in TITLES) return await history(code, dataType, args);
+      if (args.indicators) throw invalidInput(`data_type=${dataType} 没有K线，不能算技术指标，请去掉 indicators`);
+      if (dataType === 'basic') return await profile(code);
+      const { start, end } = dateRange(args, 'index');
+      return await valuation(code, start, end);
     } catch (error) {
-      console.error("获取指数数据失败:", error);
-      const message = error instanceof InvalidToolInputError
-        ? '输入参数无效，请按支持格式提交指数代码和数据类型。'
-        : '暂时无法获取指数数据，请稍后重试并检查参数。';
-      
-      return failed(error, {
-        content: [
-          {
-            type: "text",
-            text: `# 获取指数数据失败\n\n${message}\n\n请检查指数代码是否正确，常用指数代码：\n- 上证指数: 000001.SH\n- 深证成指: 399001.SZ\n- 创业板指: 399006.SZ\n- 沪深300: 000300.SH\n- 中证500: 000905.SH`
-          }
-        ]
-      });
+      console.error('获取指数数据失败:', error);
+      return failed(error, text('# 获取指数数据失败\n\n请检查指数代码和日期。'));
     }
-  }
-}; 
-
-function getIndexHistoryConfig(dataType: string) {
-  if (dataType === 'weekly') {
-    return {
-      apiName: 'index_weekly',
-      title: '周线行情',
-      fields: 'ts_code,trade_date,close,open,high,low,pre_close,change,pct_chg,vol,amount'
-    };
-  }
-  if (dataType === 'monthly') {
-    return {
-      apiName: 'index_monthly',
-      title: '月线行情',
-      fields: 'ts_code,trade_date,close,open,high,low,pre_close,change,pct_chg,vol,amount'
-    };
-  }
-  return {
-    apiName: 'index_global',
-    title: '国际主要指数日线行情',
-    fields: 'ts_code,trade_date,open,close,high,low,pre_close,change,pct_chg,swing,vol,amount'
-  };
-}
-
-function formatIndexHistory(data: Record<string, any>[], code: string, title: string, apiName: string): string {
-  const sorted = [...data].sort((a, b) => (b.trade_date || '').localeCompare(a.trade_date || ''));
-  const startDate = sorted[sorted.length - 1]?.trade_date || '';
-  const endDate = sorted[0]?.trade_date || '';
-  const hasSwing = sorted.some(r => r.swing !== undefined && r.swing !== null && r.swing !== '');
-
-  let text = `# ${code} 指数${title} (${startDate} 至 ${endDate})\n\n`;
-  text += hasSwing
-    ? `| 日期 | 开盘 | 最高 | 最低 | 收盘 | 涨跌 | 涨跌幅% | 振幅% | 成交量 | 成交额 |\n`
-    : `| 日期 | 开盘 | 最高 | 最低 | 收盘 | 涨跌 | 涨跌幅% | 成交量 | 成交额 |\n`;
-  text += hasSwing
-    ? `|------|------|------|------|------|------|---------|-------|--------|--------|\n`
-    : `|------|------|------|------|------|------|---------|--------|--------|\n`;
-  sorted.forEach(r => {
-    const n = (v: any) => v !== undefined && v !== null && v !== '' ? String(v) : 'N/A';
-    text += hasSwing
-      ? `| ${n(r.trade_date)} | ${n(r.open)} | ${n(r.high)} | ${n(r.low)} | ${n(r.close)} | ${n(r.change)} | ${n(r.pct_chg)} | ${n(r.swing)} | ${n(r.vol)} | ${n(r.amount)} |\n`
-      : `| ${n(r.trade_date)} | ${n(r.open)} | ${n(r.high)} | ${n(r.low)} | ${n(r.close)} | ${n(r.change)} | ${n(r.pct_chg)} | ${n(r.vol)} | ${n(r.amount)} |\n`;
-  });
-  text += `\n---\n*数据来源: Tushare ${apiName}*`;
-  return text;
-}
+  },
+};

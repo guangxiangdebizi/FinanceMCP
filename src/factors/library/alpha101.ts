@@ -3,8 +3,9 @@ import { defineFactors } from '../definition.js';
 /**
  * Z. Kakushadze, "101 Formulaic Alphas", Wilmott 84 (2016), arXiv:1601.00991, Appendix A, in this
  * library's notation. The paper states that WorldQuant LLC retains the rights to the formulas.
- * As the paper defines it, adv{d} is average turnover and a fractional window is rounded down.
- * Index 0 is Alpha#1.
+ * As the paper defines it, adv{d} is average daily dollar volume and a fractional window is rounded
+ * down. Where a formula compares volume with adv{d}, volume is turnover too; shares against money
+ * would only measure the price. Index 0 is Alpha#1.
  */
 const FORMULAS: readonly string[] = [
   'rank(ts_argmax(signedpower(returns<0 ? std(returns,20) : close,2),5))-0.5',
@@ -13,7 +14,7 @@ const FORMULAS: readonly string[] = [
   '-ts_rank(rank(low),9)',
   'rank(open-mean(vwap,10))*(-abs(rank(close-vwap)))',
   '-corr(open,volume,10)',
-  'adv20<volume ? (-ts_rank(abs(delta(close,7)),60))*sign(delta(close,7)) : -1',
+  'adv20<amount ? (-ts_rank(abs(delta(close,7)),60))*sign(delta(close,7)) : -1',
   '-rank(sum(open,5)*sum(returns,5)-delay(sum(open,5)*sum(returns,5),10))',
   '0<ts_min(delta(close,1),5) ? delta(close,1) : ts_max(delta(close,1),5)<0 ? delta(close,1) : -delta(close,1)',
   'rank(0<ts_min(delta(close,1),4) ? delta(close,1) : ts_max(delta(close,1),4)<0 ? delta(close,1) : -delta(close,1))',
@@ -23,11 +24,11 @@ const FORMULAS: readonly string[] = [
   '(-rank(delta(returns,3)))*corr(open,volume,10)',
   '-sum(rank(corr(rank(high),rank(volume),3)),3)',
   '-rank(cov(rank(high),rank(volume),5))',
-  '(-rank(ts_rank(close,10)))*rank(delta(delta(close,1),1))*rank(ts_rank(volume/adv20,5))',
+  '(-rank(ts_rank(close,10)))*rank(delta(delta(close,1),1))*rank(ts_rank(amount/adv20,5))',
   '-rank(std(abs(close-open),5)+(close-open)+corr(close,open,10))',
   '(-sign(close-delay(close,7)+delta(close,7)))*(1+rank(1+sum(returns,250)))',
   '(-rank(open-delay(high,1)))*rank(open-delay(close,1))*rank(open-delay(low,1))',
-  'mean(close,8)+std(close,8)<mean(close,2) ? -1 : mean(close,2)<mean(close,8)-std(close,8) ? 1 : 1<volume/adv20 || volume/adv20==1 ? 1 : -1',
+  'mean(close,8)+std(close,8)<mean(close,2) ? -1 : mean(close,2)<mean(close,8)-std(close,8) ? 1 : 1<amount/adv20 || amount/adv20==1 ? 1 : -1',
   '-(delta(corr(high,volume,5),5)*rank(std(close,20)))',
   'mean(high,20)<high ? -delta(high,2) : 0',
   'delta(mean(close,100),100)/delay(close,100)<0.05 || delta(mean(close,100),100)/delay(close,100)==0.05 ? -(close-ts_min(close,100)) : -delta(close,3)',
@@ -45,15 +46,15 @@ const FORMULAS: readonly string[] = [
   '2.21*rank(corr(close-open,delay(volume,1),15))+0.7*rank(open-close)+0.73*rank(ts_rank(delay(-returns,6),5))+rank(abs(corr(vwap,adv20,6)))+0.6*rank((mean(close,200)-open)*(close-open))',
   'rank(corr(delay(open-close,1),close,200))+rank(open-close)',
   '(-rank(ts_rank(close,10)))*rank(close/open)',
-  '(-rank(delta(close,7)*(1-rank(wma(volume/adv20,9)))))*(1+rank(sum(returns,250)))',
+  '(-rank(delta(close,7)*(1-rank(wma(amount/adv20,9)))))*(1+rank(sum(returns,250)))',
   '(-rank(std(high,10)))*corr(high,volume,10)',
   '(high*low)^0.5-vwap',
   'rank(vwap-close)/rank(vwap+close)',
-  'ts_rank(volume/adv20,20)*ts_rank(-delta(close,7),8)',
+  'ts_rank(amount/adv20,20)*ts_rank(-delta(close,7),8)',
   '-corr(high,rank(volume),5)',
   '-(rank(mean(delay(close,5),20))*corr(close,volume,2)*rank(corr(sum(close,5),sum(close,20),2)))',
   '0.25<(delay(close,20)-delay(close,10))/10-(delay(close,10)-close)/10 ? -1 : (delay(close,20)-delay(close,10))/10-(delay(close,10)-close)/10<0 ? 1 : -(close-delay(close,1))',
-  'rank(1/close)*volume/adv20*(high*rank(high-close)/mean(high,5))-rank(vwap-delay(vwap,5))',
+  'rank(1/close)*amount/adv20*(high*rank(high-close)/mean(high,5))-rank(vwap-delay(vwap,5))',
   'indneutralize(corr(delta(close,1),delta(delay(close,1),1),250)*delta(close,1)/close,subindustry)/sum((delta(close,1)/delay(close,1))^2,250)',
   '(delay(close,20)-delay(close,10))/10-(delay(close,10)-close)/10<-0.1 ? 1 : -(close-delay(close,1))',
   '-ts_max(rank(corr(rank(volume),rank(vwap),5)),5)',
@@ -106,14 +107,21 @@ const FORMULAS: readonly string[] = [
   '-(rank(wma(delta(indneutralize(low*0.721001+vwap*(1-0.721001),industry),3),20))-ts_rank(wma(ts_rank(corr(ts_rank(low,7),ts_rank(adv60,17),4),18),15),6))',
   'rank(wma(corr(vwap,sum(adv5,26),4),7))-rank(wma(ts_rank(ts_argmin(corr(rank(open),rank(adv15),20),8),6),8))',
   '-(rank(corr(sum((high+low)/2,19),sum(adv60,19),8))<rank(corr(low,volume,6)))',
-  '-((1.5*scale(indneutralize(indneutralize(rank((close-low-(high-close))/(high-low)*volume),subindustry),subindustry))-scale(indneutralize(corr(close,rank(adv20),5)-rank(ts_argmin(close,30)),subindustry)))*(volume/adv20))',
+  '-((1.5*scale(indneutralize(indneutralize(rank((close-low-(high-close))/(high-low)*amount),subindustry),subindustry))-scale(indneutralize(corr(close,rank(adv20),5)-rank(ts_argmin(close,30)),subindustry)))*(amount/adv20))',
   '(close-open)/(high-low+0.001)',
 ];
+
+const MONEY_CONSTANT = '公式里有固定金额常数，只适用于股票';
+const SAME_DAY = '论文按当天收盘价成交设计（delay-0）';
+const NOTES: Readonly<Record<number, string>> = {
+  42: SAME_DAY, 46: MONEY_CONSTANT, 48: SAME_DAY, 49: MONEY_CONSTANT, 51: MONEY_CONSTANT, 53: SAME_DAY, 54: SAME_DAY,
+  56: '需要总市值', 101: MONEY_CONSTANT,
+};
 
 export const ALPHA101 = defineFactors('wq101', FORMULAS.map((formula, index) => ({
   id: `wq${index + 1}`,
   title: `WorldQuant Alpha#${index + 1}`,
   formula,
   outputs: ':number',
-  note: '数值越大，论文预期之后的收益越高',
+  note: ['数值越大，论文预期之后的收益越高', NOTES[index + 1], formula.includes('indneutralize') && '需要行业分类'].filter(Boolean).join('；'),
 })));

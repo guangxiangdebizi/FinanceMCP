@@ -1,7 +1,7 @@
 /** Turns formulas into a graph of resolved operations: names checked, windows fixed, history counted. */
 import type { FactorDefinition } from './definition.js';
 import { baseField, derivedField, FIELD_NAMES } from './fields.js';
-import { findOperator, OPERATOR_NAMES, type Operator } from './operators.js';
+import { findOperator, OPERATOR_NAMES, readsFuture, type Operator } from './operators.js';
 import { FormulaError, parseFormula, type Expression, type Statement } from './syntax.js';
 
 export type Node =
@@ -174,8 +174,18 @@ export class Compiler {
     const numeric = nodes.every(node => node.kind === 'constant');
     const factor = this.lookup(name);
     if (factor && (numeric || !operator)) return this.pick(factor, this.instantiate(factor, nodes));
-    if (operator) return this.apply(operator, args, scope, nodes);
+    if (operator) {
+      this.assertPairwise(operator, args);
+      return this.apply(operator, args, scope, nodes);
+    }
     throw this.unknown(name, []);
+  }
+
+  /** MAX(X,5) compares with 5 in TongDaXin and is the 5-day maximum in the WorldQuant paper. Both are common, so neither is guessed. */
+  private assertPairwise({ names: [name] }: Operator, args: readonly Expression[]): void {
+    const [, second] = args;
+    if (!['max', 'min'].includes(name) || args.length !== 2 || second.kind !== 'number' || !second.whole || second.value < 2) return;
+    throw new FormulaError(`${name}(x,${second.value}) 有两种读法：${second.value} 日内的最${name === 'max' ? '大' : '小'}值写 ts_${name}(x,${second.value})，和数字 ${second.value} 比较写 ${name}(x,${second.value}.0)`);
   }
 
   /** `rsi(14)` reads the price; `rsi(volume,14)` reads its first argument instead of the close. */
@@ -249,6 +259,7 @@ export class Compiler {
   }
 
   private unknown(name: string, locals: readonly string[]): FormulaError {
+    if (readsFuture(name)) return new FormulaError(`${name} 会用到之后的K线，算出来的信号当时并不存在，不支持`);
     const hints = nearest(name, [...locals, ...OPERATOR_NAMES, ...FIELD_NAMES, ...this.names()]);
     return new FormulaError(`不认识“${name}”${hints.length ? `，是不是想写 ${hints.join('、')}` : '，可用 factors.list 查名称'}`);
   }
@@ -295,7 +306,7 @@ export function needsUniverse(nodes: readonly Node[]): boolean {
   return inOrder(nodes).some(node => node.kind === 'apply' && node.operator.scope === 'cross');
 }
 
-/** The level depends on the first bar, so only its direction can be read. */
+/** The level depends on the first bar, so only its change can be read. */
 export function isCumulative(nodes: readonly Node[]): boolean {
   return inOrder(nodes).some(node => node.kind === 'apply' && node.operator.scope === 'time' && Boolean(node.operator.cumulative?.(node.numbers)));
 }

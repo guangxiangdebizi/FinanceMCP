@@ -47,6 +47,8 @@ export interface FactorDefinition {
   readonly outputs: readonly Output[];
   readonly formula?: string;
   readonly native?: NativeFactor;
+  /** Sums up from the first bar inside, but takes a difference at the end, so the start does not show. */
+  readonly settles?: true;
   /** Relation the parameters must satisfy, with the wording of the error. */
   readonly check?: { readonly test: (params: readonly number[]) => boolean; readonly message: string };
   /** How to read it, and where definitions differ. */
@@ -65,6 +67,7 @@ export interface FactorDraft {
   /** "dif:MACD_DIF:price dea:MACD_DEA:price", or just ":price" for a single unnamed output. */
   readonly outputs?: string;
   readonly check?: FactorDefinition['check'];
+  readonly settles?: true;
   readonly note: string;
 }
 

@@ -2,6 +2,7 @@ import { toStockDataMinutesArgs } from '../../tools/stockDataDetail/minutesReque
 import { toStockDataArgs } from '../../tools/stockDataDetail/request.js';
 import { BUILTIN_FAILURE_REASONS, runBuiltinTool, type ToolRunner } from '../builtin.js';
 import { TUSHARE_CREDENTIAL, withTushareToken } from './config.js';
+import { MARKETS } from './quotes.js';
 import { blockTrade } from './tools/blockTrade.js';
 import { companyPerformance } from './tools/companyPerformance.js';
 import { companyPerformance_hk } from './tools/companyPerformance_hk.js';
@@ -24,11 +25,8 @@ import { STOCK_MARKET_TYPES } from '../../utils/inputValidation.js';
 import { matchesCapability, type Capability, type SourceProvider } from '../extension.js';
 
 const capabilities: Capability[] = [
-  { tool: 'stock_data', when: { market_type: ['cn'] } },
-  { tool: 'stock_data', when: {
-    market_type: STOCK_MARKET_TYPES.filter(m => m !== 'crypto' && m !== 'cn'),
-    timeframe: ['daily', undefined],
-  } },
+  { tool: 'stock_data', when: { market_type: STOCK_MARKET_TYPES.filter(market => MARKETS[market]?.factor) } },
+  { tool: 'stock_data', when: { market_type: STOCK_MARKET_TYPES.filter(market => MARKETS[market] && !MARKETS[market].factor), adjust: ['none', undefined] } },
   { tool: 'stock_data_minutes', when: { market_type: ['cn'] } },
 ];
 
@@ -40,6 +38,7 @@ const RUNNERS: Readonly<Record<string, ToolRunner>> = {
     start_date: args.start_date ? String(args.start_date) : undefined,
     end_date: args.end_date ? String(args.end_date) : undefined,
     data_type: args.data_type ? String(args.data_type) : undefined,
+    indicators: args.indicators ? String(args.indicators) : undefined,
   }),
   macro_econ: args => macroEcon.run({
     indicator: String(args.indicator),

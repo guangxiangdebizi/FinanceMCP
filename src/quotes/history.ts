@@ -7,25 +7,34 @@ export interface TimedRow {
   readonly time: string;
 }
 
+export interface Fetched<Row> {
+  readonly rows: readonly Row[];
+  /** The source holds more rows of the range than it returned. */
+  readonly truncated?: boolean;
+}
+
 export interface HistoryQuery<Row extends TimedRow> {
   /** Everything that decides the content: source, access scope, interface, code. */
   readonly key: string;
   /** YYYYMMDD, both ends included. */
   readonly start: string;
   readonly end: string;
-  /** Last day that can no longer change. Later days are always fetched again. */
+  /** Last day whose session is over. Later days are always fetched again. */
   readonly finalUntil: string;
-  fetch(start: string, end: string): Promise<readonly Row[]>;
+  fetch(start: string, end: string): Promise<Fetched<Row>>;
 }
 
 type Range = readonly [start: string, end: string];
 interface Stored<Row> {
+  readonly created: number;
   readonly ranges: readonly Range[];
   readonly rows: readonly Row[];
 }
 
 /** Sources correct old figures now and then, so stored days are fetched again after a month. */
 const MAX_AGE_MS = 30 * 86_400_000;
+/** A source may publish a day late. A recent day without a row counts as fetched only after this many days. */
+const PUBLICATION_DAYS = 10;
 
 export function missingRanges([start, end]: Range, covered: readonly Range[]): Range[] {
   const gaps: Range[] = [];
@@ -64,24 +73,39 @@ async function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function readHistory<Row extends TimedRow>(store: FileStore | undefined, query: HistoryQuery<Row>): Promise<readonly Row[]> {
+const dayOf = (row: TimedRow) => row.time.slice(0, 8);
+const earliest = (...days: string[]) => days.reduce((a, b) => (a < b ? a : b));
+const latest = (...days: string[]) => days.reduce((a, b) => (a > b ? a : b));
+
+export async function readHistory<Row extends TimedRow>(store: FileStore | undefined, query: HistoryQuery<Row>): Promise<Fetched<Row>> {
   const { key, start, end, finalUntil } = query;
-  const within = (rows: readonly Row[]) => rows.filter(row => row.time.slice(0, 8) >= start && row.time.slice(0, 8) <= end);
-  if (!store) return within(await query.fetch(start, end));
+  const within = (rows: readonly Row[]) => rows.filter(row => dayOf(row) >= start && dayOf(row) <= end).sort((a, b) => (a.time < b.time ? -1 : 1));
+  if (!store) {
+    const { rows, truncated } = await query.fetch(start, end);
+    return { rows: within(rows), truncated };
+  }
 
   return inTurn(key, async () => {
-    const entry = await store.read<Stored<Row>>(key);
-    const stored = entry && Date.now() - entry.savedAt < MAX_AGE_MS ? entry.value : { ranges: [], rows: [] };
+    const entry = (await store.read<Stored<Row>>(key))?.value;
+    const stored = entry && Date.now() - entry.created < MAX_AGE_MS ? entry : { created: Date.now(), ranges: [], rows: [] };
     const gaps = missingRanges([start, end], stored.ranges);
-    if (gaps.length === 0) return within(stored.rows);
+    if (gaps.length === 0) return { rows: within(stored.rows) };
 
     const rows = new Map(stored.rows.map(row => [row.time, row]));
-    for (const [from, to] of gaps) for (const row of await query.fetch(from, to)) rows.set(row.time, row);
-    const all = [...rows.values()].sort((a, b) => (a.time < b.time ? -1 : 1));
-    const settled = gaps.flatMap(([from, to]): Range[] => (from > finalUntil ? [] : [[from, to < finalUntil ? to : finalUntil]]));
-    if (settled.length > 0) {
-      await store.write(key, { ranges: joinRanges([...stored.ranges, ...settled]), rows: all.filter(row => row.time.slice(0, 8) <= finalUntil) });
+    const settled: Range[] = [];
+    let truncated = false;
+    for (const [from, to] of gaps) {
+      const fetched = await query.fetch(from, to);
+      fetched.rows.forEach(row => rows.set(row.time, row));
+      truncated ||= Boolean(fetched.truncated);
+      const until = earliest(to, finalUntil, latest(addDays(finalUntil, -PUBLICATION_DAYS), ...fetched.rows.map(dayOf)));
+      if (!fetched.truncated && until >= from) settled.push([from, until]);
     }
-    return within(all);
+    if (settled.length > 0) {
+      const ranges = joinRanges([...stored.ranges, ...settled]);
+      const known = [...rows.values()].filter(row => ranges.some(([from, to]) => dayOf(row) >= from && dayOf(row) <= to));
+      await store.write(key, { created: stored.created, ranges, rows: known });
+    }
+    return { rows: within([...rows.values()]), truncated };
   });
 }

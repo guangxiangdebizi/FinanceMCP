@@ -8,7 +8,7 @@ import { runCryptoMinutes } from './minutes.js';
 import { matchesCapability, type Capability, type SourceProvider } from '../extension.js';
 
 const capabilities: Capability[] = [
-  { tool: 'stock_data', when: { market_type: ['crypto'], timeframe: ['daily', undefined] } },
+  { tool: 'stock_data', when: { market_type: ['crypto'], adjust: ['none', undefined] } },
   { tool: 'stock_data_minutes', when: { market_type: ['crypto'] } },
 ];
 

@@ -8,14 +8,19 @@ interface Session {
   readonly minutes: number;
   /** Trading days in a year, the convention for annualising. */
   readonly days: number;
+  /** Shares in one 手. Hong Kong's board lots differ by company, elsewhere there are none. */
+  readonly lot: number;
 }
 
-const MAINLAND: Session = { zone: 'Asia/Shanghai', close: '15:30', minutes: 240, days: 252 };
+const MAINLAND: Session = { zone: 'Asia/Shanghai', close: '15:30', minutes: 240, days: 252, lot: 100 };
 const SESSIONS: Readonly<Record<string, Session>> = {
-  hk: { zone: 'Asia/Hong_Kong', close: '16:10', minutes: 330, days: 252 },
-  us: { zone: 'America/New_York', close: '16:00', minutes: 390, days: 252 },
-  fx: { zone: 'America/New_York', close: '17:00', minutes: 1440, days: 260 },
-  crypto: { zone: 'UTC', close: '24:00', minutes: 1440, days: 365 },
+  futures: { ...MAINLAND, lot: 1 },
+  options: { ...MAINLAND, lot: 1 },
+  convertible_bond: { ...MAINLAND, lot: 10 },
+  hk: { zone: 'Asia/Hong_Kong', close: '16:10', minutes: 330, days: 252, lot: 1 },
+  us: { zone: 'America/New_York', close: '16:00', minutes: 390, days: 252, lot: 1 },
+  fx: { zone: 'America/New_York', close: '17:00', minutes: 1440, days: 260, lot: 1 },
+  crypto: { zone: 'UTC', close: '24:00', minutes: 1440, days: 365, lot: 1 },
 };
 
 export function sessionOf(market: string): Session {
@@ -61,6 +66,13 @@ const DAY = 86_400_000;
 
 export function addDays(date: string, days: number): string {
   return new Date(toUtc(date) + days * DAY).toISOString().slice(0, 10).replaceAll('-', '');
+}
+
+/** One month before 31 March is the last day of February, not 3 March. */
+export function addMonths(date: string, months: number): string {
+  const [year, month, day] = [date.slice(0, 4), date.slice(4, 6), date.slice(6, 8)].map(Number);
+  const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month - 1 + months, Math.min(day, lastDay))).toISOString().slice(0, 10).replaceAll('-', '');
 }
 
 export function daysBetween(from: string, to: string): number {
