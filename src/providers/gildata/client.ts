@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto';
+import { retryAfterMs } from '../../utils/retryAfter.js';
 import { ProviderContext, ProviderError, ProviderErrorKind } from '../types.js';
 
 export const GILDATA_CREDENTIAL = {
@@ -98,13 +99,6 @@ function parseEnvelope(raw: string, contentType: string, id: number): Record<str
       .join('\n'))
     .map(parseJson)
     .find((message): message is Record<string, unknown> => isRecord(message) && message.id === id);
-}
-
-function retryAfter(response: Response): number | undefined {
-  const value = response.headers.get('retry-after')?.trim();
-  if (!value) return undefined;
-  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
-  return Number.isFinite(ms) ? Math.max(0, ms) : undefined;
 }
 
 async function readLimited(response: Response, limit: number): Promise<string> {
@@ -263,7 +257,7 @@ export class GildataClient {
         ?? (status && new ProviderError(status.kind, status.message))
         ?? new ProviderError('unavailable', `聚源返回错误（HTTP ${response.status}${code === undefined ? '' : `，JSON-RPC ${code}`}）`);
       if (failure.kind !== 'rate_limit') throw failure;
-      throw new ProviderError('rate_limit', failure.message, retryAfter(response));
+      throw new ProviderError('rate_limit', failure.message, retryAfterMs(response));
     }
     if (!isRecord(envelope?.result)) throw new ProviderError('invalid_response', '聚源响应格式无效');
     return envelope.result;

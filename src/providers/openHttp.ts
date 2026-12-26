@@ -1,4 +1,6 @@
+import { retryAfterMs } from '../utils/retryAfter.js';
 import { TtlCache } from '../utils/ttlCache.js';
+import { convertUnit } from '../utils/units.js';
 import { SERVER_VERSION } from '../version.js';
 import { ProviderError, type ProviderErrorKind } from './types.js';
 
@@ -12,6 +14,10 @@ export interface OpenRequestOptions {
 }
 
 const TIMEOUT_MS = 20_000;
+/** Before asking again when the server names no time. */
+const RETRY_DELAY_MS = 500;
+/** Two attempts and this wait fit into the 60 s after which MCP clients give up. A longer wait is reported instead. */
+const MAX_RETRY_WAIT_MS = 10_000;
 const MAX_BYTES = 6 * 1024 * 1024;
 const DEFAULT_TTL_MS = 30_000;
 const USER_AGENT = `finance-mcp/${SERVER_VERSION}`;
@@ -22,20 +28,32 @@ const cache = new TtlCache<{ readonly body: string; readonly staleAt: number }>(
 });
 const pending = new Map<string, Promise<string>>();
 
-const STATUS_RULES: readonly { from: number; to: number; kind: ProviderErrorKind; message: string }[] = [
+/** `transient` statuses mean "not now", so the request is sent once more. */
+const STATUS_RULES: readonly { from: number; to: number; kind: ProviderErrorKind; message: string; transient?: true }[] = [
   { from: 400, to: 400, kind: 'invalid_input', message: '拒绝了请求参数，请核对代码、日期等取值' },
   { from: 403, to: 403, kind: 'unavailable', message: '拒绝访问，可能是本机网络所在地区受限或请求过于频繁' },
   { from: 404, to: 404, kind: 'invalid_input', message: '没有这个标的或指标，请核对代码' },
   { from: 408, to: 408, kind: 'timeout', message: '请求超时' },
   { from: 410, to: 410, kind: 'unavailable', message: '已下线这个接口，请升级 FinanceMCP' },
-  { from: 429, to: 429, kind: 'rate_limit', message: '达到免费接口的频率限制，请稍后再试' },
+  { from: 418, to: 418, kind: 'rate_limit', message: '因请求过于频繁暂时封禁了本机网络' },
+  { from: 422, to: 422, kind: 'invalid_input', message: '拒绝了请求参数，请核对代码、日期等取值' },
+  { from: 429, to: 429, kind: 'rate_limit', message: '达到免费接口的频率限制', transient: true },
   { from: 451, to: 451, kind: 'unavailable', message: '不向本机网络所在地区提供数据' },
-  { from: 504, to: 504, kind: 'timeout', message: '请求超时' },
+  { from: 504, to: 504, kind: 'timeout', message: '请求超时', transient: true },
+  { from: 500, to: 599, kind: 'unavailable', message: '服务暂时不可用', transient: true },
 ];
 
-function statusError(label: string, status: number): ProviderError {
+/** `retryAfterMs` is set when asking again may help. */
+function statusError(label: string, response: Response): ProviderError {
+  const { status } = response;
   const rule = STATUS_RULES.find(item => status >= item.from && status <= item.to);
-  return new ProviderError(rule?.kind ?? 'unavailable', `${label} ${rule?.message ?? `服务暂时不可用（HTTP ${status}）`}`);
+  const asked = retryAfterMs(response);
+  const code = rule?.from === status ? '' : `（HTTP ${status}）`;
+  const when = asked === undefined ? '稍后' : ` ${Math.ceil(convertUnit(asked, '毫秒', '秒'))} 秒后`;
+  const advice = rule?.transient || asked !== undefined ? `，请${when}再试` : '';
+  return new ProviderError(
+    rule?.kind ?? 'unavailable', `${label} ${rule?.message ?? '没有正常返回'}${code}${advice}`, asked ?? (rule?.transient && RETRY_DELAY_MS),
+  );
 }
 
 async function readLimited(response: Response, label: string): Promise<string> {
@@ -49,7 +67,7 @@ async function readLimited(response: Response, label: string): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function load(url: string, { label, headers }: OpenRequestOptions): Promise<string> {
+async function attempt(url: string, { label, headers }: OpenRequestOptions): Promise<string> {
   try {
     const response = await fetch(url, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/json, text/csv;q=0.9, */*;q=0.5', ...headers },
@@ -57,13 +75,25 @@ async function load(url: string, { label, headers }: OpenRequestOptions): Promis
     });
     if (!response.ok) {
       await response.body?.cancel();
-      throw statusError(label, response.status);
+      throw statusError(label, response);
     }
     return await readLimited(response, label);
   } catch (error) {
     if (error instanceof ProviderError) throw error;
     if (error instanceof Error && error.name === 'TimeoutError') throw new ProviderError('timeout', `${label} 请求超时，请检查本机网络能否访问该服务`);
     throw new ProviderError('unavailable', `${label} 连接失败，请检查本机网络能否访问该服务`);
+  }
+}
+
+/** A timeout is not repeated: it has already used up the wait. */
+async function load(url: string, options: OpenRequestOptions): Promise<string> {
+  try {
+    return await attempt(url, options);
+  } catch (error) {
+    const wait = error instanceof ProviderError ? error.retryAfterMs : undefined;
+    if (wait === undefined || wait > MAX_RETRY_WAIT_MS) throw error;
+    await new Promise(resolve => setTimeout(resolve, Math.max(wait, RETRY_DELAY_MS)));
+    return attempt(url, options);
   }
 }
 

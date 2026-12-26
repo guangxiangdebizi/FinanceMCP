@@ -1,28 +1,9 @@
-import { readEnv } from '../../env.js';
-import { columns, createOpenProvider, DATE_PROPERTY, isoDate, limitProperty, matching, num, type OpenClient, type OpenEndpoint, query } from '../openCatalog.js';
+import { columns, createOpenProvider, DATE_PROPERTY, isoRange, limitProperty, num, type OpenEndpoint, query } from '../openCatalog.js';
 import { ProviderError } from '../types.js';
+import { CATEGORY, COMPANY, get, resolveCik } from './company.js';
+import { financialConcept } from './financialConcept.js';
 
-const CATEGORY = '美股公告与财报';
-const DAY = 86_400_000;
-const COMPANY = { type: 'string', maxLength: 20, description: '美股代码（如 AAPL）或 SEC 的 CIK 编号' };
-
-/** SEC asks automated clients to name a contact. Only the person running the server can supply one. */
-function headers(): Record<string, string> {
-  const agent = readEnv('SEC_USER_AGENT');
-  return agent && /^[\x20-\x7e]{3,200}$/.test(agent) ? { 'User-Agent': agent } : {};
-}
-
-const get = (client: OpenClient, url: string, ttlMs = 10 * 60 * 1000) => client.json(url, { headers: headers(), ttlMs });
-
-async function resolveCik(value: unknown, client: OpenClient): Promise<string> {
-  const company = matching(value, /^[A-Za-z0-9.-]{1,20}$/, '请填写美股代码或 CIK 编号').toUpperCase();
-  if (/^\d{1,10}$/.test(company)) return company.padStart(10, '0');
-  const ticker = company.replace('.', '-');
-  const body = await get(client, `https://efts.sec.gov/LATEST/search-index?${query({ keysTyped: ticker })}`, DAY);
-  const hit = (body.hits?.hits ?? []).find((item: any) => String(item._source?.tickers ?? '').toUpperCase().split(/[\s,]+/).includes(ticker));
-  if (!hit) throw new ProviderError('invalid_input', `SEC 没有代码为 ${ticker} 的公司，请核对代码或改用 CIK 编号`);
-  return String(hit._id).padStart(10, '0');
-}
+const DEFAULT_DAYS = 90;
 
 const filingUrl = (cik: string, accession: string, document: string) => (
   `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${accession.replace(/-/g, '')}/${document}`
@@ -44,7 +25,7 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     async run(args, client) {
       const cik = await resolveCik(args.company, client);
       const body = await get(client, `https://data.sec.gov/submissions/CIK${cik}.json`);
-      const recent = body.filings.recent;
+      const { recent } = body.filings;
       const form = args.form?.trim().toUpperCase();
       const rows = (recent.accessionNumber as string[]).map((accession, index) => ({
         filed: recent.filingDate[index],
@@ -54,6 +35,9 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
         items: recent.items[index],
         url: filingUrl(cik, accession, recent.primaryDocument[index]),
       })).filter(row => !form || row.form.toUpperCase() === form);
+      // The index covers a year or 1000 filings, whichever is more; for a large bank a year is over 20000.
+      const covered = `${recent.filingDate.at(-1)} 以来提交的 ${recent.accessionNumber.length} 份文件`;
+      if (rows.length === 0) throw new ProviderError('empty', `${body.name} 在 ${covered}中没有 ${form ?? '可列出的文件'}`);
       return {
         table: {
           title: `${body.name} 的 SEC 文件`,
@@ -61,66 +45,11 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
           rows: rows.slice(0, args.limit ?? 20),
           total: rows.length,
         },
-        notes: ['只检索最近约 1000 份文件'],
+        notes: [`只检索 ${covered}，更早的不在内`],
       };
     },
   },
-  {
-    name: 'financial_concept',
-    title: '美股财务科目历史数据',
-    summary: '一家美国上市公司某个财务科目的历年或历季数值，直接取自 SEC 的 XBRL 申报数据',
-    category: CATEGORY,
-    aliases: '美股 财报 营收 收入 净利润 总资产 现金流 每股收益 历史 sec xbrl revenue net income',
-    properties: {
-      company: COMPANY,
-      concept: {
-        type: 'string',
-        maxLength: 120,
-        description: 'us-gaap 科目名：NetIncomeLoss 净利润、RevenueFromContractWithCustomerExcludingAssessedTax 营收（旧科目 Revenues）、Assets 总资产、StockholdersEquity 股东权益、NetCashProvidedByUsedInOperatingActivities 经营现金流、EarningsPerShareDiluted 稀释每股收益',
-      },
-      period: { type: 'string', enum: ['annual', 'quarterly'], description: '年度或单季度，默认 annual；资产类科目是时点数，分别取年报和季报中的期末值' },
-      limit: limitProperty(10, 60),
-    },
-    required: ['company', 'concept'],
-    async run(args, client) {
-      const concept = matching(args.concept, /^[A-Za-z][A-Za-z0-9]{1,119}$/, 'concept 应为 us-gaap 科目英文名，如 NetIncomeLoss');
-      const cik = await resolveCik(args.company, client);
-      const body = await get(client, `https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/us-gaap/${concept}.json`).catch((error: unknown) => {
-        if (error instanceof ProviderError && error.kind === 'invalid_input') {
-          throw new ProviderError('invalid_input', `该公司没有申报科目 ${concept}，公司之间用的科目名可能不同，请换一个`);
-        }
-        throw error;
-      });
-      const [unit, facts] = (Object.entries(body.units ?? {})[0] ?? ['', []]) as [string, any[]];
-      const annual = (args.period ?? 'annual') === 'annual';
-      const inPeriod = (fact: any) => {
-        if (!fact.start) return annual ? /^(10-K|20-F|40-F)/.test(fact.form) && fact.fp === 'FY' : true;
-        const days = (Date.parse(fact.end) - Date.parse(fact.start)) / DAY;
-        return annual ? days > 340 && days < 390 : days > 75 && days < 105;
-      };
-      // One period is reported again in later filings; the last one filed includes any restatement.
-      const latest = new Map<string, any>();
-      for (const fact of facts.filter(inPeriod)) {
-        const key = `${fact.start ?? ''}/${fact.end}`;
-        const known = latest.get(key);
-        if (!known || fact.filed >= known.filed) latest.set(key, fact);
-      }
-      const rows = [...latest.values()].sort((left, right) => right.end.localeCompare(left.end));
-      return {
-        table: {
-          title: `${body.entityName}：${body.label ?? concept}`,
-          columns: columns(['end', '期末', 'date'], ['value', '数值', 'number', unit], ['start', '期初', 'date'], ['form', '来源文件'], ['filed', '提交日', 'date']),
-          rows: rows.slice(0, args.limit ?? 10).map(fact => ({ end: fact.end, value: num(fact.val), start: fact.start, form: fact.form, filed: fact.filed })),
-          total: rows.length,
-        },
-        notes: [
-          '同一期间被多次申报时取最后一次，已含重述',
-          ...(annual ? [] : ['第四季度通常不单独申报，需要用全年减去前三季度']),
-          '公司更换科目名后旧科目会停止更新，请留意最新期末日期',
-        ],
-      };
-    },
-  },
+  financialConcept,
   {
     name: 'full_text_search',
     title: '美股公告全文检索',
@@ -136,12 +65,14 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     },
     required: ['phrase'],
     async run(args, client) {
-      const end = args.end_date ? isoDate(args.end_date) : new Date().toISOString().slice(0, 10);
-      const start = args.start_date ? isoDate(args.start_date) : new Date(Date.parse(end) - 90 * DAY).toISOString().slice(0, 10);
+      const { start, end } = isoRange(args.start_date, args.end_date, DEFAULT_DAYS);
       const body = await get(client, `https://efts.sec.gov/LATEST/search-index?${query({
         q: `"${String(args.phrase).replace(/"/g, ' ').trim()}"`, forms: args.form?.trim().toUpperCase(), dateRange: 'custom', startdt: start, enddt: end,
       })}`);
-      const hits: any[] = body.hits?.hits ?? [];
+      // A failed search comes back as HTTP 200 with an error object and no hits.
+      if (!Array.isArray(body.hits?.hits)) throw new ProviderError('unavailable', 'SEC 全文检索这次没有完成，请稍后再试或缩小日期范围');
+      const hits: any[] = body.hits.hits;
+      const { value: total, relation } = body.hits.total ?? {};
       return {
         table: {
           title: `SEC 文件中的“${args.phrase}”（${start} 至 ${end}）`,
@@ -153,9 +84,9 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
             document: item.file_type,
             url: filingUrl(item.ciks[0], item.adsh, String(_id).split(':')[1]),
           })),
-          total: num(body.hits?.total?.value),
+          total: num(total),
         },
-        notes: ['按相关度排序，不是按时间'],
+        notes: ['按相关度排序，不是按时间', ...(relation === 'gte' ? [`命中数超过 ${total}，SEC 只给出这个下限`] : [])],
       };
     },
   },

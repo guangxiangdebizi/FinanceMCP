@@ -1,4 +1,4 @@
-import { validateAgainstSchema } from '../utils/jsonSchemaLite.js';
+import { isBlank, validateAgainstSchema } from '../utils/jsonSchemaLite.js';
 import { convertUnit, parseNumber } from '../utils/units.js';
 import { CatalogSearchIndex, type LocalCatalog } from './catalogSearch.js';
 import type { SourceProvider } from './extension.js';
@@ -22,6 +22,11 @@ export interface OpenEndpoint {
   readonly properties: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly required?: readonly string[];
   run(args: Readonly<Record<string, any>>, client: OpenClient): Promise<{ readonly table: DataTable; readonly notes?: readonly string[] }>;
+}
+
+/** For an answer that arrived but does not look as documented, such as a maintenance notice sent with HTTP 200. */
+function unreadable(label: string, cause: unknown): ProviderError {
+  return Object.assign(new ProviderError('invalid_response', `${label} 返回的内容与接口约定不符，请稍后再试`), { cause });
 }
 
 export function createOpenCatalog(id: string, label: string, endpoints: readonly OpenEndpoint[]): LocalCatalog {
@@ -55,6 +60,9 @@ export function createOpenCatalog(id: string, label: string, endpoints: readonly
       const { table, notes } = await endpoint.run(args, {
         json: (url, options) => getJson(url, { ...base, ...options }),
         text: (url, options) => getText(url, { ...base, ...options }),
+      }).catch(error => {
+        // Expected failures are ProviderErrors already. Anything else tripped over an answer of an unknown shape.
+        throw error instanceof ProviderError ? error : unreadable(label, error);
       });
       if (table.rows.length === 0) throw new ProviderError('empty', `${name} 没有符合条件的数据`);
       return { kind: 'tables', tables: [table], notes };
@@ -125,6 +133,22 @@ export function matching(value: unknown, pattern: RegExp, message: string): stri
 
 export const DATE_PROPERTY = (description: string) => ({ type: 'string', description: `${description}，格式 YYYY-MM-DD` });
 
+/** The pattern alone lets 2026-02-30 through, and upstreams answer that with anything from an error to an empty list. */
 export function isoDate(value: unknown): string {
-  return matching(value, /^\d{4}-\d{2}-\d{2}$/, '日期格式应为 YYYY-MM-DD');
+  const text = matching(value, /^\d{4}-\d{2}-\d{2}$/, '日期格式应为 YYYY-MM-DD');
+  const day = new Date(text);
+  if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== text) throw new ProviderError('invalid_input', `日期 ${text} 不存在`);
+  return text;
+}
+
+export function shiftDays(date: string, days: number): string {
+  return new Date(Date.parse(date) + convertUnit(days, '天', '毫秒')).toISOString().slice(0, 10);
+}
+
+/** Both ends checked and in order. The end defaults to today, the start to `days` before the end. */
+export function isoRange(start: unknown, end: unknown, days: number): { readonly start: string; readonly end: string } {
+  const last = isBlank(end) ? new Date().toISOString().slice(0, 10) : isoDate(end);
+  const first = isBlank(start) ? shiftDays(last, -days) : isoDate(start);
+  if (first > last) throw new ProviderError('invalid_input', `起始日 ${first} 晚于结束日 ${last}${isBlank(end) ? '（按 UTC 的今天）' : ''}`);
+  return { start: first, end: last };
 }
