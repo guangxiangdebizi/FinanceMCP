@@ -42,6 +42,7 @@
 > **v5.2.0** A searchable library of 610 indicator and factor definitions, custom formulas, screens, factor evaluation and a local cache. Also fixes quote units, statement versions, fund holdings and upstream error reporting.
 > **v5.3.0** MCP 2026-07-28 on HTTP and stdio, source-aware parameters in every profile, strict price adjustment, explicit empty-event results, batch catalog descriptions and Aave V3 USDC snapshots from Bitpont.
 > **v5.4.0** [Point-in-time research](docs/historical-research.md): filing-day cutoffs, exact statement comparisons and signal-date factor cohorts. Group returns use a new methodology; rerun older studies before comparing.
+> **v5.5.0** [Replay and audit](docs/historical-research.md#replay): freeze selected facts locally, verify the exact snapshot, check statement coverage and reconcile net income to operating cash flow. Rolling lists can now expire without backfilling gaps.
 
 > [!NOTE]
 > To share model prompt/KV-cache routing and conversation lineage across Trae, Cursor, Claude Code, and Codex, optionally run the standalone [`finance-cache-gateway`](./docs/cache-gateway.md). It uses a separate process, port, and configuration; existing MCP tools, stdio, and `/mcp` behavior remain unchanged when it is not enabled.
@@ -356,6 +357,18 @@ Pass the following to `data_api_call` to select the latest available filing as o
 For Chinese A shares, `company_performance` requires Tushare access, one symbol and an exact `period` to use `as_of`. It selects only returned consolidated statement versions. No fallback to a current-only feed or guarantee of complete revision history.
 
 Use `fundamentals.resolve_listing`, `fundamentals.snapshot` and `fundamentals.reconcile` through the catalog to work with your own mappings or observations. No additional key is required. Set `FINANCE_DISABLED=fundamentals` to disable. See the [input examples and research limitations](docs/historical-research.md).
+
+Inspect the following endpoints with `data_api_describe`, then use `data_api_call`.
+To opt out individually, set e.g. `FINANCE_DISABLED=fundamentals.cash_flow_bridge`.
+MCP does not store the records. The separate `finance-snapshot` CLI can freeze them locally when retention is permitted.
+
+| Catalog endpoint | Purpose |
+| --- | --- |
+| `fundamentals.audit` | Compare two supplied sets for one issuer and period. Check coverage, exact and rounding-only matches, differences and the balance equation. |
+| `fundamentals.current_ratio` | Divide current assets by current liabilities. A zero denominator produces no ratio. |
+| `fundamentals.cash_flow_bridge` | Reconcile consolidated net income to operating cash flow. Show the unexplained residual and optional changes between adjacent fiscal years. |
+
+The last two methods currently cover consolidated US-GAAP statements of nonfinancial companies only. See [worked examples](docs/historical-research.md#methods).
 
 ## 📊 Technical indicators
 

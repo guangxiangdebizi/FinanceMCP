@@ -73,6 +73,17 @@ gap. The final answer must cite a call by `ref` and match its source, date and
 status. The model must supply the answer; do not replace its value with the
 tool's value. Attach the trace in the harness, not in the model.
 
+Since v5.5.0, re-score **both** arms with the same scorer. For `multi_turn`,
+the harness must log `answer.turn` (the actual final response turn, starting
+at 1). A citation may reuse earlier evidence. For `multi_tool`, record
+`answer.supporting_refs`, e.g. `["r1"]` in addition to `answer.ref: "r2"`.
+These must cite successful data inputs at or before the cutoff. At least two
+distinct operations are required, counting catalog endpoints by name, not
+retries, search or describe. Missing proof fails the task; do not backfill
+old traces from the question. This checks trace structure, not whether the
+model reasoned from the inputs. The trace container remains research-eval/v1;
+the comparison output identifies the scorer as `evidence-chain/v2`.
+
 Store `answer: null` for no response. Set `failure` for an interrupted attempt.
 Input and output tokens cover the full task across turns; cost is in USD and
 elapsed time in milliseconds. Leave unobserved usage null or absent, not zero.

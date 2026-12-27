@@ -18,6 +18,7 @@ export interface SearchDocument {
 /** A catalog written in this repository. Its entries are known without a request and named "<source>.<interface>". */
 export interface LocalCatalog extends ProviderCatalog {
   readonly documents: readonly SearchDocument[];
+  readonly excluding?: (disabled: ReadonlySet<string>) => LocalCatalog;
   /** Whether the question names something this source computes, e.g. supertrend. Its descriptions cannot list hundreds of names. */
   readonly mentions?: (query: string) => boolean;
 }

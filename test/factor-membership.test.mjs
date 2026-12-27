@@ -61,6 +61,23 @@ test('visible histories respect publication, effective date, corrections and unk
   assert.deepEqual(prepare({ ...rolling, membership: [...rolling.membership, future] }), prepare(rolling));
 });
 
+test('expiry is inclusive, never resurrects a superseded list, and does not mask an exit price', async () => {
+  const short = { ...change, valid_through: sessions[2] };
+  const resume = { ...initial, published_on: sessions[3], effective_on: sessions[4] };
+  const args = { ...query, membership: [initial, short, resume] };
+  assert.deepEqual(prepare(args).membership.byDate, [0, 0, 1, -1, 2]);
+  const { panel, values: [rank] } = await evaluate(args, ['rank(close)']);
+  assert.equal(rank[1][2], 0.1);
+  assert.ok(rank.every(row => Number.isNaN(row[3])));
+  assert.equal(adjustedPrices('open', panel)[0][3], 110);
+  const result = await run(args);
+  assert.equal(result.tables[0].rows[0].signals, 40);
+  assert.match(result.notes.join(' '), /合计 1 个检验交易日名单未知/);
+  assert.match(result.notes.join(' '), /20240104、20240108/);
+  await assert.rejects(run({ ...args, start_date: sessions[3], membership: [initial, short] }), /没有已公布且有效/);
+  await assert.rejects(run({ ...args, membership: [{ ...short, valid_through: sessions[0] }] }), /valid_through/);
+});
+
 test('rolling membership precedes nested ranks and industry transforms without suppressing pre-entry price history', async () => {
   const { values: [rank, neutral, lagRank, lagClose] } = await evaluate(rolling, [
     'rank(close)', 'indneutralize(close,industry)', 'delay(rank(close),1)', 'delay(close,1)',

@@ -42,6 +42,7 @@
 > **v5.2.0** 新增 610 个可检索的指标与因子定义，支持自写公式、跨标的筛选、因子检验和本地缓存。修正行情单位、财报版本、基金持仓和上游错误提示。
 > **v5.3.0** HTTP 与 stdio 均支持 MCP 2026-07-28。各档位按可用数据源收窄参数，明确指定复权方式后不再静默降级。区分事件无记录和数据源未覆盖，目录支持批量查看入参。新增 Bitpont 的 Aave V3 USDC 快照对比。
 > **v5.4.0** [历史时点研究](docs/historical-research.md)：按披露日查财报、核对两份财务事实。因子分组在信号日锁定，支持自带历史股票池和交易日历。分组收益口径变更，不能直接拼接旧结果。
+> **v5.5.0** [财报复算](docs/historical-research.md#replay)：在本机冻结并校验选中的事实，批量核对缺列、差额与舍入区间，按原表逐项拆解净利与经营现金流的差额。滚动名单可声明最后有效日，缺档不回填。
 
 > [!NOTE]
 > 需要在 Trae、Cursor、Claude Code 和 Codex 之间共享模型 Prompt/KV-cache 路由及对话 lineage 时，可选启动独立的 [`finance-cache-gateway`](./docs/cache-gateway.md)。它使用单独的进程、端口和配置；不修改现有 MCP Tool、stdio 或 `/mcp` 接口，不启用时现有用法完全不变。
@@ -370,6 +371,16 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
 A 股 `company_performance` 的 `as_of` 需要 Tushare 权限、单个代码和 `period`。只在来源返回的正式合并报表版本中选取，不能证明历史完整。未覆盖时不回退成今天的最新版。
 
 本地目录 `fundamentals.resolve_listing`、`fundamentals.snapshot`、`fundamentals.reconcile` 分别匹配历史代码、按公开日和采集日重建快照、逐项核对口径。只使用调用方传入的记录，不需申请密钥；可用 `FINANCE_DISABLED=fundamentals` 关闭。详见[参数、样例和边界](docs/historical-research.md)。
+
+通过 `data_api_describe` 查看下列接口的入参，再用 `data_api_call` 调用。可单独关闭，例如 `FINANCE_DISABLED=fundamentals.cash_flow_bridge`。MCP 不写文件；有留存权限时，可另用本地命令 `finance-snapshot` 冻结快照。
+
+| 目录接口 | 用途 |
+| --- | --- |
+| `fundamentals.audit` | 对照同一主体、同一报告期的两组记录，区分精确相等、舍入区间重叠和实际差额，核对资产负债等式 |
+| `fundamentals.current_ratio` | 用流动资产和流动负债核算流动比率，分母为零不填值 |
+| `fundamentals.cash_flow_bridge` | 从合并净利逐项核到经营现金流，可对比相邻财年；单列缺失明细的残差 |
+
+后两项当前仅适用于非金融企业的 US-GAAP 合并口径。见[原表算例和可运行输入](docs/historical-research.md#methods)。
 
 ## 📊 技术指标
 

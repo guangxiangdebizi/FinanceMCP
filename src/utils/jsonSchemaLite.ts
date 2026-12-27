@@ -14,7 +14,7 @@ const TYPE_CHECKS: Readonly<Record<string, (value: unknown) => boolean>> = {
   null: value => value === null,
 };
 
-/** Blank strings and empty lists count as missing: upstream answers both with an empty table. */
+/** Blank strings and empty lists count as missing unless the schema opts into empty lists. */
 export function isBlank(value: unknown): boolean {
   return value === undefined
     || value === null
@@ -52,6 +52,10 @@ export function validateAgainstSchema(value: unknown, schema: Schema, path = '')
     const prefix = path ? `${path}.` : '';
     const required = Array.isArray(schema.required) ? schema.required.map(String) : [];
     for (const name of required) {
+      const property = properties?.[name];
+      const item = value[name];
+      if (Object.hasOwn(value, name) && Array.isArray(item) && item.length === 0
+        && isRecord(property) && property.type === 'array' && property.minItems === 0) continue;
       if (!Object.hasOwn(value, name) || isBlank(value[name])) errors.push(`缺少必填参数 ${prefix}${name}`);
     }
     for (const [name, item] of Object.entries(value)) {

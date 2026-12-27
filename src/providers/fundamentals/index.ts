@@ -1,35 +1,19 @@
-import { compareFacts, factCapabilities, normalizeFact, snapshot } from '../../financial/facts.js';
+import { compareFacts, normalizeFact } from '../../financial/facts.js';
+import { fact, snapshotSchema } from '../../financial/schema.js';
+import { audit } from '../../financial/audit.js';
+import { replay } from '../../financial/replay.js';
+import { analyze, methods, sectors } from '../../financial/methods.js';
 import { resolveListing } from '../../financial/identity.js';
-import { STATEMENT_UNITS } from '../../utils/units.js';
 import { columns, createOpenProvider, DATE_PROPERTY, type OpenEndpoint } from '../openCatalog.js';
 import { ProviderError } from '../types.js';
 
 const category = '财报事实核对';
 const field = (description: string) => ({ type: 'string', description });
-const issuer = field('稳定主体 ID，不用简称或当前代码代替');
-const security = field('稳定证券/股类 ID，每股指标必填');
+const { issuer, security } = fact.properties;
 const listing = field('上市记录 ID');
 const market = field('交易场所 ID');
 const symbol = field('原始代码，精确匹配');
 const asOf = DATE_PROPERTY('日终，包含当日');
-const fact = {
-  type: 'object', additionalProperties: false,
-  description: '调用方提供的 ' + factCapabilities.schema + ' 事实。raw 必须是原始十进制字符串；非 reported 不传 raw。',
-  properties: {
-    issuer, security, concept: field('规范科目 ID，同名不同义请区分'), standard: field('会计准则'),
-    period: { type: 'string', enum: factCapabilities.periods },
-    start: DATE_PROPERTY('期间开始日，时点数不传'), end: DATE_PROPERTY('期末日'),
-    scope: { type: 'string', enum: factCapabilities.scopes },
-    attribution: { type: 'string', enum: factCapabilities.attributions, description: '整体、归母或不适用' },
-    unit: { type: 'string', enum: STATEMENT_UNITS, description: '金额单位仅表示倍率，不执行外汇换算' },
-    currency: field('金额/每股金额必填，例如 USD、CNY'),
-    state: { type: 'string', enum: factCapabilities.states }, raw: field('如 12.3000'),
-    version: field('双方约定的同一报告版本 ID，未知则省略'), filed: DATE_PROPERTY('可确认公开的日期'),
-    observed: DATE_PROPERTY('系统实际采集日'), source: field('来源 ID'),
-    origin: field('底层数据生产者 ID，转售同源时应相同'), ref: field('来源记录定位符'),
-  },
-  required: ['issuer', 'concept', 'standard', 'period', 'end', 'scope', 'attribution', 'unit', 'state', 'source', 'ref'],
-};
 
 function local(run: () => Awaited<ReturnType<OpenEndpoint['run']>>) {
   try {
@@ -75,14 +59,15 @@ const reconstruct: OpenEndpoint = {
   summary: '只在传入的事实集中按公开日和可选采集日还原各源可见版本，保留同日冲突，不保存数据。',
   aliases: '财报快照 财务事实 重列回放 fact snapshot',
   appliesTo: text => /财报快照|财报事实|财务事实|重列回放|fact snapshot|fundamentals\.snapshot/i.test(text),
-  properties: {
-    as_of: asOf, observed_by: DATE_PROPERTY('可选：当时已采集的记录才可见'),
-    records: { type: 'array', items: fact },
-  },
-  required: ['as_of', 'records'],
+  properties: snapshotSchema.properties,
+  required: snapshotSchema.required,
   async run(args) {
     return local(() => {
-      const { rows, unknown } = snapshot(args.records, args.as_of, args.observed_by);
+      const { rows, unknown, id, manifest } = replay({
+        records: args.records, as_of: args.as_of, observed_by: args.observed_by,
+        coverage: args.coverage, expected_snapshot_id: args.expected_snapshot_id,
+      });
+      const metadata = { snapshot_id: id, coverage: manifest };
       return {
         table: {
           title: '财报事实 · 公开截至 ' + args.as_of + (args.observed_by ? ' · 采集截至 ' + args.observed_by : ''),
@@ -93,15 +78,19 @@ const reconstruct: OpenEndpoint = {
               .map(column => ({ ...column, requested: true as const })),
             { key: 'fact_id', label: '事实版本 ID', requested: true },
             { key: 'input', label: '原始事实', requested: true },
+            { key: 'snapshot_id', label: '快照校验值', requested: true },
+            { key: 'coverage', label: '输入范围与重放条件', requested: true },
           ],
           rows: rows.length ? rows.map(row => ({
             status: row.conflict ? 'conflict' : row.fact.state, ...row.dimensions, normalized: row.normalized,
             filed: row.fact.filed, source: row.fact.source, version: row.fact.version,
-            series: row.series, fact_id: row.factId, record_id: row.recordId, input: row.fact,
-          })) : [{ status: 'uncovered' }],
+            series: row.series, fact_id: row.factId, record_id: row.recordId, input: row.fact, ...metadata,
+          })) : [{ status: 'uncovered', ...metadata }],
         },
         notes: [
           '仅重建传入记录；无法证明连续历史覆盖。版本未知不生成事实版本 ID。同日冲突不择一。时间精度仅到日。',
+          ...(manifest.sources.some(s => s.issues.length || s.inRange === false)
+            ? ['来源声明存在缺口或超出日期范围。可见记录不证明这是当时的完整版本。'] : []),
           ...(unknown ? [unknown + ' 条记录缺可核实时间，未参与选择。'] : []),
         ],
       };
@@ -139,4 +128,88 @@ const reconcile: OpenEndpoint = {
   },
 };
 
-export const fundamentalsProvider = createOpenProvider('fundamentals', '财报事实本地计算', [identify, reconstruct, reconcile]);
+const feed = {
+  type: 'object', required: ['source', 'records'], additionalProperties: false,
+  properties: {
+    source: field('来源 ID，须与本侧记录一致'),
+    partial_page: { type: 'boolean', description: '有未取完的分页时设为 true' },
+    records: { type: 'array', minItems: 0, items: {
+      ...fact, properties: { ...fact.properties, rounding_step: field('可选，原单位的就近舍入步长，如 1、0.01、1000。默认精确') },
+    } },
+  },
+};
+
+const checkStatement: OpenEndpoint = {
+  name: 'audit', title: '财报跨源批量对账与资产负债勾稽', category,
+  summary: '按预先指定的主体、报告期和科目统计可比、缺失、重复及差额。仅使用传入记录，舍入区间重叠不等于精确相等。',
+  aliases: '批量对账 资产负债勾稽 缺列 舍入 财报质量 statement audit balance sheet reconciliation',
+  appliesTo: text => /批量对账|资产负债勾稽|财报质量|statement audit|fundamentals\.audit/i.test(text),
+  properties: {
+    issuer, period: fact.properties.period, start: fact.properties.start, end: fact.properties.end,
+    concepts: { type: 'array', items: field('预期科目 ID，不重复') },
+    balance_sheet: { type: 'boolean', description: 'instant 时自动核对 assets = liabilities + equity，使用全部权益' },
+    left: feed, right: feed,
+  },
+  required: ['issuer', 'period', 'end', 'concepts', 'left', 'right'],
+  async run(args) {
+    return local(() => {
+      const rows = audit({
+        issuer: args.issuer, period: args.period, start: args.start, end: args.end,
+        concepts: args.concepts, balance_sheet: args.balance_sheet, left: args.left, right: args.right,
+      });
+      return {
+        table: {
+          title: '单期财报核对 · ' + args.end,
+          columns: columns(['concept', '科目'], ['status', '比较状态'], ['delta', '左减右（基准单位）'],
+            ['tolerance', '最大舍入差'], ['reason', '依据或缺口'], ['distinct_origins_declared', '声明不同底源'],
+            ['coverage', '分母与来源诊断'], ['left', '左侧证据'], ['right', '右侧证据'])
+            .map(column => ({ ...column, requested: true })),
+          rows,
+        },
+        notes: ['仅核对所给记录。缺页时结论只覆盖已提供的科目。舍入按明示步长的半步闭区间；未核验来源独立性。'],
+      };
+    });
+  },
+};
+
+const analyses = methods.map((method): OpenEndpoint => {
+  const records = {
+    type: 'array', items: fact, minItems: 0,
+    description: [
+      '同一主体、版本、币种和来源的 US-GAAP 合并报表；scope=consolidated，attribution=group，period=' + method.period,
+      '必需科目：' + method.required.join(', '),
+      ...(method.optional.length ? ['可选科目（按现金流量表带符号）：' + method.optional.join(', ')] : []),
+    ].join('。'),
+  };
+  const aliases = [...method.aliases, method.id, method.title];
+  return {
+    name: method.id, title: method.title, category, aliases: method.aliases.join(' '),
+    summary: method.definition + ' 仅使用传入的非金融企业记录，不联网。',
+    appliesTo: text => aliases.some(term => text.toLowerCase().includes(term.toLowerCase())),
+    properties: {
+      records, sector: { type: 'string', enum: sectors },
+      method_version: { type: 'string', enum: [method.version], description: method.example },
+      as_of: asOf, observed_by: DATE_PROPERTY('可选：采集截至日，包含当日'),
+      ...(method.period === 'annual' && { previous: { ...records, description: '可选，上一个连续财年，与 records 同口径。' } }),
+    },
+    required: ['sector', 'as_of', 'records'],
+    async run(args) {
+      return local(() => ({
+        table: {
+          title: method.title + ' · ' + method.version,
+          columns: columns(['status', '适用性'], ['result', '计算结果'], ['currency', '币种'], ['base', '金额基准单位'],
+            ['reasons', '选择或排除依据'], ['missing', '缺失科目'], ['as_of', '公开截至日'], ['observed_by', '采集截至日'],
+            ['sector', '行业类型'], ['method', '方法与依据'], ['evidence', '输入证据'])
+            .map(column => ({ ...column, requested: true })),
+          rows: [analyze(method, { records: args.records, previous: args.previous, as_of: args.as_of,
+            observed_by: args.observed_by, sector: args.sector })],
+        },
+        notes: ['单期须提供一个可见版本，不自动选最新版。金额以币种基本单位精确计算，倍数保留六位小数。'],
+      }));
+    },
+  };
+});
+
+export const fundamentalsProvider = createOpenProvider('fundamentals', '财报事实本地计算', [
+  identify, reconstruct, reconcile, checkStatement, ...analyses,
+]);
