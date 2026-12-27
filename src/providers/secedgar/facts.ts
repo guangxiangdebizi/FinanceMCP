@@ -1,4 +1,5 @@
 /** Turns the facts SEC publishes for one line of the accounts into one series. No requests here, so recorded answers can test it. */
+import { isIsoDay, visibleOn } from '../../financial/time.js';
 import { convertUnit, dropNoise } from '../../utils/units.js';
 import { shiftDays } from '../openCatalog.js';
 
@@ -10,14 +11,23 @@ export interface Fact {
   readonly form: string;
   readonly fp?: string | null;
   readonly filed: string;
+  readonly accn?: string;
 }
 
-export interface Period extends Fact {
+export interface Period {
+  readonly start?: string;
+  readonly end: string;
+  /** No value can be selected when filings on the same day disagree. */
+  readonly val: number | null;
+  readonly form: string;
+  readonly filed: string;
+  readonly inputs: readonly Fact[];
   /** Never reported on its own: the difference between two year-to-date figures. */
   readonly derived?: true;
 }
 
 export type PeriodKind = 'annual' | 'quarterly';
+export type Version = 'first' | 'latest';
 
 export interface Series {
   /** Taxonomy and tag, e.g. "us-gaap:Revenues". */
@@ -44,24 +54,40 @@ const isMoney = (unit: string) => /^[A-Z]{3}$/.test(unit);
 const isPerShare = (unit: string) => unit.endsWith('/shares');
 export const dependsOnShares = (unit: string) => unit === 'shares' || isPerShare(unit);
 
-/** One period is reported again in later filings; the last one filed includes any restatement. */
-function lastFiled(facts: readonly Fact[]): Fact[] {
-  const latest = new Map<string, Fact>();
+/** A filing day is not an ordering of the filings on that day. */
+function editions(facts: readonly Fact[]): Period[] {
+  const days = new Map<string, Fact[]>();
   for (const fact of facts) {
-    const key = `${fact.start ?? ''}/${fact.end}`;
-    const known = latest.get(key);
-    if (!known || fact.filed >= known.filed) latest.set(key, fact);
+    const key = `${fact.start ?? ''}/${fact.end}/${fact.filed}`;
+    const group = days.get(key);
+    if (group) group.push(fact);
+    else days.set(key, [fact]);
   }
-  return [...latest.values()].sort((left, right) => right.end.localeCompare(left.end));
+  return [...days.values()].map(inputs => {
+    inputs.sort((a, b) => (a.accn ?? '').localeCompare(b.accn ?? '') || a.form.localeCompare(b.form) || a.val - b.val);
+    const { start, end, filed, val } = inputs[0];
+    const form = [...new Set(inputs.map(input => input.form))].join(' / ');
+    return { start, end, filed, form, inputs, val: inputs.every(input => input.val === val) ? val : null };
+  });
 }
 
-function annualPeriods(facts: readonly Fact[]): Period[] {
-  return lastFiled(facts.filter(fact => isYearlyReport(fact) && (!fact.start || isYear(daysBetween(fact.start, fact.end)))));
+function selectVersions(facts: readonly Fact[], version: Version): Period[] {
+  const selected = new Map<string, Period>();
+  for (const period of editions(facts)) {
+    const key = `${period.start ?? ''}/${period.end}`;
+    const known = selected.get(key);
+    if (!known || (version === 'first' ? period.filed < known.filed : period.filed > known.filed)) selected.set(key, period);
+  }
+  return [...selected.values()].sort((left, right) => right.end.localeCompare(left.end));
+}
+
+function annualPeriods(facts: readonly Fact[], version: Version): Period[] {
+  return selectVersions(facts.filter(fact => isYearlyReport(fact) && (!fact.start || isYear(daysBetween(fact.start, fact.end)))), version);
 }
 
 /** Many companies report cash flows only as year-to-date sums, and hardly any report a fourth quarter. */
-function quarterlyPeriods(facts: readonly Fact[], unit: string): Period[] {
-  const all = lastFiled(facts);
+function quarterlyPeriods(facts: readonly Fact[], unit: string, version: Version): Period[] {
+  const all = selectVersions(facts, version);
   const quarters: Period[] = all.filter(fact => !fact.start || isQuarter(daysBetween(fact.start, fact.end)));
   if (!isMoney(unit)) return quarters;
   const known = new Set(quarters.map(fact => fact.end));
@@ -70,16 +96,26 @@ function quarterlyPeriods(facts: readonly Fact[], unit: string): Period[] {
     const before = all.find(fact => fact.start === total.start && fact.end < total.end);
     if (!before || !isQuarter(daysBetween(before.end, total.end))) continue;
     known.add(total.end);
-    quarters.push({ ...total, start: shiftDays(before.end, 1), val: dropNoise(total.val - before.val), derived: true });
+    quarters.push({
+      start: shiftDays(before.end, 1), end: total.end, derived: true,
+      val: total.val === null || before.val === null ? null : dropNoise(total.val - before.val),
+      filed: total.filed >= before.filed ? total.filed : before.filed,
+      form: `${total.form} − ${before.form}`, inputs: [...total.inputs, ...before.inputs],
+    });
   }
   return quarters.sort((left, right) => right.end.localeCompare(left.end));
 }
 
 /** Every unit is its own series: a company that changed its reporting currency has a dead one next to the live one. */
-export function seriesOf(tag: string, units: Readonly<Record<string, readonly Fact[]>>, kind: PeriodKind): Series[] {
+export function seriesOf(tag: string, units: Readonly<Record<string, readonly Fact[]>>, kind: PeriodKind, version: Version = 'latest', asOf?: string): Series[] {
   return Object.entries(units).map(([unit, reported]) => {
-    const facts = reported.filter(fact => !isProxyStatement(fact));
-    return { tag, unit, facts, periods: kind === 'annual' ? annualPeriods(facts) : quarterlyPeriods(facts, unit) };
+    const facts = reported.filter(fact => (asOf ? visibleOn(fact.filed, asOf) : isIsoDay(fact.filed)) && !isProxyStatement(fact));
+    // Do not choose an older version or treat a missing operand as zero.
+    if (facts.some(fact => !Number.isFinite(fact.val) || !isIsoDay(fact.end)
+      || (fact.start != null && (!isIsoDay(fact.start) || fact.start > fact.end)))) {
+      throw new RangeError('Invalid XBRL value or period');
+    }
+    return { tag, unit, facts, periods: kind === 'annual' ? annualPeriods(facts, version) : quarterlyPeriods(facts, unit, version) };
   }).filter(series => series.periods.length > 0);
 }
 
@@ -130,10 +166,11 @@ function wholeRatio(before: number, after: number, perShare: boolean): { ratio: 
  */
 export function findSplits(facts: readonly Fact[], unit: string): Split[] {
   if (!dependsOnShares(unit)) return [];
-  const filings = new Map<string, Fact[]>();
-  for (const fact of facts) {
+  const filings = new Map<string, { filed: string; val: number }[]>();
+  for (const fact of editions(facts)) {
+    if (fact.val === null) continue;
     const key = `${fact.start ?? ''}/${fact.end}`;
-    filings.set(key, [...(filings.get(key) ?? []), fact]);
+    filings.set(key, [...(filings.get(key) ?? []), { filed: fact.filed, val: fact.val }]);
   }
   const changes = [...filings].flatMap(([period, items]) => {
     const ordered = [...items].sort((left, right) => left.filed.localeCompare(right.filed));

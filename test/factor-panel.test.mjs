@@ -3,10 +3,10 @@ import test from 'node:test';
 
 import { byDate, evaluate } from '../build/factors/evaluate.js';
 import { buildPanel } from '../build/factors/panel.js';
-import { measure, neweyWest, spearman } from '../build/factors/performance.js';
+import { measure, neweyWest, signalCohorts, spearman } from '../build/factors/performance.js';
 import { rate, ratingLabel } from '../build/factors/rating.js';
 import { createCompiler } from '../build/factors/registry.js';
-import { adjustFields } from '../build/quotes/transform.js';
+import { adjustFields, factorChain } from '../build/quotes/transform.js';
 import { addDays } from '../build/quotes/sessions.js';
 import { instrumentOf, invented } from './helpers/market.mjs';
 
@@ -28,6 +28,27 @@ const values = (formula, own = members) => {
   const { panel } = buildPanel(own, target.history, CONSTANTS);
   return byDate(evaluate([target], panel)[0], panel.calendar);
 };
+
+test('appending a broken adjustment step does not change earlier signal cohorts', () => {
+  const run = length => {
+    const panel = Array.from({ length: 40 }, (_, i) => {
+      const price = i === 39 ? 50 : 70 + i;
+      const close = Float64Array.from([100, price, price].slice(0, length));
+      const factors = i === 39 ? Float64Array.of(1, 2, NaN) : Float64Array.of(1, 1, 1);
+      const chain = factorChain(close, factors, undefined, 'panel');
+      return { code: 'S' + i, times: dates.slice(0, length), factor: chain.factor, fields: { close } };
+    });
+    const signals = values('pct(close,1)', panel);
+    const closes = values('close', panel);
+    return { signals, cohorts: [...signalCohorts(signals, closes, 1)] };
+  };
+  const prefix = run(2), extended = run(3);
+  assert.equal(extended.signals[39][1], 0);
+  assert.ok(Number.isNaN(extended.signals[39][2]));
+  assert.deepEqual(extended.cohorts[0], prefix.cohorts[0]);
+  assert.ok(extended.cohorts[0].groups[1].members.includes(39));
+  assert.equal(factorChain(Float64Array.of(100, 50, 50), Float64Array.of(1, 2, NaN)), undefined);
+});
 
 test('every day is compared at the prices of that day, as if today had been that day', () => {
   for (const formula of ['rank(close)', 'ts_rank(rank(close*volume/ts_max(close,10)),8)', 'rank(ts_max(close,20)-close)-rank(volume/mean(volume,15))', 'mean(close,5)']) {

@@ -1,7 +1,7 @@
 import { getEnabledProviders, getSourcePriority, getView } from '../config.js';
 import { fromBuiltinResult } from '../providers/builtin.js';
 import { createProviderContext, hasCredentials } from '../providers/credentials.js';
-import type { SourceProvider } from '../providers/extension.js';
+import { matchesCapability, type SourceProvider } from '../providers/extension.js';
 import {
   type DataProvider,
   ProviderError,
@@ -43,6 +43,8 @@ function orderedProviders(): SourceProvider[] {
 }
 
 function canServe(provider: SourceProvider, request: ToolRequest): boolean {
+  if (request.tool === 'company_performance' && request.args.as_of !== undefined &&
+    !provider.capabilities?.some(row => row.asOf && matchesCapability(row, request))) return false;
   return provider.tools.includes(request.tool) && provider.supports(request);
 }
 
@@ -104,6 +106,7 @@ export async function routeToolCall(
   let explanation: { provider: SourceProvider; result: ToolResult } | undefined;
 
   for (const provider of orderedProviders()) {
+    if (name === 'company_performance' && args.source !== undefined && args.source !== provider.id) continue;
     if (!hasCredentials(provider)) continue;
     if (!canServe(provider, request)) {
       if (provider.reportsUnsupported) attempts.push({ provider, status: 'uncovered', failure: reasonFor(provider, 'unsupported') });
@@ -143,11 +146,14 @@ export async function routeToolCall(
   const route = attempts.length
     ? attempts.map(attemptLabel).join(' → ')
     : '没有已配置且支持该请求的数据源';
+  const message = name === 'company_performance' && args.as_of !== undefined && status === 'uncovered'
+    ? '当前来源未覆盖该 as_of 查询。需支持历史版本的来源、三大正式报表、单个 ts_code 和 period；未改用最新版。'
+    : '没有可用的数据源完成本次请求。';
   return withRoute({
     isError: true,
     content: [{
       type: 'text',
-      text: `数据来源: 无\n数据源路由: ${route}\n\n# 数据查询失败\n\n没有可用的数据源完成本次请求。`,
+      text: `数据来源: 无\n数据源路由: ${route}\n\n# 数据查询失败\n\n${message}`,
     }],
   }, attempts, status);
 }

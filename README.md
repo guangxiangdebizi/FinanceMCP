@@ -41,6 +41,7 @@
 > **v5.1.0** 配置恒生聚源后，5 个常用工具默认按可用数据源精简参数说明。其他配置可用 `FINANCE_TOOL_PROFILE=lean`。目录搜索支持 `detail="schema"`，可随首选结果获取入参。仅支持日线的适配器会拒绝周线和月线请求。
 > **v5.2.0** 新增 610 个可检索的指标与因子定义，支持自写公式、跨标的筛选、因子检验和本地缓存。修正行情单位、财报版本、基金持仓和上游错误提示。
 > **v5.3.0** HTTP 与 stdio 均支持 MCP 2026-07-28。各档位按可用数据源收窄参数，明确指定复权方式后不再静默降级。区分事件无记录和数据源未覆盖，目录支持批量查看入参。新增 Bitpont 的 Aave V3 USDC 快照对比。
+> **v5.4.0** [历史时点研究](docs/historical-research.md)：按披露日查财报、核对两份财务事实。因子分组在信号日锁定，支持自带历史股票池和交易日历。分组收益口径变更，不能直接拼接旧结果。
 
 > [!NOTE]
 > 需要在 Trae、Cursor、Claude Code 和 Codex 之间共享模型 Prompt/KV-cache 路由及对话 lineage 时，可选启动独立的 [`finance-cache-gateway`](./docs/cache-gateway.md)。它使用单独的进程、端口和配置；不修改现有 MCP Tool、stdio 或 `/mcp` 接口，不启用时现有用法完全不变。
@@ -90,6 +91,7 @@ flowchart LR
     R -->|可选扩展| H[恒生聚源]
     R -->|Crypto| B[Binance]
     R -->|行情与目录| F[本地因子引擎及缓存]
+    R -->|调用方提供的事实| D[本地版本回放与财报核对] --> O
     T & H & B --> F --> O
     R -->|News / Time| L[公开源与本地计算]
     Q -. 未覆盖 / 超时 / 限流 .-> T
@@ -155,7 +157,7 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 
 工具列表、数据源路由和搜索范围会立即跟着变。服务端和请求两边的设置会合并，请求只能多关，不能打开服务端关掉的。想把免 Key 目录和三个目录工具整体关掉，设置 `FINANCE_TOOL_PROFILE=core`。
 
-数据源 ID：`tushare`、`twingly`、`qveris`、`gildata`、`binance`、`web`、`local`、`polymarket`、`alternativeme`、`bitpont`、`secedgar`、`ustreasury`、`nyfed`、`cftc`、`worldbank`、`frankfurter`。
+数据源 ID：`tushare`、`twingly`、`qveris`、`gildata`、`binance`、`web`、`local`、`factors`、`fundamentals`、`polymarket`、`alternativeme`、`bitpont`、`secedgar`、`ustreasury`、`nyfed`、`cftc`、`worldbank`、`frankfurter`。
 
 ### 按数据形状自适应展示
 
@@ -341,7 +343,7 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
 | `stock_data_minutes` | A 股与加密资产分钟 K 线及指标 | Tushare Pro · Qveris* · Binance Public API（加密资产） |
 | `index_data` | 指数行情、基本信息与估值 | Tushare Pro · Qveris* · 恒生聚源（日、周、月线） |
 | `macro_econ` | GDP、CPI、PPI、PMI、Shibor、LPR、Libor、Hibor 等 | Tushare Pro · Qveris* · 恒生聚源（部分指标） |
-| `company_performance` | A 股公司、财务、分红、股东与估值数据 | Tushare Pro · Qveris* · 恒生聚源（简介与三张报表） |
+| `company_performance` | A 股公司、财务、分红、股东与估值数据 | Tushare Pro（含正式合并报表日终筛选）· Qveris* · 恒生聚源（简介与三张报表） |
 | `company_performance_hk` | 港股利润表、资产负债表与现金流量表 | Tushare Pro · Qveris* |
 | `company_performance_us` | 美股财务报表与指标 | Tushare Pro · Qveris* |
 | `fund_data` | 基金净值、持仓、分红与基础资料 | Tushare Pro |
@@ -356,6 +358,18 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
 | `futures_data` | 期货会员持仓排名 | Tushare Pro |
 
 > **Qveris\*** 是动态数据能力路由层，会按查询自动选择已接入的实际接口商（例如 Finnhub、Tiingo 等）；最终选中的接口商、能力 ID 与数据来源会随 Tool 结果一起返回。未标记 Qveris 的 Tool 会明确返回“接口未覆盖”，再降级到表内原生数据源。
+
+## 历史财报与口径核对
+
+把下面的参数交给 `data_api_call`，用 SEC 公开记录查询在指定日终已经提交的数值。优先使用稳定的 CIK；股票代码用当前映射解析。
+
+```json
+{"name":"secedgar.financial_concept","arguments":{"company":"1045810","concept":"EarningsPerShareDiluted","as_of":"2024-02-22","version":"latest","limit":1}}
+```
+
+A 股 `company_performance` 的 `as_of` 需要 Tushare 权限、单个代码和 `period`。只在来源返回的正式合并报表版本中选取，不能证明历史完整。未覆盖时不回退成今天的最新版。
+
+本地目录 `fundamentals.resolve_listing`、`fundamentals.snapshot`、`fundamentals.reconcile` 分别匹配历史代码、按公开日和采集日重建快照、逐项核对口径。只使用调用方传入的记录，不需申请密钥；可用 `FINANCE_DISABLED=fundamentals` 关闭。详见[参数、样例和边界](docs/historical-research.md)。
 
 ## 📊 技术指标
 
@@ -373,7 +387,7 @@ macd(12,26,9)   rsi(14)   kdj(9,3,3)   boll(20,2)   ma(5) ma(10) ma(20)
 | `factors.compute` | 单标的时间序列或多标的同日对比 |
 | `factors.snapshot` | 技术面速览、形态和评级 |
 | `factors.screen` | 按 `where` 过滤，用 `rank_by` 排序 |
-| `factors.evaluate` | 检验历史因子与后续收益的关系，默认次日开盘成交 |
+| `factors.evaluate` | 信号日固定分组，默认次日开盘；`universe_mode=rolling` 接受调用方的全量成分快照与交易日历 |
 
 ```json
 {"name":"factors.compute","arguments":{"codes":["BTCUSDT"],"factors":"rsi(14) ma(5) macd","start_date":"2025-10-07","end_date":"2025-10-10"}}

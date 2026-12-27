@@ -5,7 +5,7 @@ import { tushareBars } from './barSource.js';
 import { TUSHARE_CREDENTIAL, withTushareToken } from './config.js';
 import { MARKETS } from './quotes.js';
 import { blockTrade } from './tools/blockTrade.js';
-import { companyPerformance } from './tools/companyPerformance.js';
+import { companyPerformance, STATEMENT_TYPES } from './tools/companyPerformance.js';
 import { companyPerformance_hk } from './tools/companyPerformance_hk.js';
 import { companyPerformance_us } from './tools/companyPerformance_us.js';
 import { convertibleBond } from './tools/convertibleBond.js';
@@ -26,6 +26,8 @@ import { INDEX_DATA_TYPES, STOCK_MARKET_TYPES } from '../../utils/inputValidatio
 import { declareCapabilities, type Capability, type SourceProvider } from '../extension.js';
 
 const capabilities: Capability[] = [
+  { tool: 'company_performance', when: {} },
+  { tool: 'company_performance', when: { data_type: STATEMENT_TYPES }, asOf: true },
   { tool: 'stock_data', when: { market_type: STOCK_MARKET_TYPES.filter(market => MARKETS[market]?.factor) } },
   { tool: 'stock_data', when: { market_type: STOCK_MARKET_TYPES.filter(market => MARKETS[market] && !MARKETS[market].factor), adjust: ['none', undefined] } },
   { tool: 'stock_data_minutes', when: { market_type: ['cn'] } },
@@ -49,6 +51,7 @@ const RUNNERS: Readonly<Record<string, ToolRunner>> = {
     end_date: args.end_date ? String(args.end_date) : undefined,
   }),
   company_performance: args => companyPerformance.run({
+    as_of: args.as_of,
     ts_code: args.ts_code ? String(args.ts_code) : undefined,
     data_type: String(args.data_type),
     start_date: args.start_date ? String(args.start_date) : undefined,

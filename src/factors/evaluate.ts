@@ -24,12 +24,40 @@ export interface Calendar {
   readonly from: Int32Array;
 }
 
+export interface Constituent {
+  readonly code: string;
+  readonly sector?: string;
+  readonly industry?: string;
+  readonly subindustry?: string;
+  readonly weight?: number;
+}
+
+/** Members are aligned to security indices, not adjustment stretches. -1 denotes unknown coverage. */
+export interface Membership {
+  readonly dates: readonly string[];
+  readonly byDate: readonly number[];
+  readonly snapshots: readonly {
+    readonly effective: string;
+    readonly published: string;
+    readonly members: readonly (Constituent | null)[];
+  }[];
+}
+
+export function memberAt(membership: Membership, which: number, date: number) {
+  return membership.snapshots[membership.byDate[date]]?.members[which];
+}
+
+export function groupOf(member: Constituent, group: string) {
+  if (group === 'industry' || group === 'sector' || group === 'subindustry') return member[group];
+}
+
 export interface Panel {
   readonly instruments: readonly Instrument[];
   /** Only a panel with a calendar can compare securities with each other. */
   readonly calendar?: Calendar;
   /** Group label of every security, by grouping name. */
   readonly groups?: Readonly<Record<string, readonly string[]>>;
+  readonly membership?: Membership;
 }
 
 /** One series per instrument, or a number that is the same everywhere. */
@@ -82,11 +110,23 @@ function* applyCross(operator: CrossOperator, input: readonly Series[], numbers:
   const { calendar } = panel;
   if (!calendar) throw new FormulaError(`${operator.names[0]} 要和其他标的比较，单只标的算不出来`);
   const labels = group === undefined ? undefined : panel.groups?.[group];
-  if (operator.args.includes('g') && !labels) throw new FormulaError(`${operator.names[0]} 需要行业分类，当前股票池没有`);
+  const { membership } = panel;
+  if (operator.args.includes('g') && !labels && !membership) throw new FormulaError(`${operator.names[0]} 需要行业分类，当前股票池没有`);
 
   const { dates, rows, owner, from: own } = calendar;
   const each = (visit: (which: number, date: number, value: number) => void) => input.forEach((series, which) => {
-    for (let index = own[which]; index < series.length; index += 1) if (Number.isFinite(series[index])) visit(owner[which], rows[which][index], series[index]);
+    // A blank classification is missing metadata, not an industry shared by unrelated stocks.
+    if (!membership && labels && !labels[owner[which]]?.trim()) return;
+    const closes = membership && panel.instruments[which].field('close');
+    for (let index = own[which]; index < series.length; index += 1) {
+      if (!Number.isFinite(series[index])) continue;
+      const date = rows[which][index];
+      if (membership) {
+        const member = memberAt(membership, owner[which], date);
+        if (!member || !Number.isFinite(closes?.[index]) || (group && !groupOf(member, group))) continue;
+      }
+      visit(owner[which], date, series[index]);
+    }
   });
   const starts = new Int32Array(dates + 1);
   each((_, date) => { starts[date + 1] += 1; });
@@ -105,7 +145,9 @@ function* applyCross(operator: CrossOperator, input: readonly Series[], numbers:
   for (let date = 0; date < dates; date += 1) {
     const [from, to] = [starts[date], starts[date + 1]];
     if (from === to) continue;
-    const groups = labels && Array.from(member.subarray(from, to), which => labels[which]);
+    const groups = group && membership
+      ? Array.from(member.subarray(from, to), which => groupOf(memberAt(membership, which, date)!, group)!)
+      : labels && Array.from(member.subarray(from, to), which => labels[which]);
     operator.run(values.slice(from, to), numbers, groups).forEach((value, offset) => {
       results[member[from + offset]][date] = clean(value);
     });

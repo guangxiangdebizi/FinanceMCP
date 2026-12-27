@@ -4,10 +4,13 @@ import type { ToolRequest } from './types.js';
 export interface Capability {
   readonly tool: string;
   readonly when: Readonly<Record<string, readonly (string | undefined)[]>>;
+  /** Historical filings require explicit opt-in; a latest-only source must not silently serve a cutoff. */
+  readonly asOf?: true;
   readonly input?: { readonly arg: string; readonly pattern: RegExp; readonly example: string };
 }
 
 export function matchesConditions(rule: Capability, { tool, args }: ToolRequest): boolean {
+  if (tool === 'company_performance' && args.as_of !== undefined && !rule.asOf) return false;
   return rule.tool === tool && Object.entries(rule.when).every(([name, allowed]) => {
     const value = args[name];
     if (value != null && typeof value !== 'string') return false;

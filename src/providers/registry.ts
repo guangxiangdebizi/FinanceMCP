@@ -5,6 +5,7 @@ import { cftcProvider } from './cftc/index.js';
 import type { SourceProvider } from './extension.js';
 import { factorsProvider } from './factors/index.js';
 import { frankfurterProvider } from './frankfurter/index.js';
+import { fundamentalsProvider } from './fundamentals/index.js';
 import { gildataProvider } from './gildata/index.js';
 import { localProvider } from './local/index.js';
 import { nyfedProvider } from './nyfed/index.js';
@@ -93,4 +94,5 @@ export function isFallback(provider: SourceProvider): boolean {
   cftcProvider,
   worldbankProvider,
   frankfurterProvider,
+  fundamentalsProvider,
 ].forEach(registerProvider);

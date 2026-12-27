@@ -1,3 +1,4 @@
+import { isIsoDay } from '../financial/time.js';
 import { describeFailure } from '../utils/failure.js';
 import { isBlank, validateAgainstSchema } from '../utils/jsonSchemaLite.js';
 import { convertUnit, parseNumber } from '../utils/units.js';
@@ -150,8 +151,7 @@ export const DATE_PROPERTY = (description: string) => ({ type: 'string', descrip
 /** The pattern alone lets 2026-02-30 through, and upstreams answer that with anything from an error to an empty list. */
 export function isoDate(value: unknown): string {
   const text = matching(value, /^\d{4}-\d{2}-\d{2}$/, '日期格式应为 YYYY-MM-DD');
-  const day = new Date(text);
-  if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== text) throw new ProviderError('invalid_input', `日期 ${text} 不存在`);
+  if (!isIsoDay(text)) throw new ProviderError('invalid_input', `日期 ${text} 不存在`);
   return text;
 }
 

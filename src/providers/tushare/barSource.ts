@@ -1,7 +1,7 @@
 /** Tushare prices for features that work across sources, one stock at a time or the whole market day by day. */
 import { addDays, addMonths, isIntraday, marketToday, periodOf } from '../../quotes/sessions.js';
 import { accessScope, currentStore } from '../../quotes/store.js';
-import { factorChain, withVwap } from '../../quotes/transform.js';
+import { adjustmentNotes, factorChain, withVwap } from '../../quotes/transform.js';
 import type { BarRequest, Bars, Groups, PanelResult, Universe } from '../../quotes/types.js';
 import { convertUnit, parseNumber, type Unit } from '../../utils/units.js';
 import { describeFailure } from '../../utils/failure.js';
@@ -111,11 +111,11 @@ function toBars(code: string, { times, values }: { times: string[]; values: Reco
     open: read('open'), high: read('high'), low: read('low'), close: read('close'),
     volume: read('vol').map(value => value * market.volume!.per), amount: read('amount', market.amount),
   });
-  const chain = factorChain(raw.close, values[market.factor!.column] && read(market.factor!.column), read('pre_close'));
+  const chain = factorChain(raw.close, values[market.factor!.column] && read(market.factor!.column), read('pre_close'), 'panel');
   const added = extras.flatMap(extra => Object.entries(extra.fields).filter(([, [column]]) => values[column]).map(([name, [column, unit]]) => [name, read(column, unit)]));
   return {
     code, times, fields: { ...raw, ...Object.fromEntries(added), ...(chain && { factor: chain.factor }) },
-    units: { volume: '股', amount: '元' }, adjust: 'none', live: false, notes: [],
+    units: { volume: '股', amount: '元' }, adjust: 'none', live: false, notes: adjustmentNotes(chain),
   };
 }
 

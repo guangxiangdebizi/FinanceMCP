@@ -28,6 +28,33 @@ const UNITS = {
 
 export type Unit = keyof typeof UNITS;
 
+/** Currency stays a separate field. Keep the input decimal exact, even above MAX_SAFE_INTEGER. */
+export const STATEMENT_UNITS = ['元', '千元', '万元', '百万元', '亿元', '十亿元', '万亿元', '元/股', '股', '千股', '万股', '百万股', '亿股', '十亿股', '小数', '%', '基点'] as const;
+export type StatementUnit = typeof STATEMENT_UNITS[number];
+
+export function statementScale(unit: StatementUnit): { base: StatementUnit; exponent: number; monetary: boolean } {
+  if (!STATEMENT_UNITS.includes(unit)) throw new RangeError('不支持该财务单位');
+  if (unit === '元/股') return { base: '元/股', exponent: 0, monetary: true };
+  const { dimension, factor } = UNITS[unit];
+  const base = dimension === 'money' ? '元' : dimension === 'shares' ? '股' : '小数';
+  return { base, exponent: Math.round(Math.log10(factor)), monetary: dimension === 'money' };
+}
+
+/** Plain decimal text avoids rounding through binary doubles and unbounded exponent expansion. */
+export function statementDecimal(raw: string, from: StatementUnit, to: StatementUnit): string {
+  const source = statementScale(from);
+  const target = statementScale(to);
+  if (source.base !== target.base) throw new RangeError('财务数据量纲不一致');
+  if (typeof raw !== 'string' || !/^-?\d+(?:\.\d+)?$/.test(raw)) throw new RangeError('财务数据应为十进制文本，不接受科学计数或千分位');
+  const [whole, fraction = ''] = raw.replace(/^-/, '').split('.');
+  const digits = whole + fraction;
+  const point = whole.length + source.exponent - target.exponent;
+  const integer = (point <= 0 ? '0' : digits.slice(0, point).padEnd(point, '0')).replace(/^0+(?=\d)/, '');
+  const decimal = (point <= 0 ? '0'.repeat(-point) + digits : digits.slice(point)).replace(/0+$/, '');
+  const value = decimal ? integer + '.' + decimal : integer;
+  return value === '0' || !raw.startsWith('-') ? value : '-' + value;
+}
+
 /** ERC-20 uint256 atomic units to a decimal token amount, with no floating-point round trip. */
 export function tokenAmountFromAtoms(atoms: unknown, decimals: number): string | undefined {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new RangeError('Token decimals must fit uint8');
