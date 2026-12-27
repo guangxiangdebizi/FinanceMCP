@@ -56,6 +56,28 @@ if (process.argv[2] === '--eval-attempt') {
     }
   });
 
+  test('multi-tool answers must cite distinct completed operations, not retries or discovery', () => {
+    const item = { ...task, kind: 'multi_tool' };
+    const support = { ...call, ref: 'r0', arguments: { name: 'secedgar.filings' } };
+    const answer = { ...row.answer, supporting_refs: ['r0'] };
+    const score = first => check(item, { ...row, calls: [first, call], answer });
+    assert.equal(check(item, row).outcomes.wrong_tool_chain, 1);
+    assert.equal(score(support).successRate, 1);
+    assert.equal(score({ ...support, tool: 'company_performance' }).successRate, 1);
+    for (const edit of [{ arguments: call.arguments }, { status: 'error' }, { tool: 'data_api_search' },
+      { as_of: '2025-02-27' }, { as_of: undefined }, { ref: 'unrelated' }]) {
+      assert.equal(score({ ...support, ...edit }).outcomes.wrong_tool_chain, 1);
+    }
+  });
+
+  test('multi-turn answers require final-turn evidence but can reuse an earlier result', () => {
+    const item = { ...task, kind: 'multi_turn', turns: ['Look up EPS', 'Restate the original figure'] };
+    for (const turn of [undefined, 1, 3, '2']) {
+      assert.equal(check(item, { ...row, answer: { ...row.answer, turn } }).outcomes.wrong_turn, 1);
+    }
+    assert.equal(check(item, { ...row, answer: { ...row.answer, turn: 2 } }).successRate, 1);
+  });
+
   test('fallback needs a failed different source before the cited call', () => {
     const fallback = { ...task, kind: 'fallback', expected: { ...task.expected, primary: 'other' } };
     const failed = { ...call, source: 'other', status: 'error', ref: 'other' };
@@ -72,6 +94,7 @@ if (process.argv[2] === '--eval-attempt') {
     const candidate = run(suite, { ...row, id: '3', elapsed_ms: 41, input_tokens: 55, output_tokens: 3, cost_usd: 0 },
       { ...row, id: '1' }, { ...row, id: '2' }, { ...row, id: '4', calls: [{ ...call, status: 'invalid_input' }], answer: null });
     const result = compare(suite, base, candidate);
+    assert.equal(result.scorer, 'evidence-chain/v2');
     const { paired, candidate: after } = result;
     assert.deepEqual([paired.wins, paired.losses, paired.ties, paired.delta, paired.clusters], [2, 1, 97, 0.01, 25]);
     assert.ok(Math.abs(paired.hoeffding95[0] - (0.01 - Math.sqrt(2 * Math.log(40) / 25))) < 1e-12);

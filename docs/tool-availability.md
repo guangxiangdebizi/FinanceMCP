@@ -18,8 +18,11 @@ bypass discovery by submitting a hidden tool name directly.
   profile and statements, macro series, news, and the full interface catalog.
 - `web`: public finance news.
 - `local`: local-only utilities such as `current_timestamp`.
-- `fundamentals`: local listing resolution, observation replay and reconciliation
-  of caller-supplied facts. No credentials, background ingestion or persistence.
+- `fundamentals`: local listing resolution, snapshot verification, reconciliation,
+  statement audit, current ratio and cash flow bridge using caller-supplied facts.
+  No credentials, background ingestion or server persistence. To disable one local
+  endpoint in search, describe and call, add its fully qualified name to
+  `FINANCE_DISABLED` or `X-Finance-Disabled`. The offline archive CLI is separate.
 - `factors`: local factor definitions and computations; data access depends on
   the enabled quote sources. See [historical research](historical-research.md).
 

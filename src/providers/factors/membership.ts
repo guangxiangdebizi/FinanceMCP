@@ -16,6 +16,7 @@ export const MEMBERSHIP_FIELDS = {
       type: 'object', required: ['published_on', 'effective_on', 'members'],
       properties: {
         published_on: dateField, effective_on: dateField,
+        valid_through: { type: 'string', description: '可选，完整名单最后有效日（含）。过期后没有新名单的交易日为未知，不回退到旧名单。' },
         members: {
           type: 'array', items: {
             type: 'object', required: ['code'],
@@ -33,6 +34,7 @@ export const MEMBERSHIP_FIELDS = {
 interface Snapshot {
   readonly published_on: string;
   readonly effective_on: string;
+  readonly valid_through?: string;
   readonly members: readonly Constituent[];
 }
 
@@ -59,7 +61,10 @@ function snapshot(record: Snapshot) {
     if (item.weight !== undefined && !(item.weight >= 0 && item.weight <= 1)) throw new ProviderError('invalid_input', '指数权重请用 0 到 1 的小数');
     return { code, industry: item.industry?.trim(), sector: item.sector?.trim(), subindustry: item.subindustry?.trim(), weight: item.weight };
   });
-  return { effective: day(record.effective_on), published: day(record.published_on), members };
+  const effective = day(record.effective_on);
+  const through = record.valid_through === undefined ? undefined : day(record.valid_through);
+  if (through && through < effective) throw new ProviderError('invalid_input', 'valid_through 不能早于 effective_on');
+  return { effective, published: day(record.published_on), through, members };
 }
 
 export function historyFor(input: HistoryInput, start: string, end: string): { codes: string[]; membership: Membership } | undefined {
@@ -83,11 +88,14 @@ export function historyFor(input: HistoryInput, start: string, end: string): { c
   const selected: typeof records = [];
   const byDate = dates.map(date => {
     const current = records.find(r => r.effective <= date && r.published < date);
-    if (!current) return -1;
+    // Check expiry *after* choosing the vintage, so an older open-ended list cannot reappear.
+    if (!current || (current.through && date > current.through)) return -1;
     if (selected.at(-1) !== current) selected.push(current);
     return selected.length - 1;
   });
-  if (!selected.length) throw new ProviderError('empty', '区间内没有已公布并生效的成分记录；不回填未来名单');
+  if (!byDate.some((index, i) => index >= 0 && dates[i] >= start)) {
+    throw new ProviderError('empty', '检验区间内没有已公布且有效的成分记录；不使用过期或未来名单');
+  }
   // Only observed versions contribute codes; a future-only record cannot cause an upstream request.
   const codes = [...new Set(selected.flatMap(r => r.members.map(member => member.code)))];
   const snapshots = selected.map(({ members, ...vintage }) => {
@@ -115,10 +123,19 @@ export function membershipNotes(history: Membership, close: readonly Series[], k
       else if (needed.some(name => !groupOf(member, name))) missingGroup += 1;
     });
   }
-  const first = history.dates.find((_, i) => i >= from && history.byDate[i] >= 0)!;
+  const spans: string[] = [];
+  let first = from;
+  for (let i = from; i < history.dates.length; i++) {
+    if (history.byDate[i] < 0) continue;
+    if (i === from || history.byDate[i - 1] < 0) first = i;
+    if (i + 1 === history.dates.length || history.byDate[i + 1] < 0) {
+      spans.push(shownTime(history.dates[first]) + ' 至 ' + shownTime(history.dates[i]));
+    }
+  }
+  const initialGap = history.byDate.slice(from, from + unknownDays).every(index => index < 0);
   return [
-    'rolling：仅依据传入的全量快照和交易日历，未经交易所核验。公布次日起可见且须已生效，沿用至下次变更；调出只影响新信号，不强制平仓。',
-    `成分覆盖 ${shownTime(first)} 至 ${shownTime(history.dates.at(-1)!)}；此前 ${unknownDays} 个检验交易日名单未知，未参与。成员日 ${eligible}，缺收盘价 ${noClose}，有收盘价但缺所需行业 ${missingGroup}。非成员不入分母。`,
+    'rolling：仅依据传入的全量快照和交易日历，未经交易所核验。公布次日起可见且须已生效，沿用至到期或下次变更；调出只影响新信号，不强制平仓。',
+    `成分覆盖 ${spans.join('、')}；${initialGap ? '此前' : '合计'} ${unknownDays} 个检验交易日名单未知，未参与。成员日 ${eligible}，缺收盘价 ${noClose}，有收盘价但缺所需行业 ${missingGroup}。非成员不入分母。`,
     ...(withWeight ? [`${withWeight} 个成员日提供指数权重，分组仍按等权计算。`] : []),
   ];
 }

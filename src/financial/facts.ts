@@ -69,7 +69,7 @@ export function normalizeFact(fact: StatementFact) {
   return { fact, dimensions, series, factId, recordId, normalized };
 }
 
-type Normalized = ReturnType<typeof normalizeFact>;
+export type Normalized = ReturnType<typeof normalizeFact>;
 
 /** Both cutoffs are inclusive. A retrospective public reconstruction may use a later observation. */
 export function snapshot(records: readonly StatementFact[], asOf: string, observedBy?: string) {
@@ -113,6 +113,9 @@ export function difference(left: string, right: string): string {
   const digits = String(delta < 0n ? -delta : delta).padStart(scale + 1, '0');
   return (delta < 0n ? '-' : '') + digits.slice(0, -scale) + '.' + digits.slice(-scale);
 }
+
+export const sum = (values: string[]) => values.reduce((total, value) =>
+  difference(total, value.startsWith('-') ? value.slice(1) : '-' + value), '0');
 
 export function compareFacts(left: Normalized, right: Normalized) {
   const mismatches = (Object.keys(left.dimensions) as (keyof Normalized['dimensions'])[])

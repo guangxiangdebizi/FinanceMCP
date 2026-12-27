@@ -63,6 +63,10 @@ export function createOpenCatalog(id: string, label: string, endpoints: readonly
 
   return {
     documents,
+    excluding(disabled) {
+      const visible = endpoints.filter(endpoint => !disabled.has((id + '.' + endpoint.name).toLowerCase()));
+      return visible.length === endpoints.length ? this : { ...createOpenCatalog(id, label, visible), mentions: this.mentions };
+    },
     async search(query, options) {
       return index.search(query, options);
     },

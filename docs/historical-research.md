@@ -1,6 +1,6 @@
 # Historical research / 历史时点研究
 
-These examples use v5.4.0. Send catalog requests to `data_api_call`; inspect
+These examples use v5.5.0. Send catalog requests to `data_api_call`; inspect
 the current input schema with `data_api_describe`. Use `view: "full"` for the
 complete structured table. With HTTP, "local" means the FinanceMCP server:
 send only records that server is allowed to process.
@@ -142,3 +142,129 @@ metadata only). Supply enough names for the selected factor and evaluation.
 这是字段示例，不是完整可检验股票池。按公布次日起且已生效的最新名单计算。
 调出影响后续排名，不抹掉旧信号的退出价格。调用方负责成分和交易所日历的
 真实性、完整性与预热期；此模式不会自动购买或推断历史成分。
+
+Each full snapshot may include `valid_through` (inclusive, YYYY-MM-DD).
+After expiry, sessions without a new visible snapshot have **unknown**
+membership. They are excluded from new ranks and signals, not from exit
+pricing. A superseded list cannot come back. Omit the field to retain the
+v5.4 behavior of carrying the latest visible snapshot forward indefinitely.
+
+<a id="replay"></a>
+## 4. Freeze and replay / 冻结、验证与缺档
+
+`fundamentals.snapshot` 的 `coverage` 按来源声明范围。比如：
+
+```json
+{"as_of":"2025-05-01","records":[],"coverage":[
+  {"source":"one","from":"2025-03-01","through":"2025-04-30","issues":["partial_page","observation_gap"]},
+  {"source":"two","issues":["reference_only"],"ref":"annual report page 3"}
+]}
+```
+
+The range is evaluated against `observed_by` when specified, otherwise
+`as_of`. It is caller-declared, not independently verified. Known gaps:
+`latest_only`, `partial_page`, `observation_gap`, `archive_gap`,
+`access_expired`, `reference_only`. Do not send values for the last two.
+The result reports selected rows and undated inputs separately. An empty
+list, a range with no visible values and an unavailable original do not
+establish that no revisions occurred.
+
+To pin the selected evidence, pass the returned `snapshot_id` as
+`expected_snapshot_id` on replay. It covers the cutoffs, coverage,
+selected record IDs, first observation dates and conflict flags, not
+discarded or future records. It is **not** a storage handle.
+
+仅在允许本地留存时运行以下命令。把第 2 节对账的两条事实放入
+`{"as_of":"2025-03-01","records":[...]}`，保存为 UTF-8 的 `request.json`。
+使用已安装包的命令；源码构建后也可用 `node build/snapshotCli.js`。
+
+```sh
+finance-snapshot freeze --input request.json --scope desk-a --allow-retention --out march.json
+finance-snapshot verify --input march.json --scope desk-a --sha256 FILE_HASH_FROM_FREEZE
+```
+
+Store the receipt separately. Freeze creates a new file only, outside the
+quote cache, containing only the selected records and replay parameters.
+Verify checks the file digest, scope label and snapshot ID offline.
+Use the verified file's `request` object as the arguments of
+`fundamentals.snapshot`. Unknown dates, unavailable originals and empty
+selections cannot be frozen. A scope label detects mix-ups; it is not an
+access control system. Keep each plain JSON archive under the appropriate
+filesystem permissions. Neither command retrieves data or renews access.
+
+### Audit one reporting period / 单期对账
+
+For `fundamentals.audit`, pass `issuer`, `period`, `end`, `start` for flows,
+a unique `concepts` list and two objects `left`, `right`. Each side has
+`source`, `records` (statement/v1) and an optional `partial_page` flag.
+Both sides use the expected list as the denominator, even for an empty page.
+With `balance_sheet: true` and `period: "instant"`, the expected list also
+includes `assets`, `liabilities`, `equity`. Supply total equity, not just
+the parent share. Subtotals and unrelated fields do not enter the identity.
+
+Compare only the same version, filing day and dimensions. Inspect `coverage`
+for missing fields, exclusions, duplicates and balance diagnostics. A
+declared distinct origin is not proof of independent collection. An optional
+`rounding_step` on each audit record states the nearest-rounding increment
+in its original unit. The default is exact. Intersecting intervals are
+reported as `rounding_overlap` only when the nominal difference is nonzero;
+the signed difference remains visible. See [methodology](calculation-methods.md).
+
+<a id="methods"></a>
+## 5. Statement methods / 从净利到经营现金流
+
+Pass one visible reporting edition in `records`. These v1 methods accept
+nonfinancial companies, US-GAAP consolidated statements and group totals.
+Use `sector: "nonfinancial"`, `as_of` and optionally `observed_by`.
+Each source line needs its own `ref`. The input is already normalized by
+the caller to the stated concept and sign, not inferred from an XBRL label.
+
+- `fundamentals.current_ratio`: use `period: "instant"`, with
+  `current_assets` and `current_liabilities`.
+- `fundamentals.cash_flow_bridge`: use `period: "annual"`. Supply a full
+  fiscal year (52/53 weeks or 365/366 days). Use the signed contributions
+  printed in the indirect cash flow statement, **not** raw balance changes.
+  Optional `previous` is an array for the immediately preceding fiscal year.
+  Align the two editions and check year length before interpreting growth.
+  The bridge compares only adjustments present in both years, moving other
+  contributions into the corresponding unallocated residual for the change.
+
+The following JavaScript builds the arguments for `data_api_call` using
+[NVIDIA FY2025](https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/nvda-20250126.htm)
+(consolidated income and cash flow statements, USD millions).
+
+```js
+const lines = {
+  net_income: 72880, stock_compensation: 4737, depreciation_amortization: 1864,
+  deferred_tax: -4477, investment_gains_losses: -1030, other_reconciling: -502,
+  receivables: -13063, inventories: -4781, prepaids_other_assets: -395,
+  payables: 3357, accrued_liabilities: 4278, other_liabilities: 1221,
+  operating_cash_flow: 64089
+};
+const records = Object.entries(lines).map(([concept, value]) => ({
+  issuer: "CIK1045810", source: "issuer", version: "0001045810-25-000023",
+  filed: "2025-02-26", period: "annual", start: "2024-01-29", end: "2025-01-26",
+  standard: "US-GAAP", scope: "consolidated", attribution: "group",
+  currency: "USD", unit: "百万元", concept, state: "reported", raw: String(value),
+  ref: (concept === "net_income" ? "income:" : "cashflow:") + concept
+}));
+const request = {
+  name: "fundamentals.cash_flow_bridge", view: "full",
+  arguments: { sector: "nonfinancial", method_version: "v1", as_of: "2025-02-26", records }
+};
+console.log(JSON.stringify(request));
+```
+
+结果按美元返回：净利 72,880 百万美元，调整 −8,791，经营现金流 64,089。
+只去掉应收一行，已解释调整变为 +4,272，残差为 −13,063 百万美元。
+不能据此归因为回款恶化。需另查账龄、收入变化和信用政策。
+对照 [Apple FY2024](https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/aapl-20240928.htm)
+的现金流量表：93,736 + 24,518 = 118,254 百万美元。两例均为公开报表的
+逐行复算，不是两个独立供应商的实盘对账。
+
+The bridge checks `total_adjustments` separately and never adds it to its
+components. Losses are flagged. A zero denominator gives a null quotient.
+No missing line is treated as a reported zero. A zero residual means the
+supplied figures tie, not that every line or the business cause is known.
+To roll back, omit new parameters and use the v5.4 pairwise comparison.
+Keep the v5.5 package to verify its archives; older versions cannot read them.

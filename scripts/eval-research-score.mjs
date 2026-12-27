@@ -21,6 +21,10 @@ export function attemptSchema() {
   const amount = { type: ['number', 'null'], minimum: 0 };
   const source = { source: string, ref: string, as_of: date };
   const labels = ['status', 'source', 'ref', 'as_of'];
+  const evidence = {
+    ...source, turn: { type: 'integer', minimum: 1 },
+    supporting_refs: { type: 'array', items: string, uniqueItems: true },
+  };
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema', title: schema, type: 'object',
     required: ['id', 'calls', 'answer'],
@@ -33,8 +37,8 @@ export function attemptSchema() {
       answer: { oneOf: [
         { type: 'null' },
         { type: 'object', required: [...labels, 'value', 'unit', 'basis'],
-          properties: { ...source, status: { const: 'data' }, value: { type: 'number' }, unit: string, basis: string } },
-        { type: 'object', required: labels, properties: { ...source, status: { enum: statuses.slice(1) }, value: { type: 'null' } } },
+          properties: { ...evidence, status: { const: 'data' }, value: { type: 'number' }, unit: string, basis: string } },
+        { type: 'object', required: labels, properties: { ...evidence, status: { enum: statuses.slice(1) }, value: { type: 'null' } } },
       ] },
     },
   };
@@ -85,6 +89,28 @@ export function checkAttempt(task, row) {
   }
 }
 
+// Count distinct result-producing operations, not retries or discovery calls.
+function operation(call) {
+  if (['data_api_search', 'data_api_describe'].includes(call.tool)) return;
+  if (call.tool !== 'data_api_call') return call.tool;
+  if (text(call.arguments.name)) return 'data_api_call:' + call.arguments.name;
+}
+
+function multipleTools(calls, answer, cutoff) {
+  const refs = answer.supporting_refs;
+  if (!strings(refs) || new Set([answer.ref, ...refs]).size !== refs.length + 1) return false;
+  const byRef = new Map(calls.map(call => [call.ref, call]));
+  const operations = new Set();
+  for (const ref of [answer.ref, ...refs]) {
+    const call = byRef.get(ref);
+    if (!call || !call.as_of || call.as_of > cutoff || (ref !== answer.ref && call.status !== 'data')) return false;
+    const name = operation(call);
+    if (!name) return false;
+    operations.add(name);
+  }
+  return operations.size >= 2;
+}
+
 function score(task, row) {
   const { expected: gold, kind } = task;
   const { answer, calls } = row ?? {};
@@ -101,6 +127,10 @@ function score(task, row) {
     source: gold.sources.includes(answer.source) && evidence?.source === answer.source && evidence.status === gold.status,
     as_of: gold.as_of === answer.as_of && evidence?.as_of === gold.as_of,
   };
+  if (kind === 'multi_tool') checks.tool_chain = multipleTools(calls, answer, gold.as_of);
+  // Reusing a result from an earlier turn is valid; the harness must attest
+  // that the final answer was actually delivered after the last prompt.
+  if (kind === 'multi_turn' || answer.turn !== undefined) checks.turn = answer.turn === task.turns.length;
   if (gold.status === 'data') {
     checks.value = Number.isFinite(answer.value) && Math.abs(answer.value - gold.value) <= (gold.tolerance ?? 0);
     checks.unit = answer.unit === gold.unit;
@@ -177,5 +207,5 @@ export function compare(suite, before, after) {
     const subset = suite.tasks.filter(task => task.kind === kind);
     if (subset.length) byKind[kind] = paired(subset, deltas.filter((_, i) => suite.tasks[i].kind === kind));
   }
-  return { ...suite.manifest, base: base.summary, candidate: candidate.summary, paired: paired(suite.tasks, deltas), byKind };
+  return { ...suite.manifest, scorer: 'evidence-chain/v2', base: base.summary, candidate: candidate.summary, paired: paired(suite.tasks, deltas), byKind };
 }

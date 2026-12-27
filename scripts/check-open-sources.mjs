@@ -21,6 +21,12 @@ const sample = {
   filed: '2025-03-01', state: 'reported', raw: '12.34',
 };
 const codes = ['BTC', 'ETH', 'SOL', 'XRP', 'LTC', 'BNB', 'DOGE', 'TRX', 'ADA', 'LINK'].map(code => code + 'USDT');
+const method = { sector: 'nonfinancial', as_of: sample.filed };
+const line = (concept, raw, instant = false) => {
+  const { start, ...rest } = sample;
+  return { ...rest, concept, ref: 'fixture:' + concept, standard: 'US-GAAP', attribution: 'group', raw,
+    ...(instant ? { period: 'instant' } : { start }) };
+};
 
 /** One set of arguments per interface, or several where the upstream answers differ in kind. */
 const EXAMPLES = {
@@ -29,6 +35,10 @@ const EXAMPLES = {
   ] },
   'fundamentals.snapshot': { records: [sample], as_of: '2025-03-01' },
   'fundamentals.reconcile': { left: sample, right: { ...sample, ref: 'sample-2', raw: '123400', unit: '元' } },
+  'fundamentals.audit': { issuer: sample.issuer, period: sample.period, start: sample.start, end: sample.end,
+    concepts: [sample.concept], left: { source: sample.source, records: [sample] }, right: { source: 'copy', records: [{ ...sample, source: 'copy' }] } },
+  'fundamentals.current_ratio': { ...method, records: [line('current_assets', '12', true), line('current_liabilities', '8', true)] },
+  'fundamentals.cash_flow_bridge': { ...method, records: [line('net_income', '10'), line('operating_cash_flow', '6'), line('receivables', '-3')] },
   'factors.list': { keyword: 'rsi', limit: 3 },
   'factors.compute': { codes: ['BTCUSDT'], factors: 'ma(5)', start_date: '2025-10-01', end_date: '2025-10-10' },
   'factors.screen': { codes: codes.slice(0, 2), date: '2025-10-10', rank_by: 'close' },

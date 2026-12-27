@@ -107,6 +107,13 @@ test('the source tree has no circular imports', () => {
   assert.deepEqual([...imports.values()].flat().filter(target => !files.includes(target)), []);
 });
 
+test('financial methods depend only on the financial core and unit conversions', () => {
+  const violations = files.filter(file => file.startsWith('financial/')).flatMap(file =>
+    imports.get(file).filter(target => !target.startsWith('financial/') && target !== 'utils/units.ts')
+      .map(target => file + ' -> ' + target));
+  assert.deepEqual(violations, []);
+});
+
 test('new code converts units only through utils/units.ts', () => {
   // Existing files with bare factors. This list may only get shorter.
   const legacy = new Set([

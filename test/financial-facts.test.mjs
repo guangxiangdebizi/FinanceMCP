@@ -95,6 +95,46 @@ test('missing, undisclosed and uncovered states do not compare equal to zero', a
   assert.equal((await snapshot([zero]))[0].normalized, '0');
 });
 
+test('snapshot verification pins the evidence and cutoff, not array order, future filings or a cache', async t => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('no retrieval during replay'));
+  const extra = { observed_by: '2025-05-12', coverage: [
+    { source: 'one', from: '2025-04-01', through: '2025-05-01', issues: ['observation_gap', 'partial_page'] },
+    { source: 'two', issues: ['latest_only', 'archive_gap'] },
+  ] };
+  const [first] = await snapshot([original, second, amendment], extra);
+  assert.equal(first.coverage.axis, 'observed');
+  assert.equal(first.coverage.replayability, 'supplied_rows_only');
+  assert.equal(first.coverage.sources[0].inRange, false);
+  assert.equal(first.coverage.sources[1].inRange, null);
+  assert.equal(first.coverage.selected, 2);
+  const pin = { ...extra, expected_snapshot_id: first.snapshot_id };
+  const again = await snapshot([second, original, original], { ...pin, coverage: extra.coverage.toReversed() });
+  assert.equal(again[0].snapshot_id, first.snapshot_id);
+  assert.equal((await snapshot([original, second, amendment], extra, 'compact'))[0].snapshot_id, first.snapshot_id);
+  for (const edit of [{ records: [original] }, { records: [original, { ...second, raw: '123400.0' }] },
+    { observed_by: '2025-05-13' }, { coverage: [] }, { records: [original, { ...second, observed: '2025-04-04' }] }]) {
+    const result = await callOpen('fundamentals.snapshot', { records: [original, second], as_of: '2025-05-02', ...pin, ...edit });
+    assert.equal(result.isError, true);
+    assert.match(result.text, /快照不匹配/);
+  }
+});
+
+test('gaps stay explicit with empty, reference-only, expired and undated inputs', async () => {
+  const coverage = [{ source: 'one', issues: ['reference_only'], ref: 'page3' },
+    { source: 'two', issues: ['access_expired'] }];
+  const [empty] = await snapshot([], { coverage });
+  assert.equal(empty.status, 'uncovered');
+  assert.equal(empty.coverage.replayability, 'unavailable');
+  assert.equal((await snapshot([]))[0].coverage.replayability, 'no_visible_rows');
+  const { filed, ...undated } = original;
+  assert.equal((await snapshot([undated]))[0].coverage.undated, 1);
+  for (const extra of [{ coverage, records: [second] }, { coverage, expected_snapshot_id: empty.snapshot_id },
+    { coverage: [{ source: 'one', issues: ['reference_only'] }] }, { coverage: coverage.concat(coverage) },
+    { coverage: [{ source: 'one', from: '2025-03-01', through: '2024-01-01' }] }]) {
+    assert.equal((await callOpen('fundamentals.snapshot', { as_of: filed, records: [], ...extra })).isError, true);
+  }
+});
+
 test('compact multi-issuer comparison never drops currency or the normalized value', async () => {
   const other = { ...original, issuer: 'issuer:2', concept: 'revenue', raw: '42.3', currency: 'USD' };
   const compact = await snapshot([original, other], {}, 'compact');

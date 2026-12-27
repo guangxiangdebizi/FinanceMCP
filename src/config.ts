@@ -45,8 +45,12 @@ function parseNames(value?: string): string[] {
  * caller's list add up: a caller can switch off more, but cannot switch on what
  * the server operator removed.
  */
+export function disabledNames(): readonly string[] {
+  return [...parseNames(readEnv(DISABLED_SETTING.env)), ...parseNames(currentRequestScope()?.disabled)];
+}
+
 export function isDisabled(name: string): boolean {
-  return [...parseNames(readEnv(DISABLED_SETTING.env)), ...parseNames(currentRequestScope()?.disabled)].includes(name.toLowerCase());
+  return disabledNames().includes(name.toLowerCase());
 }
 
 /** Every registered source that is not switched off, in default order. */

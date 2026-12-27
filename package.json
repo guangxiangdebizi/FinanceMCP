@@ -1,6 +1,6 @@
 {
   "name": "finance-mcp",
-  "version": "5.4.0",
+  "version": "5.5.0",
   "description": "Multi-source financial data MCP server: Tushare, Qveris, Gildata, Binance and keyless public data",
   "type": "module",
   "engines": {
@@ -9,6 +9,7 @@
   "bin": {
     "finance-mcp": "build/index.js",
     "finance-mcp-http": "build/httpServer.js",
+    "finance-snapshot": "build/snapshotCli.js",
     "finance-cache-gateway": "build/cacheGateway.js",
     "finance-cache": "build/cacheCli.js"
   },
@@ -23,7 +24,7 @@
   ],
   "scripts": {
     "clean": "node -e \"require('fs').rmSync('build',{recursive:true,force:true})\"",
-    "build": "npm run clean && tsc && node -e \"for(const f of ['build/index.js','build/httpServer.js','build/cacheGateway.js','build/cacheCli.js']){try{require('fs').chmodSync(f,'755')}catch(e){}}\"",
+    "build": "npm run clean && tsc && node -e \"for(const f of Object.values(require('./package.json').bin)){try{require('fs').chmodSync(f,'755')}catch(e){}}\"",
     "prepare": "npm run build",
     "watch": "tsc --watch",
     "inspector": "npx @modelcontextprotocol/inspector build/index.js",

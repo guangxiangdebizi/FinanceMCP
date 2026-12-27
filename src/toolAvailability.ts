@@ -1,4 +1,5 @@
-import { getConfiguredCredentialSources, getEnabledProviders, isDisabled } from './config.js';
+import { disabledNames, getConfiguredCredentialSources, getEnabledProviders, isDisabled } from './config.js';
+import type { LocalCatalog } from './providers/catalogSearch.js';
 import type { SourceProvider } from './providers/extension.js';
 
 /**
@@ -19,7 +20,14 @@ export function getActiveProviders(): readonly SourceProvider[] {
  */
 export function getCatalogProviders(): readonly SourceProvider[] {
   const open = getEnabledProviders().filter(provider => provider.credentials.length === 0 && provider.catalog);
-  return [...new Set([...getActiveProviders(), ...open])];
+  const providers = [...new Set([...getActiveProviders(), ...open])];
+  const disabled = new Set(disabledNames().filter(name => name.includes('.')));
+  if (!disabled.size) return providers;
+  return providers.map(provider => {
+    const catalog = provider.catalog as LocalCatalog | undefined;
+    const scoped = catalog?.excluding?.(disabled);
+    return scoped && scoped !== catalog ? { ...provider, catalog: scoped } : provider;
+  });
 }
 
 export function isToolBacked(name: string): boolean {
