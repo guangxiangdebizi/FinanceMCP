@@ -1,3 +1,4 @@
+import { isIsoDay } from '../../../financial/time.js';
 import { recordResult } from '../../../toolResult.js';
 import { formatAudit } from '../../../tools/companyPerformanceDetail/auditFormatters.js';
 import { BALANCE, formatAllBalance, formatBasicBalance } from '../../../tools/companyPerformanceDetail/balanceFormatters.js';
@@ -21,9 +22,9 @@ import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
 import { callTushare, incompleteNotice, type TushareResult, type TushareRow } from '../client.js';
 import { dateWindow } from '../dates.js';
 import { reasonOf } from '../display.js';
-import { currentVersions } from '../versions.js';
+import { currentVersions, statementAt, type FilingCutoff } from '../versions.js';
 
-type Args = { ts_code?: string; data_type: string; start_date?: string; end_date?: string; period?: string };
+type Args = { ts_code?: string; data_type: string; start_date?: string; end_date?: string; period?: string; as_of?: string };
 
 interface DataType {
   readonly title: string;
@@ -42,6 +43,7 @@ interface DataType {
   readonly exactDay?: true;
   /** What makes a row one report, for interfaces that also return superseded versions. */
   readonly versionOf?: readonly string[];
+  readonly formalStatement?: true;
   /** Separate requests whose rows are shown together; `label` becomes the row's bz_type. */
   readonly parts?: ReadonlyArray<{ readonly label: string; readonly params: Record<string, string> }>;
   /** Asked one after the other while a single code is not found. */
@@ -57,7 +59,7 @@ const REPORTED = { name: '报告期', field: 'end_date' };
 const REPORT = ['end_date', 'report_type'];
 
 const statement = (title: string, api: string, fields: string, format: DataType['format']): DataType => ({
-  title, api, fields, format, range: ANNOUNCED, period: 'period', codeRequired: true, versionOf: REPORT,
+  title, api, fields, format, range: ANNOUNCED, period: 'period', codeRequired: true, versionOf: REPORT, formalStatement: true,
 });
 
 /** Parameters, their meaning and all units come from the interface pages at https://tushare.pro/document/2 */
@@ -152,8 +154,11 @@ const DATA_TYPES: Readonly<Record<string, DataType>> = {
   },
 };
 
+export const STATEMENT_TYPES = Object.keys(DATA_TYPES).filter(name => DATA_TYPES[name].formalStatement);
+
 interface Query {
   readonly type: DataType;
+  readonly cutoff?: FilingCutoff;
   /** Some interfaces accept several codes, separated by commas. */
   readonly code?: string;
   readonly period?: string;
@@ -172,6 +177,13 @@ function queryOf(args: Args): Query {
   if (type.codeRequired && !code) throw invalidInput(`data_type=${args.data_type} 需要 ts_code（股票代码），如 600519.SH`);
 
   const period = takesPeriod(type) ? normalizeOptionalDate(args.period, 'period') : undefined;
+  if (args.as_of !== undefined) {
+    if (!type.formalStatement) throw invalidInput('as_of 仅适用于正式利润表、资产负债表和现金流量表。');
+    if (!isIsoDay(args.as_of)) throw invalidInput('as_of 应为有效的上海日期 YYYY-MM-DD。');
+    if (!code || !/^\d{6}\.(?:SH|SZ|BJ)$/.test(code)) throw invalidInput('as_of 需要单个 A 股 ts_code，如 600519.SH。');
+    if (!period) throw invalidInput('as_of 需要指定报告期 period（YYYYMMDD）。');
+    return { type, code, period, cutoff: { code, period, asOf: args.as_of } };
+  }
   if (period || !type.range) return { type, code, period };
   const range = { start_date: normalizeOptionalDate(args.start_date, 'start_date'), end_date: normalizeOptionalDate(args.end_date, 'end_date') };
   const months = code || range.start_date ? undefined : type.defaultMonths;
@@ -252,11 +264,32 @@ function basis({ type, code, period, start_date, end_date, defaultMonths }: Quer
   ];
 }
 
+/** Use raw pages: selecting currentVersions before the cutoff can erase a prior filing. */
+async function historicalStatement(query: Query, cutoff: FilingCutoff) {
+  const { data, truncated } = await request(query);
+  const selected = truncated ? { gap: '公告版本未取全，无法确认截止日版本。' } : statementAt(data, cutoff);
+  const { code, period, asOf } = cutoff;
+  const header = `# ${code} ${query.type.title}\n\n> 报告期 ${period}；截至 ${asOf} 上海日终，按实际公告日期 f_ann_date 筛选正式合并报表。\n`;
+  const basis = { as_of: asOf, period, ts_code: code, report_type: '1', time_zone: 'Asia/Shanghai', precision: 'day' };
+  if ('gap' in selected) {
+    return {
+      ...recordResult(`${header}> 未覆盖：${selected.gap}未改用最新版。\n`, false),
+      structuredContent: { history: { ...basis, coverage: 'uncovered', reason: selected.gap } },
+    };
+  }
+  const note = '> 仅取来源返回版本中截至当日可见的最近一版，不保证更正历史完整，不能推断盘中可见。\n\n';
+  return {
+    ...recordResult(header + note + query.type.format([selected.row]), true),
+    structuredContent: { history: { ...basis, filed: selected.filed, coverage: 'returned_versions_only' } },
+  };
+}
+
 export const companyPerformance = {
   async run(args: Args) {
     try {
       console.log('公司综合表现查询参数:', args);
       const query = queryOf(args);
+      if (query.cutoff) return await historicalStatement(query, query.cutoff);
       const { rows, notes, incomplete } = await collect(query);
       const header = [...basis(query, args.period), ...notes].map(note => `> ${note}\n`).join('');
       const body = rows.length ? query.type.format(rows) : '没有符合条件的记录。\n\n';

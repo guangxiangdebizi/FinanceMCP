@@ -18,6 +18,10 @@ bypass discovery by submitting a hidden tool name directly.
   profile and statements, macro series, news, and the full interface catalog.
 - `web`: public finance news.
 - `local`: local-only utilities such as `current_timestamp`.
+- `fundamentals`: local listing resolution, observation replay and reconciliation
+  of caller-supplied facts. No credentials, background ingestion or persistence.
+- `factors`: local factor definitions and computations; data access depends on
+  the enabled quote sources. See [historical research](historical-research.md).
 
 When a request carries one or more API credentials, only tools backed by those
 credential sources are advertised. Explicit request credentials take priority

@@ -1,18 +1,22 @@
 import { createHash } from 'node:crypto';
 import { endianness } from 'node:os';
-import { fieldsOf, type Node } from '../factors/compile.js';
+import { fieldsOf, groupsOf, type Node } from '../factors/compile.js';
 import { evaluateAsync, type Panel } from '../factors/evaluate.js';
 import type { Series } from '../factors/kernels.js';
 import { currentStore } from './store.js';
 
 // Change the namespace whenever native functions or operator semantics change.
 const ENGINE = 'factors:5.2.0:2:' + endianness();
+const FIXED_GROUP_ENGINE = 'factors:5.4.0:1:' + endianness();
 
 /** Hash the evaluator's actual inputs, after adjustments and history slicing. */
-function fingerprint(nodes: readonly Node[], { instruments, groups, calendar }: Panel): string {
-  const fields = [...fieldsOf(nodes)].sort();
+function fingerprint(nodes: readonly Node[], { instruments, groups, calendar, membership }: Panel): string {
+  const required = fieldsOf(nodes);
+  if (membership) required.add('close');
+  const fields = [...required].sort();
   const hash = createHash('sha256');
   hash.update(JSON.stringify([nodes.map(node => node.key), fields, groups, calendar?.dates, instruments.length]));
+  if (membership) hash.update(JSON.stringify(membership));
   const vector = (row?: Int32Array | Series) => {
     hash.update(String(row?.length ?? -1) + ':');
     if (row) hash.update(row);
@@ -26,7 +30,8 @@ function fingerprint(nodes: readonly Node[], { instruments, groups, calendar }: 
     hash.update(String(instrument.length) + ':');
     for (const name of fields) vector(instrument.field(name));
   }
-  return ENGINE + ':' + hash.digest('hex');
+  const engine = groups && !membership && groupsOf(nodes).size ? FIXED_GROUP_ENGINE : ENGINE;
+  return engine + ':' + hash.digest('hex');
 }
 
 type Matrix = readonly (readonly Series[])[];

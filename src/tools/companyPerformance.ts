@@ -26,6 +26,14 @@ export const companyPerformance = {
       period: {
         type: "string",
         description: "特定报告期，格式为YYYYMMDD，如'20231231'表示2023年年报，指定后忽略start_date和end_date。适用于资产负债表、现金流量表、利润表、indicators、mainbz、forecast、express、audit、dividend、holder_number、top10_holders、top10_floatholders，其他类型不适用"
+      },
+      as_of: {
+        type: "string",
+        description: "截至上海日期 YYYY-MM-DD 日终。仅三大正式合并报表（basic/all），须给单个 ts_code 和 period。仅筛选来源返回的版本，不保证历史档案完整。"
+      },
+      source: {
+        type: "string",
+        description: "限定数据源 ID；指定后不跨源。省略则按可用能力路由。"
       }
     },
     required: ["data_type"]

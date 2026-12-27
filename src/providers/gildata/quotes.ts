@@ -7,7 +7,7 @@ import { referenceFields, type IndexLevels } from '../../quotes/references.js';
 import { addDays, daysBetween, isOpenDay, marketToday } from '../../quotes/sessions.js';
 import { accessScope, currentStore } from '../../quotes/store.js';
 import { ADJUST_LABELS, barNotices, factorMeta, factorsOf, plainNumber } from '../../quotes/table.js';
-import { adjustFields, factorChain, firstBarFrom, likelySplit, resample, withVwap, type Fields } from '../../quotes/transform.js';
+import { adjustFields, adjustmentNotes, factorChain, firstBarFrom, likelySplit, resample, withVwap, type Fields } from '../../quotes/transform.js';
 import type { Bars, BarRequest, Groups, PanelResult, Timeframe, Universe } from '../../quotes/types.js';
 import { invalidInput } from '../../utils/failure.js';
 import { INDEX_DATA_TYPES, normalizeFinancialCode, normalizeOptionalEnumInput } from '../../utils/inputValidation.js';
@@ -126,7 +126,8 @@ export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDepe
     const raw = market.level ? plain : withVwap(plain);
     const adjust = request.adjust ?? market.adjust ?? 'none';
     const withFactor = Boolean(request.fields?.has('factor'));
-    const chain = market.exRights && (adjust !== 'none' || withFactor) ? factorChain(raw.close, undefined, read('pre_close')) : undefined;
+    const chain = market.exRights && (adjust !== 'none' || withFactor)
+      ? factorChain(raw.close, undefined, read('pre_close'), adjust === 'none' ? 'panel' : 'complete') : undefined;
     if (request.adjust && request.adjust !== 'none' && !chain) {
       throw new ProviderError('unsupported', '无法复权', undefined, '缺少除权昨收价，无法按指定口径复权');
     }
@@ -138,6 +139,7 @@ export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDepe
       fields: { ...(chain ? adjustFields(raw, chain.factor, adjust) : raw), ...reference.fields, ...(withFactor && chain && { factor: chain.factor }) },
       units: { volume: '股', amount: currency ?? '未标注币种' }, adjust: chain ? adjust : 'none', live: isOpenDay(request.market, times[times.length - 1], now()),
       notes: [
+        ...adjustmentNotes(chain),
         ...(!currency ? ['上游没有给出唯一币种，价格和金额未标注币种'] : []),
         ...(adjust !== 'none' && !chain ? ['有的交易日缺少除权昨收价，价格未复权'] : []),
         ...(split > 0 ? [`${dashed(times[split])} 价格突变而成交额没有，多半是拆股；跨过这一天的指标会失真${market.exRights ? '，可以加 adjust=qfq' : ''}`] : []),

@@ -42,8 +42,9 @@ function stretches({ times, factor }: PanelMember, row: Int32Array): { start: nu
  */
 export function buildPanel(
   members: readonly PanelMember[], history: number, constants: Readonly<Record<string, number>>, groups?: Panel['groups'],
+  membership?: Panel['membership'],
 ): DatedPanel {
-  const dates = [...new Set(members.flatMap(member => member.times))].sort();
+  const dates = membership?.dates ?? [...new Set(members.flatMap(member => member.times))].sort();
   const position = new Map(dates.map((date, index) => [date, index]));
   const entries = members.flatMap((member, owner) => {
     const row = Int32Array.from(member.times, time => position.get(time)!);
@@ -81,6 +82,7 @@ export function buildPanel(
     panel: {
       instruments,
       groups,
+      membership,
       calendar: {
         dates: dates.length,
         rows: entries.map(({ row, begin, end }) => row.subarray(begin, end)),

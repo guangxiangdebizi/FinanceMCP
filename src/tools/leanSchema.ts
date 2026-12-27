@@ -112,6 +112,10 @@ export function leanSchema(tool: ToolDefinition, sources: readonly SourceProvide
       props.ts_code.description = '如600570.SH';
       props.period.description = '报告期YYYYMMDD，优先于日期范围，查某一期财报用它';
       if (props.data_type.enum!.includes('ipo')) props.start_date.description += '，财报按公告日，IPO按上网发行日';
+      if (!rows.some(row => row.asOf)) {
+        delete props.as_of;
+        delete props.source;
+      }
       break;
     case 'finance_news': props.query.description = '多个关键词用空格分隔'; break;
   }
@@ -125,8 +129,13 @@ export function leanSchema(tool: ToolDefinition, sources: readonly SourceProvide
 export function scopedSchema(tool: ToolDefinition, sources: readonly SourceProvider[], concise: boolean, full: boolean): ToolDefinition {
   const projected = leanSchema(tool, sources);
   if (concise || projected === tool) return projected;
-  const original = tool.inputSchema.properties as Properties;
   const props = projected.inputSchema.properties as Properties;
+  if (tool.name === 'company_performance' && !props.as_of) {
+    // Hide new opt-in fields without shortening the legacy full description.
+    const { as_of, source, ...properties } = tool.inputSchema.properties as Properties;
+    tool = { ...tool, inputSchema: { ...tool.inputSchema, properties } };
+  }
+  const original = tool.inputSchema.properties as Properties;
   const restricted = Object.entries(original).some(([key, field]) =>
     !props[key] || (field.enum && props[key].enum?.length !== field.enum.length))
     || (tool.name === 'stock_data_minutes' && props.market_type.enum!.length < 2)
@@ -145,6 +154,8 @@ export function scopedSchema(tool: ToolDefinition, sources: readonly SourceProvi
 /** Explain impossible combinations locally, including stale calls from a cached list. */
 export function capabilityHint(tool: ToolDefinition, args: Record<string, unknown>, sources: readonly SourceProvider[]): string | undefined {
   if (!Object.hasOwn(titles, tool.name)) return;
+  // The router must report an uncovered historical source as such, even for a stale tool list.
+  if (tool.name === 'company_performance' && args.as_of !== undefined) return;
   const rows = variants(tool.name, sources);
   const input = rows[0]?.input;
   if (input && rows.every(row => row.input?.arg === input.arg) && !String(args[input.arg] ?? '').trim()) {

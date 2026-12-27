@@ -14,8 +14,26 @@ console.log = () => {}; // tools log to stdout; the report below uses process.st
 const call = (name, args) => runWithRequestContext({}, () => dispatchTool('data_api_call', { name, arguments: args }));
 const top = async () => (await call('polymarket.search', { keyword: 'fed', limit: 1 })).structuredContent.tables[0].rows[0];
 
+const sample = {
+  issuer: 'example:issuer', concept: 'revenue', standard: 'IFRS', period: 'annual',
+  start: '2024-01-01', end: '2024-12-31', scope: 'consolidated', attribution: 'not_applicable',
+  currency: 'CNY', unit: '万元', version: 'initial', source: 'example', ref: 'sample-1',
+  filed: '2025-03-01', state: 'reported', raw: '12.34',
+};
+const codes = ['BTC', 'ETH', 'SOL', 'XRP', 'LTC', 'BNB', 'DOGE', 'TRX', 'ADA', 'LINK'].map(code => code + 'USDT');
+
 /** One set of arguments per interface, or several where the upstream answers differ in kind. */
 const EXAMPLES = {
+  'fundamentals.resolve_listing': { symbol: 'EX', as_of: '2025-03-01', mappings: [
+    { issuer: 'A', security: 'A1', listing: 'L', market: 'X', symbol: 'EX', from: '2020-01-01' },
+  ] },
+  'fundamentals.snapshot': { records: [sample], as_of: '2025-03-01' },
+  'fundamentals.reconcile': { left: sample, right: { ...sample, ref: 'sample-2', raw: '123400', unit: '元' } },
+  'factors.list': { keyword: 'rsi', limit: 3 },
+  'factors.compute': { codes: ['BTCUSDT'], factors: 'ma(5)', start_date: '2025-10-01', end_date: '2025-10-10' },
+  'factors.screen': { codes: codes.slice(0, 2), date: '2025-10-10', rank_by: 'close' },
+  'factors.snapshot': { code: 'BTCUSDT', date: '2025-10-10' },
+  'factors.evaluate': { codes, factor: 'rsi(14)', start_date: '2025-10-01', end_date: '2025-10-10', horizons: [1] },
   'polymarket.search': { keyword: 'fed', limit: 5 },
   'polymarket.top_markets': { limit: 5 },
   'polymarket.event': async () => ({ slug: (await top()).eventSlug }),
@@ -29,6 +47,7 @@ const EXAMPLES = {
   'secedgar.financial_concept': [
     { company: 'AAPL', concept: 'NetCashProvidedByUsedInOperatingActivities', period: 'quarterly', limit: 4 }, // filed as year-to-date sums
     { company: 'NVDA', concept: 'EarningsPerShareDiluted', limit: 8 }, // two stock splits
+    { company: '1045810', concept: 'EarningsPerShareDiluted', as_of: '2024-02-22', limit: 1 },
     { company: 'TSM', concept: 'revenue', limit: 3 }, // IFRS, two currencies
   ],
   'secedgar.full_text_search': { phrase: 'tariff', form: '8-K', limit: 3 },

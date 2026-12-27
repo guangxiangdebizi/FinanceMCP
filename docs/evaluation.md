@@ -57,6 +57,9 @@ on that negative case. Only aggregate counts are printed.
 
 ## Evidence still needed
 
+For paired research task evaluation use the [L2 runner and trace format](research-evaluation.md)
+from a source checkout. A passing scorer test is not a model result.
+
 These checks do not establish real-model task success, token cost or latency.
 The adapter replay in `test/quote-contract.test.mjs` checks both source orders
 on controlled inputs. It is not independent price reconciliation against two

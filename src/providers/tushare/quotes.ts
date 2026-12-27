@@ -1,5 +1,5 @@
 /** Price history of every market this source covers, one definition per market. */
-import { adjustFields, alignTo, factorChain, likelySplit, resample, withVwap, type Fields } from '../../quotes/transform.js';
+import { adjustFields, adjustmentNotes, alignTo, factorChain, likelySplit, resample, withVwap, type Fields } from '../../quotes/transform.js';
 import { ProviderError } from '../types.js';
 import { readHistory } from '../../quotes/history.js';
 import { referenceFields } from '../../quotes/references.js';
@@ -201,6 +201,7 @@ export async function readQuotes(request: BarRequest): Promise<Quotes | undefine
     raw.close,
     factors && alignTo(times, { times: factors.rows.map(row => row.time), values: column(factors.rows, row => parseNumber(row[factorOf.column])) }),
     market.exRights && column(rows, row => parseNumber(row.pre_close)),
+    withFactor && adjust === 'none' ? 'panel' : 'complete',
   );
   const prices = adjusted(raw, times, adjust, market, chain, Boolean(factors));
   if (request.adjust && request.adjust !== prices.adjust) {
@@ -215,7 +216,7 @@ export async function readQuotes(request: BarRequest): Promise<Quotes | undefine
     units: { volume: market.volume?.name ?? '', amount: market.currency },
     adjust: prices.adjust,
     live: isOpenDay(request.market, times[times.length - 1]),
-    notes: [...prices.notes, ...reference.notes],
+    notes: [...prices.notes, ...adjustmentNotes(chain), ...reference.notes],
   };
   return { market, bars: resample(daily, request.timeframe), rows, truncated: Boolean(quotes.truncated) };
 }

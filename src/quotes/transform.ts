@@ -30,7 +30,9 @@ export function withVwap(fields: Fields): Fields {
  * ex-rights previous close that the exchange publishes gives the same step. Undefined when neither
  * exists: mixing adjusted and unadjusted prices would create a jump that never happened.
  */
-export function factorChain(close: Series, factor: Series | undefined, exRights?: Series): { factor: Series; derived: boolean } | undefined {
+export function factorChain(
+  close: Series, factor: Series | undefined, exRights?: Series, mode: 'complete' | 'panel' = 'complete',
+): { factor: Series; derived: boolean; gap?: number } | undefined {
   const chain = new Float64Array(close.length);
   let derived = false;
   for (let index = 0; index < chain.length; index += 1) {
@@ -40,11 +42,21 @@ export function factorChain(close: Series, factor: Series | undefined, exRights?
     }
     const known = factor && factor[index] > 0 && factor[index - 1] > 0;
     const step = known ? factor[index] / factor[index - 1] : close[index - 1] / (exRights?.[index] ?? NaN);
-    if (!(step > 0 && Number.isFinite(step))) return undefined;
+    const next = chain[index - 1] * step;
+    if (!(next > 0 && Number.isFinite(next))) {
+      if (mode === 'complete') return undefined;
+      // A gap tomorrow must not un-adjust yesterday's panel. Never join two unanchored stretches.
+      chain.fill(NaN, index);
+      return { factor: chain, derived, gap: index };
+    }
     derived ||= !known;
-    chain[index] = chain[index - 1] * step;
+    chain[index] = next;
   }
   return { factor: chain, derived };
+}
+
+export function adjustmentNotes(chain: ReturnType<typeof factorChain>): string[] {
+  return chain?.gap === undefined ? [] : ['复权链中断：保留此前已核实的区间，自缺口起该标的的复权价格和跨期收益不可用。'];
 }
 
 /**

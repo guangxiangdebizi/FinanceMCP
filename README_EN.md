@@ -41,6 +41,7 @@
 > **v5.1.0** With Gildata, five common tools now use concise, source-aware schemas by default. Other configurations can opt in with `FINANCE_TOOL_PROFILE=lean`. Search with `detail="schema"` to include the top result’s input schema. Daily-only adapters reject weekly and monthly requests.
 > **v5.2.0** A searchable library of 610 indicator and factor definitions, custom formulas, screens, factor evaluation and a local cache. Also fixes quote units, statement versions, fund holdings and upstream error reporting.
 > **v5.3.0** MCP 2026-07-28 on HTTP and stdio, source-aware parameters in every profile, strict price adjustment, explicit empty-event results, batch catalog descriptions and Aave V3 USDC snapshots from Bitpont.
+> **v5.4.0** [Point-in-time research](docs/historical-research.md): filing-day cutoffs, exact statement comparisons and signal-date factor cohorts. Group returns use a new methodology; rerun older studies before comparing.
 
 > [!NOTE]
 > To share model prompt/KV-cache routing and conversation lineage across Trae, Cursor, Claude Code, and Codex, optionally run the standalone [`finance-cache-gateway`](./docs/cache-gateway.md). It uses a separate process, port, and configuration; existing MCP tools, stdio, and `/mcp` behavior remain unchanged when it is not enabled.
@@ -89,6 +90,7 @@ flowchart LR
     R -->|Optional extension| H[Gildata]
     R -->|Crypto| B[Binance]
     R -->|Quotes and catalog| F[Local factors and cache]
+    R -->|Caller-supplied facts| D[Local vintage selection and reconciliation] --> O
     T & H & B --> F --> O
     R -->|News / Time| L[Public sources and local compute]
     Q -. Unsupported / timeout / rate limit .-> T
@@ -342,6 +344,18 @@ once the server is publicly reachable.
 | `futures_data` | Futures-member position rankings | Tushare Pro |
 
 > **Qveris\*** is a dynamic capability-routing layer. It selects an integrated upstream provider for each request (for example, Finnhub or Tiingo) and returns the chosen provider, capability ID, and source attribution with the Tool result. Tools without Qveris in this table report the capability as unsupported before falling back to their listed native provider.
+
+## Historical statements and reconciliation
+
+Pass the following to `data_api_call` to select the latest available filing as of a day. A CIK avoids resolving a historical ticker with today's mapping.
+
+```json
+{"name":"secedgar.financial_concept","arguments":{"company":"1045810","concept":"EarningsPerShareDiluted","as_of":"2024-02-22","version":"latest","limit":1}}
+```
+
+For Chinese A shares, `company_performance` requires Tushare access, one symbol and an exact `period` to use `as_of`. It selects only returned consolidated statement versions. No fallback to a current-only feed or guarantee of complete revision history.
+
+Use `fundamentals.resolve_listing`, `fundamentals.snapshot` and `fundamentals.reconcile` through the catalog to work with your own mappings or observations. No additional key is required. Set `FINANCE_DISABLED=fundamentals` to disable. See the [input examples and research limitations](docs/historical-research.md).
 
 ## 📊 Technical indicators
 
