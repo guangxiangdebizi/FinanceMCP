@@ -32,8 +32,14 @@ fragment** covers just one security:
   A superseded interval does not resume after a shorter one expires.
 - Only `active` bars enter time windows, ranks and industry transforms.
   A short confirmed suspension preserves preceding traded bars; unknown
-  gaps and missing active-session prices restart the window. The cache key
-  includes the aligned status matrix.
+  gaps and missing or zero closing prices restart the window. A valid open
+  on a day without a close still serves existing orders. Zero execution
+  prices are unavailable, not a total loss. The cache key includes the
+  aligned status matrix.
+- When adjustment inputs are available, only active rows form the factor
+  chain. A missed active day or unknown gap prevents use of the previous
+  observed close as an ex-rights anchor; matched official factors can
+  still bridge it. Otherwise the chain stops at the gap.
 
 成分、成交和持仓分别判断。未上市、停牌、退市不能成交，状态未知也不假设成交。
 调出后不再产生新信号，已有信号的退出仍看该证券的状态和价格。到期不能卖出则
@@ -65,7 +71,11 @@ The script reports missing sessions, missing references, membership gaps
 and differences separately. Use `sha256` instead of `codes` to check a
 digest without listing names: trim, uppercase, sort, join with commas,
 encode UTF-8 with no trailing newline and hash. `statusChecks` counts only
-explicit reference states. Unknown states do not pass. Any incomplete
+explicit reference states. `statusUnknown` counts those that cannot be
+resolved. `statusUnchecked` counts known member-days without a reference
+state. `membershipUnknown` counts sessions with no reconstructed set;
+`membershipUnchecked` counts dates lacking a reference. Unknown states
+do not pass. Any incomplete
 comparison or mismatch sets a nonzero exit code. Neither independence nor
 redistribution rights can be inferred from `ref`.
 

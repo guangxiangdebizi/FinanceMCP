@@ -67,12 +67,16 @@ function compare(a, b, left, right) {
   return 2n * (x > y ? x - y : y - x) <= l + r ? 'overlap' : 'different';
 }
 
-function factorChanged(prev, now, prevAdjusted, nowAdjusted, step) {
-  const [a, b, c, d, s] = integers(prev, now, prevAdjusted, nowAdjusted, step);
-  // Does the interval for yesterday's adjusted/raw ratio exclude today's?
+// Positive ratios as exact fractions; a zero denominator represents +infinity.
+const less = ([a, b], [c, d]) => a * d < c * b;
+
+function constrainFactor(range, raw, adjusted, step) {
+  const [x, y, s] = integers(raw, adjusted, step);
   const lo = n => 2n * n > s ? 2n * n - s : 0n;
   const hi = n => 2n * n + s;
-  return lo(c) * lo(b) > hi(d) * hi(a) || lo(d) * lo(a) > hi(c) * hi(b);
+  const lower = [lo(y), hi(x)], upper = [hi(y), lo(x)];
+  if (less(range.lower, lower)) range.lower = lower;
+  if (less(upper, range.upper)) range.upper = upper;
 }
 
 function series(w, capture, adjust, source, fail) {
@@ -106,20 +110,26 @@ function series(w, capture, adjust, source, fail) {
 }
 
 function checkAdjustment(w, raw, adjusted, step, fail) {
-  for (const [i, date] of w.sessions.entries()) {
+  // Work back from the actual qfq anchor. An ex-date belongs to the newer
+  // stretch; every earlier day until the preceding ex-date shares a factor.
+  const stretches = [{ lower: [1n, 1n], upper: [1n, 1n] }];
+  const changes = new Set(w.ex_dates);
+  for (const date of w.sessions.toReversed()) {
     const a = raw?.get(date), b = adjusted?.get(date);
-    if (!a || !b) continue;
-    const unchanged = date === w.sessions.at(-1) || !w.ex_dates.length ? fields : ['volume', 'amount'];
-    if (unchanged.some(field => {
-      const s = step[prices.includes(field) ? 'price' : field];
-      return compare(a[field], b[field], s, s) === 'different';
-    })) fail('inconsistent_raw_adjusted');
-    if (!i) continue;
-    const prev = w.sessions[i - 1];
-    const values = [raw.get(prev)?.close, a.close, adjusted.get(prev)?.close, b.close];
-    if (values.every(valid) && factorChanged(...values, step.price) !== w.ex_dates.includes(date)) {
-      fail('action_not_confirmed');
+    if (!a || !b) return; // Missing cells already fail against the planned denominator.
+    if (['volume', 'amount'].some(f => compare(a[f], b[f], step[f], step[f]) === 'different')) {
+      fail('inconsistent_raw_adjusted');
     }
+    for (const f of prices) {
+      if (!valid(a[f]) || !valid(b[f])) return;
+      constrainFactor(stretches.at(-1), a[f], b[f], step.price);
+    }
+    if (changes.has(date)) stretches.push({ lower: [0n, 1n], upper: [1n, 0n] });
+  }
+  if (stretches.some(range => less(range.upper, range.lower))) return fail('inconsistent_adjustment_factor');
+  for (let i = 1; i < stretches.length; i++) {
+    const a = stretches[i - 1], b = stretches[i];
+    if (!less(a.upper, b.lower) && !less(b.upper, a.lower)) fail('action_not_confirmed');
   }
 }
 

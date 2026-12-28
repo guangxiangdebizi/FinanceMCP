@@ -25,13 +25,33 @@ const PRICES = new Set(['open', 'high', 'low', 'close', 'vwap', 'up_limit', 'dow
  */
 const LONGEST_HALT = 10;
 
+export function suspensionOnly(trading: readonly TradingState[], previous: number, current: number) {
+  for (let i = previous + 1; i < current; i++) if (trading[i] !== 'suspended') return false;
+  return true;
+}
+
+/** Keep opening fills in the original panel member even if no closing signal was possible. */
+function signalBars(member: PanelMember): PanelMember {
+  const { times, fields, factor } = member;
+  const positions = times.flatMap((_, i) => {
+    const price = fields.close?.[i] * (factor?.[i] ?? 1);
+    return Number.isFinite(price) && price !== 0 ? [i] : [];
+  });
+  if (positions.length === times.length) return member;
+  const pick = (values: Series) => Float64Array.from(positions, i => values[i]);
+  return {
+    code: member.code, times: positions.map(i => times[i]), factor: factor && pick(factor),
+    fields: Object.fromEntries(Object.entries(fields).map(([name, values]) => [name, pick(values)])),
+  };
+}
+
 /** Positions where a new stretch starts: the factor changed, or trading resumed after a long halt. */
 function stretches({ times, factor }: PanelMember, row: Int32Array, trading?: readonly TradingState[]): { start: number; fresh: boolean }[] {
   return times.flatMap((_, index) => {
     if (index === 0) return [{ start: 0, fresh: true }];
     const gap = row[index] - row[index - 1];
     // Don't bridge an unknown listing history. Only a known short suspension preserves warm-up.
-    const resumed = gap > LONGEST_HALT || (gap > 1 && !!trading && trading.slice(row[index - 1] + 1, row[index]).some(state => state !== 'suspended'));
+    const resumed = gap > LONGEST_HALT || (!!trading && !suspensionOnly(trading, row[index - 1], row[index]));
     const rescaled = factor !== undefined && Math.abs(factor[index] / factor[index - 1] - 1) > 1e-9;
     return resumed || rescaled ? [{ start: index, fresh: resumed }] : [];
   });
@@ -48,7 +68,8 @@ export function buildPanel(
 ): DatedPanel {
   const dates = membership?.dates ?? [...new Set(members.flatMap(member => member.times))].sort();
   const position = new Map(dates.map((date, index) => [date, index]));
-  const entries = members.flatMap((member, owner) => {
+  const entries = members.flatMap((input, owner) => {
+    const member = membership?.trading ? signalBars(input) : input;
     const row = Int32Array.from(member.times, time => position.get(time)!);
     const starts = stretches(member, row, membership?.trading?.[owner]);
     let floor = 0;
@@ -87,6 +108,7 @@ export function buildPanel(
       membership,
       calendar: {
         dates: dates.length,
+        securities: members.length,
         rows: entries.map(({ row, begin, end }) => row.subarray(begin, end)),
         owner: Int32Array.from(entries, entry => entry.owner),
         from: Int32Array.from(entries, ({ start, begin }) => start - begin),

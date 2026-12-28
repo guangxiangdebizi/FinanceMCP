@@ -131,6 +131,57 @@ test('two identically mislabeled raw series cannot pass the ex-date check', () =
   assert.equal(report.checks_passed, false);
 });
 
+test('agreement across sources cannot hide inconsistent adjusted OHLC multipliers within one day', () => {
+  for (const [field, value] of [['high', 24], ['low', 4], ['open', 11], ['close', 10]]) {
+    const p = plan();
+    for (const capture of p.windows[0].captures.slice(2)) capture.result._meta[meta].series[0][field] = value;
+    const report = quoteSummary(p);
+    assert.equal(report.groups.ex_date_qfq.fields[field].different, 0);
+    assert.equal(report.checks_passed, false, field);
+    assert.equal(report.failures.inconsistent_adjustment_factor, 2);
+  }
+});
+
+test('a stretch requires one feasible multiplier, not just overlap between adjacent days', () => {
+  const p = plan();
+  const w = p.windows[0];
+  const prepend = (date, delta) => {
+    w.sessions.unshift(date);
+    w.start_date = date;
+    for (const capture of w.captures) {
+      const quote = capture.result._meta[meta];
+      quote.start = date;
+      const row = { ...quote.series.at(-2), date };
+      if (capture.adjust === 'qfq') for (const f of ['open', 'high', 'low', 'close']) row[f] += delta;
+      quote.series.unshift(row);
+    }
+  };
+  prepend('20250401', 0.01);
+  assert.equal(quoteSummary(p).checks_passed, true);
+  prepend('20250331', 0.02);
+  const report = quoteSummary(p);
+  assert.equal(report.checks_passed, false);
+  assert.equal(report.failures.inconsistent_adjustment_factor, 2);
+});
+
+test('the final stretch must admit exactly one as its multiplier, not just intersect the last day', () => {
+  const p = plan();
+  const w = p.windows[0];
+  w.sessions.splice(1, 0, '20250402');
+  w.sessions[0] = w.start_date = '20250401';
+  w.ex_dates = ['20250402'];
+  for (const capture of w.captures) {
+    const quote = capture.result._meta[meta];
+    quote.start = quote.series[0].date = w.start_date;
+    const row = { ...quote.series[1], date: '20250402' };
+    if (capture.adjust === 'qfq') for (const f of ['open', 'high', 'low', 'close']) row[f] += 0.011;
+    quote.series.splice(1, 0, row);
+  }
+  const report = quoteSummary(p);
+  assert.equal(report.checks_passed, false);
+  assert.equal(report.failures.inconsistent_adjustment_factor, 2);
+});
+
 test('CLI accepts offline input by default; no provider dispatch on missing opt-in or invalid evidence', () => {
   const run = (p, ...args) => spawnSync(process.execPath, ['scripts/eval-quotes.mjs', ...args], {
     encoding: 'utf8', windowsHide: true, input: JSON.stringify(p),

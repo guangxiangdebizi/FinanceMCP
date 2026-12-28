@@ -4,6 +4,7 @@ import { createCompiler } from '../build/factors/registry.js';
 import { memberAt } from '../build/factors/evaluate.js';
 import { measure } from '../build/factors/performance.js';
 import { useStore } from '../build/quotes/store.js';
+import { CHAIN_GAP_NOTE, factorChain } from '../build/quotes/transform.js';
 import { factorsProvider } from '../build/providers/factors/index.js';
 import { historyFor } from '../build/providers/factors/membership.js';
 import { adjustedPrices, loadPanel, valuesOf } from '../build/providers/factors/universe.js';
@@ -230,4 +231,70 @@ test('trading status uses disclosed intervals and never falls back to stale stat
   ]) await assert.rejects(run({ ...query, trading_status: invalid }), error => error.kind === 'invalid_input');
   await assert.rejects(run({ ...query, trading_status: [state('S1', 'suspended', 1)] },
     { panel: async () => assert.fail('no active sessions should request no prices') }), /trading_status/);
+});
+
+test('status-aware exits skip zero fills, preserve opening fills and leave terminal gaps unresolved', () => {
+  const { membership } = prepare({ ...query, trading_status: normal });
+  for (const final of [12, 0]) {
+    const prices = [Float64Array.of(10, 11, 0, final)];
+    const result = measure([Float64Array.of(1, NaN, NaN, NaN)], { open: prices, close: prices, membership },
+      { horizons: [1], execution: 'next_open', from: 0 });
+    const { outcomes } = result.horizons[0];
+    assert.equal(outcomes.entered, 1);
+    assert.equal(outcomes.delayed, final ? 1 : 0);
+    assert.equal(outcomes.unresolved, final ? 0 : 1);
+    if (final) assert.equal(result.levels[0].mean, 12 / 11 - 1);
+  }
+});
+
+test('missing active closes reset signal history but do not erase valid opens or change owner indices', async () => {
+  const args = { ...query, trading_status: normal };
+  for (const missing of [NaN, 0]) {
+    const quotes = { panel: async requests => ({
+      source: 'fixture',
+      bars: requests.map(({ code }) => ({
+        code, times: days, notes: [],
+        fields: {
+          close: code === 'S10' ? new Float64Array(days.length).fill(NaN) : Float64Array.of(10, missing, 12, 13, 14),
+          open: Float64Array.of(10, 11, 12, 13, 14),
+        },
+      })),
+    }) };
+    const { panel, values: [lag, open] } = await evaluate(args, ['delay(close,2)', 'open'], quotes);
+    assert.equal(lag.length, codes.length);
+    assert.ok(lag[10].every(Number.isNaN));
+    assert.ok(Number.isNaN(lag[1][2]));
+    assert.equal(lag[1][4], 12);
+    assert.ok(Number.isNaN(open[1][1]));
+    assert.equal(adjustedPrices('open', panel)[1][1], 11);
+    assert.ok(Number.isNaN(adjustedPrices('close', panel)[1][1]));
+  }
+});
+
+test('rebuild adjustment chain on active bars, preserving official steps and rejecting stale previous-close anchors', async () => {
+  const prices = async (gap, official, previous = 100) => {
+    const trading_status = [...normal, state('S1', gap, 1), state('S1', 'active', 2, 4)];
+    const close = Float64Array.of(100, 500, 110, 110, 110);
+    const factor = official && Float64Array.of(2, NaN, 4, 4, 4);
+    const exRights = Float64Array.of(100, previous, 100, 110, 110);
+    const stale = factorChain(close, factor, exRights, 'panel');
+    const quotes = { panel: async requests => ({
+      source: 'fixture',
+      bars: requests.map(({ code }) => code !== 'S1' ? { code, times: days, fields: { close }, notes: [] } : ({
+        code, times: days, notes: Number.isNaN(previous) ? [CHAIN_GAP_NOTE] : [],
+        fields: { close, factor: stale.factor }, adjustmentInputs: { factor, exRights },
+      })),
+    }) };
+    const { panel } = await evaluate({ ...query, trading_status }, ['close'], quotes);
+    return { prices: [...adjustedPrices('close', panel)[1]], notes: panel.notes };
+  };
+  assert.deepEqual((await prices('suspended', false)).prices, [100, NaN, 110, 110, 110]);
+  assert.deepEqual((await prices('suspended', true)).prices, [100, NaN, 220, 220, 220]);
+  assert.deepEqual((await prices('unknown', true)).prices, [100, NaN, 220, 220, 220]);
+  const unanchored = await prices('unknown', false);
+  assert.deepEqual(unanchored.prices, [100, NaN, NaN, NaN, NaN]);
+  assert.ok(unanchored.notes.includes(CHAIN_GAP_NOTE));
+  const repaired = await prices('suspended', false, NaN);
+  assert.equal(repaired.prices[2], 110);
+  assert.ok(!repaired.notes.includes(CHAIN_GAP_NOTE));
 });

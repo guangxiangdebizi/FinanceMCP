@@ -19,10 +19,10 @@ function stub(t, { factor = () => 1, extra = {} } = {}) {
     asked.push({ api, params });
     const answer = (fields, items) => new Response(JSON.stringify({ code: 0, data: { fields, items } }));
     const inRange = close.map((_, index) => index).filter(index => day(index) >= params.start_date && day(index) <= params.end_date);
-    if (api === 'adj_factor') return answer(['trade_date', 'adj_factor'], inRange.map(index => [day(index), factor(index)]).filter(([, value]) => value));
+    if (api === 'adj_factor') return answer(['trade_date', 'adj_factor', 'ts_code'], inRange.map(index => [day(index), factor(index), params.ts_code]).filter(([, value]) => value));
     if (extra[api]) return answer(...extra[api]);
     if (['daily', 'weekly'].includes(api)) {
-      return answer(FIELDS, inRange.map(index => ['X', day(index), close[index], high[index], low[index], close[index], close[index], 0, 0, 100, 5000]));
+      return answer(FIELDS, inRange.map(index => [params.ts_code, day(index), close[index], high[index], low[index], close[index], close[index], 0, 0, 100, 5000]));
     }
     return answer(['ts_code', 'name'], []);
   };

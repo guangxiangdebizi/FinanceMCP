@@ -37,6 +37,8 @@ export interface Bars {
   /** What the prices are, which can differ from what was asked. */
   readonly adjust: Adjustment;
   readonly adjustmentBase?: string;
+  /** Raw inputs for re-linking active panel sessions after stale bars are removed. */
+  readonly adjustmentInputs?: { readonly factor?: Series; readonly exRights?: Series };
   /** The newest bar is not finished. */
   readonly live: boolean;
   readonly notes: readonly string[];

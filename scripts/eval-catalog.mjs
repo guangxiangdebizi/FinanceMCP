@@ -33,11 +33,20 @@ if (target) {
 }
 const input = snapshotPath ? read(snapshotPath) : catalogTools;
 const tools = input.result?.tools ?? input.tools ?? input;
-const cases = casesPath === '-' && snapshotPath === '-' ? input.labels : casesPath ? read(casesPath) : searchCases;
-if (!Array.isArray(cases) || !cases.length) throw Error('Expected a nonempty labels array');
+const labels = casesPath === '-' && snapshotPath === '-' ? input.labels : casesPath ? read(casesPath) : searchCases;
+if (!Array.isArray(labels) || !labels.length) throw Error('Expected a nonempty labels array');
 if (!Array.isArray(tools) || !tools.some(tool => tool.annotations?.readOnlyHint === true)) {
   throw Error('Expected a tools/list snapshot with read-only entries');
 }
+const available = new Set(tools.filter(t => t.annotations?.readOnlyHint === true).map(t => t.name));
+const cases = labels.map((label, i) => {
+  const [query, expected] = Array.isArray(label) ? label : [label?.query, label?.expected];
+  const names = typeof expected === 'string' ? expected.split('|') : expected;
+  if (typeof query !== 'string' || !query.trim() || !Array.isArray(names) || names.some(name => !available.has(name))) {
+    throw Error('Invalid label or unavailable target at index ' + i);
+  }
+  return { query, expected: names };
+});
 const providers = listProviders();
 const open = providers.filter(p => p.catalog && !p.credentials.length);
 const keyed = {

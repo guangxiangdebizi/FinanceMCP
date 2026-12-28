@@ -84,9 +84,7 @@ export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDepe
       }, ctx);
       if (!result?.rows?.length) return { rows, truncated: expected !== undefined && rows.length < expected };
       const page = normalizeMapped(result, mapping).table.rows;
-      if (market === MARKETS.cn && page.some(row => row.adjustment != null && !['3', '不复权'].includes(String(row.adjustment)))) {
-        throw new ProviderError('invalid_response', '聚源未返回请求的不复权日线', undefined, '上游复权口径与请求不符');
-      }
+      if (market === MARKETS.cn) checkRawQuotes(page, objects);
       rows.push(...page.map(row => ({ ...row, time: compact(row.trade_date) })));
       expected = totalOf(result) ?? expected;
       if (expected === undefined ? result.rows.length < PAGE_SIZE : rows.length >= expected) return { rows };
@@ -99,7 +97,7 @@ export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDepe
     const market = MARKETS[name];
     const { recall, api } = market.mapping;
     const scope = accessScope(ctx.credential(GILDATA_CREDENTIAL.field) ?? '');
-    return readHistories<QuoteRow>(currentStore(), {
+    const histories = await readHistories<QuoteRow>(currentStore(), {
       keys: codes.map(code => ['gildata', scope, api, code].join('|')),
       start,
       end,
@@ -108,11 +106,14 @@ export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDepe
         const objects = recall ? await Promise.all(codes.map(code => symbols.resolveSymbol(recall, { api, param: market.param, keyword: code }, ctx))) : codes;
         const { rows, truncated } = await fetchPages(market, objects, from, to, ctx);
         if (codes.length === 1) return [{ rows, truncated }];
-        const byCode = new Map(codes.map(code => [digits(code), [] as QuoteRow[]]));
-        rows.forEach(row => byCode.get(digits(String(row.code)))?.push(row));
-        return codes.map(code => ({ rows: byCode.get(digits(code))!, truncated }));
+        const identifier = market === MARKETS.cn ? (code: string) => code.toUpperCase() : digits;
+        const byCode = new Map(codes.map(code => [identifier(code), [] as QuoteRow[]]));
+        rows.forEach(row => byCode.get(identifier(String(row.code)))?.push(row));
+        return codes.map(code => ({ rows: byCode.get(identifier(code))!, truncated }));
       },
     });
+    if (market === MARKETS.cn) histories.forEach(({ rows }, i) => checkRawQuotes(rows, [codes[i]]));
+    return histories;
   }
 
   async function indexLevels(code: string, { start, end }: BarRequest, ctx: ProviderContext): Promise<IndexLevels> {
@@ -133,8 +134,8 @@ export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDepe
     const adjust = request.adjust ?? (request.displayStart !== undefined ? 'none' : market.adjust ?? 'none');
     const first = Math.max(0, times.findIndex(time => time >= (request.displayStart ?? request.start)));
     const withFactor = Boolean(request.fields?.has('factor'));
-    const chain = market.exRights && (adjust !== 'none' || withFactor)
-      ? factorChain(raw.close, undefined, read('pre_close'), adjust === 'none' ? 'panel' : 'complete') : undefined;
+    const exRights = market.exRights && (adjust !== 'none' || withFactor) ? read('pre_close') : undefined;
+    const chain = exRights && factorChain(raw.close, undefined, exRights, adjust === 'none' ? 'panel' : 'complete');
     if (request.adjust && request.adjust !== 'none' && !chain) {
       throw new ProviderError('unsupported', '无法复权', undefined, '缺少除权昨收价，无法按指定口径复权');
     }
@@ -145,6 +146,7 @@ export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDepe
       code: request.code, times,
       fields: { ...(chain ? adjustFields(raw, chain.factor, adjust, first) : raw), ...reference.fields, ...(withFactor && chain && { factor: chain.factor }) },
       ...(adjust === 'hfq' && chain && { adjustmentBase: times[first] }),
+      ...(withFactor && exRights && adjust === 'none' && { adjustmentInputs: { exRights } }),
       units: { volume: '股', amount: currency ?? '未标注币种' }, adjust: chain ? adjust : 'none', live: isOpenDay(request.market, times[times.length - 1], now()),
       notes: [
         ...adjustmentNotes(chain),
@@ -249,6 +251,17 @@ export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDepe
 }
 
 const CURRENCY_KEYS = new Set(['currency']);
+function checkRawQuotes(rows: readonly Cells[], codes: readonly string[]) {
+  const allowed = new Set(codes.map(code => code.toUpperCase()));
+  for (const row of rows) {
+    if (!allowed.has(String(row.code).toUpperCase())) {
+      throw new ProviderError('invalid_response', '聚源返回的证券代码缺失或不匹配', undefined, '返回的证券代码缺失或不匹配');
+    }
+    if (row.adjustment != null && !['3', '不复权'].includes(String(row.adjustment))) {
+      throw new ProviderError('invalid_response', '聚源未返回请求的不复权日线', undefined, '上游复权口径与请求不符');
+    }
+  }
+}
 const PERIOD_KEYS = new Set(['trade_date', 'open', 'high', 'low', 'close', 'volume', 'amount']);
 
 /** Columns by the mapping's rules, without those that hold nothing. */

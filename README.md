@@ -43,6 +43,7 @@
 > **v5.3.0** HTTP 与 stdio 均支持 MCP 2026-07-28。各档位按可用数据源收窄参数，明确指定复权方式后不再静默降级。区分事件无记录和数据源未覆盖，目录支持批量查看入参。新增 Bitpont 的 Aave V3 USDC 快照对比。
 > **v5.4.0** [历史时点研究](docs/historical-research.md)：按披露日查财报、核对两份财务事实。因子分组在信号日锁定，支持自带历史股票池和交易日历。分组收益口径变更，不能直接拼接旧结果。
 > **v5.5.0** [财报复算](docs/historical-research.md#replay)：在本机冻结并校验选中的事实，批量核对缺列、差额与舍入区间，按原表逐项拆解净利与经营现金流的差额。滚动名单可声明最后有效日，缺档不回填。
+> **v5.6.0** [分权限追加和重放财报](docs/archive.md)，[按披露版本核对财报和单季数](docs/statement-validation.md)，[按交易状态检验滚动股票池](docs/universe-validation.md)。A 股日线省略 `adjust` 恢复 v5.0.1 口径，跨源研究请显式指定。
 
 > [!NOTE]
 > 需要在 Trae、Cursor、Claude Code 和 Codex 之间共享模型 Prompt/KV-cache 路由及对话 lineage 时，可选启动独立的 [`finance-cache-gateway`](./docs/cache-gateway.md)。它使用单独的进程、端口和配置；不修改现有 MCP Tool、stdio 或 `/mcp` 接口，不启用时现有用法完全不变。
@@ -233,7 +234,7 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 
 常用工具的路由结果在 `structuredContent` 中提供 `source`、`route` 和 `status`。例如，大宗交易或龙虎榜查完没有记录是 `no_records`，不再换源；`uncovered` 表示数据源不能确认覆盖，会尝试后备源；`failed` 表示查询失败。参数错误需修改后重试。
 
-对 A 股日线，`stock_data` 可指定 `adjust` 为 `qfq`、`hfq` 或 `none`。不指定时按实际数据源返回；`structuredContent.basis` 标明口径、基准日、频率和单位。Tushare 和聚源的 `_meta["finance-mcp/dailyQuote"]` 提供按日期升序的行情序列，不受表格展示行数限制。详见[数据源与口径](docs/tool-availability.md)。
+对 A 股日线，`stock_data` 可指定 `adjust` 为 `qfq`、`hfq` 或 `none`。省略时，Tushare 因子齐全才前复权，聚源返回原价，Qveris 口径未知。要保留 v5.5 的前复权需求，请传 `adjust: "qfq"`。`structuredContent.basis` 标明口径、基准日、频率和单位。Tushare 和聚源的 `_meta["finance-mcp/dailyQuote"]` 提供请求代码、区间和日期升序的行情序列，不受表格展示行数限制。详见[口径与迁移](docs/tool-availability.md)和[双源核验](docs/quote-validation.md)。
 
 ### 无 Key 数据源
 
@@ -371,6 +372,8 @@ Claude Desktop、Cursor 等本地 MCP 客户端配置：
 A 股 `company_performance` 的 `as_of` 需要 Tushare 权限、单个代码和 `period`。只在来源返回的正式合并报表版本中选取，不能证明历史完整。未覆盖时不回退成今天的最新版。
 
 本地目录 `fundamentals.resolve_listing`、`fundamentals.snapshot`、`fundamentals.reconcile` 分别匹配历史代码、按公开日和采集日重建快照、逐项核对口径。只使用调用方传入的记录，不需申请密钥；可用 `FINANCE_DISABLED=fundamentals` 关闭。详见[参数、样例和边界](docs/historical-research.md)。
+
+服务端可显式设置 `FINANCE_TUSHARE_STATEMENT_HISTORY=1`，让 `company_performance` 的历史查询分别请求三类合并报表。默认关闭，会额外消耗接口额度。仅本地 `finance-snapshot append/replay` 使用版本库授权，配置见[版本库](docs/archive.md)。
 
 通过 `data_api_describe` 查看下列接口的入参，再用 `data_api_call` 调用。可单独关闭，例如 `FINANCE_DISABLED=fundamentals.cash_flow_bridge`。MCP 不写文件；有留存权限时，可另用本地命令 `finance-snapshot` 冻结快照。
 

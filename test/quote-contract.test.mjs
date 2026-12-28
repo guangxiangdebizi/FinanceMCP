@@ -15,7 +15,7 @@ const request = (priority, adjust, end_date = days[2]) => runWithRequestContext(
   ...credentials, sourcePriority: priority,
 }, () => dispatchTool('stock_data', { code, market_type: 'cn', start_date: days[0], end_date, adjust, view: 'compact' }));
 
-function replay(t, { missing = [], failFactors = false, wrongBasis = false, factors = [], failDaily = false } = {}) {
+function replay(t, { missing = [], failFactors = false, wrongBasis = false, factors = [], failDaily = false, wrongCode } = {}) {
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (_, init) => {
     const body = JSON.parse(init.body);
@@ -24,7 +24,7 @@ function replay(t, { missing = [], failFactors = false, wrongBasis = false, fact
     if (api === 'StockDailyQuote') {
       const sample = responses.StockDailyQuote;
       const rows = days.map((date, i) => ({
-        ...sample.rows[0], tradingday: date.replace(/(....)(..)(..)/, '$1-$2-$3'), stockcode: '002594', gilcode: code,
+        ...sample.rows[0], tradingday: date.replace(/(....)(..)(..)/, '$1-$2-$3'), stockcode: '002594', gilcode: wrongCode === 'gildata' ? '002594.SH' : code,
         ...(wrongBasis && { restorationstatus: '前复权' }),
         closeprice: closes[i], prevcloseprice: missing.includes('gildata') ? null : previous[i],
       })).filter(row => row.tradingday <= body.params.arguments.endDate);
@@ -33,11 +33,11 @@ function replay(t, { missing = [], failFactors = false, wrongBasis = false, fact
     const reply = (fields, items) => Response.json({ code: 0, data: { fields, items } });
     if (api === 'daily' && failDaily) throw Error('unavailable');
     if (api === 'daily') return reply(['ts_code', 'trade_date', 'close', 'pre_close', 'vol', 'amount'],
-      days.map((day, i) => [code, day, closes[i], missing.includes('tushare') ? null : previous[i], 100, 5000])
+      days.map((day, i) => [wrongCode === 'tushare' ? '000001.SZ' : code, day, closes[i], missing.includes('tushare') ? null : previous[i], 100, 5000])
         .filter(row => row[1] <= body.params.end_date));
     if (api === 'adj_factor') {
       if (failFactors) throw Error('unavailable');
-      return reply(['trade_date', 'adj_factor'], factors.map((value, i) => [days[i], value]));
+      return reply(['ts_code', 'trade_date', 'adj_factor'], factors.map((value, i) => [wrongCode === 'factor' ? '000001.SZ' : code, days[i], value]));
     }
     if (api === 'stock_basic') return reply(['ts_code', 'name'], []);
     throw Error('unexpected endpoint');
@@ -135,4 +135,18 @@ test('indicator warmup cannot change the visible hfq anchor across providers', a
       assert.ok(Math.abs(result._meta['finance-mcp/dailyQuote'].series[0].close - closes[2]) < 1e-9);
     }
   }
+});
+
+test('a different instrument cannot be relabelled as the requested daily series or factor', async t => {
+  for (const wrongCode of ['gildata', 'tushare']) {
+    replay(t, { wrongCode });
+    const result = await request([wrongCode], 'none');
+    assert.notEqual(result.structuredContent.source, wrongCode);
+    assert.match(result.content[0].text, /证券代码缺失或不匹配/);
+    assert.equal(result._meta['finance-mcp/dailyQuote'].code, code);
+  }
+  replay(t, { wrongCode: 'factor', factors: [1, 2, 3] });
+  const result = await request(['tushare']);
+  assert.equal(result.structuredContent.basis.adjust, 'none');
+  assert.deepEqual(result._meta['finance-mcp/dailyQuote'].series.map(row => row.close), closes);
 });

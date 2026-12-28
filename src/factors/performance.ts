@@ -142,7 +142,8 @@ export function* signalCohorts(factor: readonly Series[], close: readonly Series
     let possible = 0;
     const members: number[] = [];
     factor.forEach((series, which) => {
-      if (!Number.isFinite(close[which][date]) || (membership && !eligibleAt(membership, which, date))) return;
+      const price = close[which][date];
+      if (!Number.isFinite(price) || (membership?.trading && price === 0) || (membership && !eligibleAt(membership, which, date))) return;
       possible += 1;
       if (Number.isFinite(series[date])) members.push(which);
     });
@@ -209,7 +210,8 @@ function observe(
     outcomes.entered += 1;
     // Planned exits advance monotonically; scan each stretch of missing prices just once.
     let exit = Math.max(due, nextExit[which]);
-    while (exit < series.length && (!canTrade(membership, which, exit) || !Number.isFinite(series[exit]))) exit += 1;
+    while (exit < series.length && (!canTrade(membership, which, exit) || !Number.isFinite(series[exit]) ||
+      (membership?.trading && series[exit] === 0))) exit += 1;
     nextExit[which] = exit;
     const change = exit < series.length ? series[exit] / series[entry] - 1 : NaN;
     if (!Number.isFinite(change)) {

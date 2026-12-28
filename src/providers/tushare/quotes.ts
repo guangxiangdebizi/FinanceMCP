@@ -110,17 +110,26 @@ interface RowQuery {
 }
 
 /** Rows of one interface for one code, oldest first, from the local store where possible. */
-function readRows({ api, fields, code, start, end, market, params, timeColumn = 'trade_date', moments = day => [day, day], rolling }: RowQuery): Promise<Rows> {
-  return readHistory<DatedRow>(rolling ? undefined : currentStore(), {
+async function readRows({ api, fields, code, start, end, market, params, timeColumn = 'trade_date', moments = day => [day, day], rolling }: RowQuery): Promise<Rows> {
+  const checkIdentity = (rows: readonly TushareRow[]) => {
+    if (market !== 'cn' || (api !== MARKETS.cn.api && api !== MARKETS.cn.factor?.api)) return;
+    if (rows.some(row => String(row.ts_code).toUpperCase() !== code.toUpperCase())) {
+      throw new ProviderError('invalid_response', 'Tushare 返回的证券代码缺失或不匹配', undefined, '返回的证券代码缺失或不匹配');
+    }
+  };
+  const answer = await readHistory<DatedRow>(rolling ? undefined : currentStore(), {
     key: ['tushare', accessScope(TUSHARE_CONFIG.API_TOKEN), api, code, fields, JSON.stringify(params ?? {})].join('|'),
     start,
     end,
     finalUntil: addDays(marketToday(market), -1),
     async fetch(from, to) {
       const { data, truncated } = await callTushare(api, { ts_code: code, start_date: moments(from)[0], end_date: moments(to)[1], ...params }, fields);
+      checkIdentity(data);
       return { rows: data.map(row => ({ ...row, time: String(row[timeColumn]).replace(/\D/g, '') })), truncated };
     },
   });
+  checkIdentity(answer.rows);
+  return answer;
 }
 
 const column = (rows: readonly TushareRow[], read: (row: TushareRow) => number | undefined) => Float64Array.from(rows, row => read(row) ?? NaN);
@@ -204,9 +213,10 @@ export async function readQuotes(request: BarRequest): Promise<Quotes | undefine
   // Explicit adjustments may still reconstruct missing links from ex-rights closes.
   const implicitDaily = request.displayStart !== undefined && request.adjust === undefined;
   const missing = implicitDaily && !aligned?.every(x => x > 0 && Number.isFinite(x));
+  const exRights = market.exRights ? column(rows, row => parseNumber(row.pre_close)) : undefined;
   const chain = !missing && factorOf ? factorChain(
     raw.close, aligned,
-    market.exRights && column(rows, row => parseNumber(row.pre_close)),
+    exRights,
     withFactor && adjust === 'none' ? 'panel' : 'complete',
   ) : undefined;
   const first = Math.max(0, times.findIndex(time => time >= (request.displayStart ?? request.start)));
@@ -223,6 +233,7 @@ export async function readQuotes(request: BarRequest): Promise<Quotes | undefine
     units: { volume: market.volume?.name ?? '', amount: market.currency },
     adjust: prices.adjust,
     ...(prices.adjust === 'hfq' && { adjustmentBase: times[first] }),
+    ...(withFactor && adjust === 'none' && { adjustmentInputs: { factor: aligned, exRights } }),
     live: isOpenDay(request.market, times[times.length - 1]),
     notes: [...prices.notes, ...adjustmentNotes(chain), ...reference.notes],
   };

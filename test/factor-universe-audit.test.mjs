@@ -24,6 +24,7 @@ test('DJIA February 2024 change: daily symbol sets agree before and after the ef
   const report = checkUniverse(input, reference);
   assert.equal(report.matches, 2);
   assert.equal(report.statusChecks, 0);
+  assert.equal(report.statusUnchecked, 60);
   assert.deepEqual(report.rows.map(row => row.count), [30, 30]);
   const early = checkUniverse({ ...input, membership: [before, { ...after, effective_on: '2024-02-23' }] }, reference);
   assert.deepEqual(early.rows.map(row => row.comparison), ['difference', 'match']);
@@ -50,12 +51,16 @@ test('HKEX status dates: suspension, resumption and cancellation in an explicit 
   assert.equal(checked.statusMatches, 4);
   const incomplete = checkUniverse({ ...single, trading_status: single.trading_status.slice(1) }, events);
   assert.equal(incomplete.statusMatches, 2);
+  assert.equal(incomplete.statusUnknown, 2);
+  assert.equal(incomplete.statusUnchecked, 0);
   assert.equal(incomplete.rows[0].status[0].result, 'unknown');
 });
 
 test('offline comparison distinguishes missing days and reference records from actual differences', () => {
   const withoutChange = { ...input, membership: [{ ...before, valid_through: '2024-02-23' }] };
   assert.deepEqual(checkUniverse(withoutChange, reference).rows.map(row => row.comparison), ['match', 'unknown_membership']);
+  assert.equal(checkUniverse(withoutChange, reference).membershipUnknown, 1);
+  assert.equal(checkUniverse(input, reference.slice(1)).membershipUnchecked, 1);
   assert.deepEqual(checkUniverse(input, reference.slice(1)).rows.map(row => row.comparison), ['missing_reference', 'match']);
   const oneDay = { ...input, trading_dates: ['2024-02-23'], end_date: '2024-02-26' };
   assert.deepEqual(checkUniverse(oneDay, reference).rows.map(row => row.comparison), ['match', 'missing_session']);

@@ -23,9 +23,11 @@ const check = (item, attempt) => {
 if (process.argv[2] === '--eval-attempt') {
   // Local contract probe: no model, network, credentials or grading information.
   const request = JSON.parse(readFileSync(0, 'utf8'));
-  assert.deepEqual(request, { ...identity, id: task.id, turns: task.turns });
+  assert.deepEqual(request, { ...identity, id: request.id, turns: task.turns });
   assert.equal(process.env.EVAL_TEST_MARKER, undefined);
-  console.log(JSON.stringify({ calls: [], answer: null }));
+  console.log(JSON.stringify(request.id === 'partial'
+    ? { calls: [call], answer: row.answer, input_tokens: 7, output_tokens: 3, failure: 'interrupted' }
+    : { calls: [], answer: null }));
 } else {
   test('only evidence-backed answers on the right scale, date, basis and source pass', () => {
     assert.equal(check(task, row).successRate, 1);
@@ -141,5 +143,14 @@ if (process.argv[2] === '--eval-attempt') {
     assert.equal(result.answer, null);
     assert.deepEqual(result.calls, []);
     assert.equal(check(task, result).successRate, 0);
+    const partial = { ...task, id: 'partial' };
+    const interrupted = attempt(partial, identity, fileURLToPath(import.meta.url), 15_000);
+    assert.equal(interrupted.answer, null);
+    assert.equal(interrupted.failure, 'runner_failure');
+    assert.deepEqual(interrupted.calls, [call]);
+    const stats = check(partial, interrupted);
+    assert.equal(stats.successRate, 0);
+    assert.equal(stats.usage.calls.total, 1);
+    assert.equal(stats.usage.total_tokens.total, 10);
   });
 }

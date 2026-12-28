@@ -1,10 +1,11 @@
 /** Loads what the factor interfaces work on: one security or a universe, with the history the formulas need. */
 import { fieldsOf, groupsOf, type Node } from '../../factors/compile.js';
-import { byDate, eligibleAt, type Membership } from '../../factors/evaluate.js';
+import { byDate, eligibleAt, type Membership, type TradingState } from '../../factors/evaluate.js';
 import { cachedValues } from '../../quotes/values.js';
-import { buildPanel, type DatedPanel, type PanelMember } from '../../factors/panel.js';
+import { buildPanel, suspensionOnly, type DatedPanel, type PanelMember } from '../../factors/panel.js';
 import { empty, type Series } from '../../factors/kernels.js';
 import { barsPerYear, marketToday, sessionOf, startWithHistory } from '../../quotes/sessions.js';
+import { adjustmentNotes, CHAIN_GAP_NOTE, factorChain } from '../../quotes/transform.js';
 import type { BarRequest, Bars, BarService, Timeframe, Universe } from '../../quotes/types.js';
 import { ProviderError } from '../types.js';
 
@@ -64,6 +65,28 @@ const historyOf = (nodes: readonly Node[]) => Math.max(0, ...nodes.map(node => n
 /** Bars a formula reads before the first date, with room for the days a security did not trade. */
 const DATES_PER_BAR = 1.1;
 
+/** Rebuild adjustment steps only after excluding stale quotes on non-trading days. */
+function activeBars(bars: Bars, status: readonly TradingState[], sessions: Map<string, number>): Bars | undefined {
+  const positions = bars.times.flatMap((date, i) => status[sessions.get(date)!] === 'active' ? [i] : []);
+  if (!positions.length) return;
+  const times = positions.map(i => bars.times[i]);
+  const pick = (values: Series) => positions.length === bars.times.length ? values : Float64Array.from(positions, i => values[i]);
+  const fields = Object.fromEntries(Object.entries(bars.fields).map(([field, values]) => [field, pick(values)]));
+  for (const name of ['close', 'open']) {
+    if (fields[name]) fields[name] = fields[name].map(price => Number.isFinite(price) && price !== 0 ? price : NaN);
+  }
+  if (!bars.adjustmentInputs) return { ...bars, times, fields };
+  const { factor, exRights } = bars.adjustmentInputs;
+  // Across missed active sessions the previous observed close is not the exchange's previous close.
+  const previous = exRights && pick(exRights).map((value, i) =>
+    i && !suspensionOnly(status, sessions.get(times[i - 1])!, sessions.get(times[i])!) ? NaN : value);
+  const official = factor && pick(factor);
+  const chain = factorChain(fields.close ?? empty(times.length), official, previous, 'panel');
+  fields.factor = chain?.factor ?? empty(times.length);
+  const notes = [...bars.notes.filter(note => note !== CHAIN_GAP_NOTE), ...adjustmentNotes(chain)];
+  return { ...bars, times, fields, notes, adjustmentInputs: { factor: official, exRights: previous } };
+}
+
 export async function loadPanel(
   quotes: BarService, universe: Universe, nodes: readonly Node[], range: { start: string; end: string; timeframe?: Timeframe; membership?: Membership }, extra: readonly string[] = [],
 ): Promise<LoadedPanel> {
@@ -71,6 +94,7 @@ export async function loadPanel(
   const { market } = universe;
   const history = historyOf(nodes);
   const fields = new Set([...fieldsOf(nodes), 'factor', ...extra]);
+  if (membership?.trading) fields.add('close');
   const groups = !membership && groupsOf(nodes).size > 0 ? await quotes.groups(universe.codes, market, range.start) : undefined;
   const start = membership?.dates[0] ?? startWithHistory(range.start, Math.ceil(history * DATES_PER_BAR), market, timeframe);
   const end = membership?.dates.at(-1) ?? range.end;
@@ -92,13 +116,8 @@ export async function loadPanel(
     if (undeclared) throw new ProviderError('invalid_input', `行情日期 ${undeclared} 不在 trading_dates 中，请核实交易日历`);
     const status = membership?.trading?.[index];
     if (!status) return [{ bars, index }];
-    // Discard stale vendor bars before any time-series window, not just at the final rank.
-    const positions = bars.times.flatMap((date, i) => status[sessions.get(date)!] === 'active' ? [i] : []);
-    if (!positions.length) return [];
-    if (positions.length === bars.times.length) return [{ bars, index }];
-    const fields = Object.fromEntries(Object.entries(bars.fields).map(([field, values]) =>
-      [field, Float64Array.from(positions, i => values[i])]));
-    return [{ index, bars: { ...bars, times: positions.map(i => bars.times[i]), fields } }];
+    const active = activeBars(bars, status, sessions);
+    return active ? [{ index, bars: active }] : [];
   });
   if (present.length === 0) throw new ProviderError('empty', membership?.trading ? '交易状态正常的日期内没有行情' : '所选标的在这段时间没有行情');
 

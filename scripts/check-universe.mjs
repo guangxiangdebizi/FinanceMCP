@@ -76,12 +76,18 @@ export function checkUniverse(input, reference) {
       const result = observed === 'unknown' || item.state === 'unknown' ? 'unknown' : observed === item.state ? 'match' : 'difference';
       return { code, observed, expected: item.state, result };
     });
-    return { date, ref: expected?.ref, comparison, count: members?.length, sha256, missing, extra, status };
+    const checked = new Set(status?.map(item => item.code));
+    const statusUnchecked = members?.filter(code => !checked.has(code)).length;
+    return { date, ref: expected?.ref, comparison, count: members?.length, sha256, missing, extra, status, statusUnchecked };
   });
   const states = rows.flatMap(row => row.status ?? []);
   return {
     sessions: rows.length, matches: rows.filter(row => row.comparison === 'match').length,
-    statusChecks: states.length, statusMatches: states.filter(state => state.result === 'match').length, rows,
+    membershipUnknown: rows.filter(row => row.count === undefined).length,
+    membershipUnchecked: rows.filter(row => !row.ref).length,
+    statusChecks: states.length, statusMatches: states.filter(state => state.result === 'match').length,
+    statusUnknown: states.filter(state => state.result === 'unknown').length,
+    statusUnchecked: rows.reduce((sum, row) => sum + (row.statusUnchecked ?? 0), 0), rows,
   };
 }
 

@@ -18,6 +18,8 @@ export interface Instrument {
  */
 export interface Calendar {
   readonly dates: number;
+  /** A security can have execution prices but no usable signal bars. */
+  readonly securities?: number;
   /** For every entry the date of each of its bars. */
   readonly rows: readonly Int32Array[];
   readonly owner: Int32Array;
@@ -170,9 +172,9 @@ function* applyCross(operator: CrossOperator, input: readonly Series[], numbers:
 }
 
 /** One row of dates per security, put together from the stretches its entries are responsible for. */
-export function byDate(results: readonly Series[], { dates, rows, owner, from }: Calendar): Series[] {
-  const securities = owner.reduce((count, which) => Math.max(count, which + 1), 0);
-  const table = Array.from({ length: securities }, () => empty(dates));
+export function byDate(results: readonly Series[], { dates, rows, owner, from, securities }: Calendar): Series[] {
+  const count = securities ?? owner.reduce((total, which) => Math.max(total, which + 1), 0);
+  const table = Array.from({ length: count }, () => empty(dates));
   results.forEach((series, which) => {
     for (let index = from[which]; index < series.length; index += 1) table[owner[which]][rows[which][index]] = series[index];
   });

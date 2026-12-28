@@ -1,6 +1,6 @@
 # Historical research / 历史时点研究
 
-These examples use v5.5.0. Send catalog requests to `data_api_call`; inspect
+These examples use v5.6.0. Send catalog requests to `data_api_call`; inspect
 the current input schema with `data_api_describe`. Use `view: "full"` for the
 complete structured table. With HTTP, "local" means the FinanceMCP server:
 send only records that server is allowed to process.
@@ -41,8 +41,9 @@ A 股请直接调用 `company_performance`，不是目录接口：
 ```
 
 `period` 是 YYYYMMDD 报告期，`as_of` 是上海日终 YYYY-MM-DD。仅支持单代码及
-`income`、`balance`、`cashflow` 的 `_basic` 和 `_all`。按实际公告日
-`f_ann_date` 筛选返回的 `report_type=1` 合并报表，而非追溯所有更正类型。
+`income`、`balance`、`cashflow` 的 `_basic` 和 `_all`。以实际公告日
+`f_ann_date` 和可用的 `ann_date` 中较晚者为界。默认查来源默认报表。
+可选三类合并报表、调整前版本和比较数的条件见[版本与单季计算](statement-validation.md)。
 来源字段参考：[利润表](https://tushare.pro/document/2?doc_id=33)、
 [资产负债表](https://tushare.pro/document/2?doc_id=36)、
 [现金流量表](https://tushare.pro/document/2?doc_id=44)。
@@ -117,6 +118,10 @@ inputs separately to repeat a run; these IDs are not server-side handles.
 
 ## 3. Signal cohorts / 因子检验口径变更
 
+For session-level listing, halt and delisting evidence, supply
+[`trading_status`](universe-validation.md). Without it, execution still
+depends on the available quotes and applicable price limits.
+
 `factors.evaluate` uses `signal-equal-weight-v2`. Membership, finite close
 and factor values on the signal day determine the target. The first
 groupable day establishes the number of groups (up to five; at least 20
@@ -151,6 +156,9 @@ v5.4 behavior of carrying the latest visible snapshot forward indefinitely.
 
 <a id="replay"></a>
 ## 4. Freeze and replay / 冻结、验证与缺档
+
+For ongoing authorized collection, use the [local encrypted journal](archive.md).
+The standalone freeze files below remain separate and unencrypted.
 
 `fundamentals.snapshot` 的 `coverage` 按来源声明范围。比如：
 
@@ -267,4 +275,4 @@ components. Losses are flagged. A zero denominator gives a null quotient.
 No missing line is treated as a reported zero. A zero residual means the
 supplied figures tie, not that every line or the business cause is known.
 To roll back, omit new parameters and use the v5.4 pairwise comparison.
-Keep the v5.5 package to verify its archives; older versions cannot read them.
+Keep the v5.5 package for standalone v1 archives and v5.6 for the new journal.
