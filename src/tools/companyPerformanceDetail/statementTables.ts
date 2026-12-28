@@ -2,6 +2,7 @@
 import type { TushareRow } from '../../providers/tushare/client.js';
 import { column, fixed, isMissing, sharesInWan, table, yuanInWan, type Column } from '../../providers/tushare/display.js';
 import { shown } from '../../providers/tushare/figures.js';
+import { parseNumber } from '../../utils/units.js';
 import type { Sections } from './statementFields.js';
 
 export interface Statement {
@@ -19,6 +20,8 @@ const COLUMNS_PER_TABLE = 8;
 export const fieldsOf = (sections: Sections): string[] => Object.values(sections).flatMap(Object.keys);
 export const basicFields = ({ basic }: Statement): string => [...REPORT_FIELDS, ...basic].join();
 export const allFields = ({ sections }: Statement): string => [...REPORT_FIELDS, ...fieldsOf(sections)].join();
+export const hasStatementFigure = (fields: string, row: TushareRow) =>
+  fields.split(',').some(field => !REPORT_FIELDS.includes(field) && parseNumber(row[field]) !== undefined);
 
 /** Figures that are no yuan amount. All others are shown in 万元. */
 const OTHER_UNITS: Readonly<Record<string, Show>> = {

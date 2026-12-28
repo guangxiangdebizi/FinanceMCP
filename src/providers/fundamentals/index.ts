@@ -1,6 +1,7 @@
 import { compareFacts, normalizeFact } from '../../financial/facts.js';
 import { fact, snapshotSchema } from '../../financial/schema.js';
 import { audit } from '../../financial/audit.js';
+import { ADDITIVE_FLOWS, FILING_KINDS, SELECTIONS } from '../../financial/statementEditions.js';
 import { replay } from '../../financial/replay.js';
 import { analyze, methods, sectors } from '../../financial/methods.js';
 import { resolveListing } from '../../financial/identity.js';
@@ -133,8 +134,11 @@ const feed = {
   properties: {
     source: field('来源 ID，须与本侧记录一致'),
     partial_page: { type: 'boolean', description: '有未取完的分页时设为 true' },
+    latest_only: { type: 'boolean', description: '来源只覆盖最新版；不能用于按时点选版' },
     records: { type: 'array', minItems: 0, items: {
-      ...fact, properties: { ...fact.properties, rounding_step: field('可选，原单位的就近舍入步长，如 1、0.01、1000。默认精确') },
+      ...fact, properties: { ...fact.properties,
+        filing_kind: { type: 'string', enum: FILING_KINDS, description: '仅 as_of 选版时必填：正式、更正、后续比较数、预告或快报。' },
+        rounding_step: field('可选，原单位的就近舍入步长，如 1、0.01、1000。默认精确') },
     } },
   },
 };
@@ -146,6 +150,9 @@ const checkStatement: OpenEndpoint = {
   appliesTo: text => /批量对账|资产负债勾稽|财报质量|statement audit|fundamentals\.audit/i.test(text),
   properties: {
     issuer, period: fact.properties.period, start: fact.properties.start, end: fact.properties.end,
+    as_of: DATE_PROPERTY('可选，按披露日从两侧各自选择整版，含当日；需要 filing_kind、filed 和 version'),
+    selection: { type: 'string', enum: SELECTIONS, description: '配合 as_of 选首份正式报表或最近披露版（默认），排除预告、快报。' },
+    calendar_quarter: { type: 'boolean', description: '可选，先按 as_of 选本期及上季累计版，再分别推算单季；仅适用于自然年 ' + ADDITIVE_FLOWS.join('、') },
     concepts: { type: 'array', items: field('预期科目 ID，不重复') },
     balance_sheet: { type: 'boolean', description: 'instant 时自动核对 assets = liabilities + equity，使用全部权益' },
     left: feed, right: feed,
@@ -156,17 +163,20 @@ const checkStatement: OpenEndpoint = {
       const rows = audit({
         issuer: args.issuer, period: args.period, start: args.start, end: args.end,
         concepts: args.concepts, balance_sheet: args.balance_sheet, left: args.left, right: args.right,
+        as_of: args.as_of, selection: args.selection, calendar_quarter: args.calendar_quarter,
       });
       return {
         table: {
           title: '单期财报核对 · ' + args.end,
           columns: columns(['concept', '科目'], ['status', '比较状态'], ['delta', '左减右（基准单位）'],
             ['tolerance', '最大舍入差'], ['reason', '依据或缺口'], ['distinct_origins_declared', '声明不同底源'],
-            ['coverage', '分母与来源诊断'], ['left', '左侧证据'], ['right', '右侧证据'])
+            ['coverage', '分母与来源诊断'], ['left', '左侧证据'], ['right', '右侧证据'], ['quarter', '单季推算与前期输入'])
             .map(column => ({ ...column, requested: true })),
           rows,
         },
-        notes: ['仅核对所给记录。缺页时结论只覆盖已提供的科目。舍入按明示步长的半步闭区间；未核验来源独立性。'],
+        notes: ['仅核对所给记录。缺页时结论只覆盖已提供的科目。舍入按明示步长的半步闭区间；未核验来源独立性。',
+          ...(args.as_of ? ['按公开日回溯所给版本，不保证历史完整。预告、快报不参与；有缺页或仅最新版时不选。'] : []),
+          ...(args.calendar_quarter ? ['对账状态和分母针对输入累计数；单季为各侧单独推算，需另核会计政策和合并范围是否连续。'] : [])],
       };
     });
   },

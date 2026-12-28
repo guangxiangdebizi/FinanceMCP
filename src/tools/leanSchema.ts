@@ -60,8 +60,7 @@ function stockHints(props: Properties, rows: Capability[]): void {
     props.adjust.description = [
       adjustable.length ? 'qfq=前复权 hfq=后复权 ' + only(adjustable) : '',
       'none=不复权 ' + only(unadjusted),
-      rows.some(row => row.when.adjust?.length === 1 && row.when.adjust.includes(undefined))
-        ? '省略时复权口径由实际接口决定' : 'A股默认qfq，其他默认none',
+      '省略时以实际来源和因子覆盖为准',
     ].join('');
   } else delete props.adjust;
 }

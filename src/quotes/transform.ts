@@ -64,9 +64,9 @@ export function adjustmentNotes(chain: ReturnType<typeof factorChain>): string[]
  * neither as a crash nor as a surge in volume. Turnover needs no adjustment. `raw_volume` keeps what was
  * traded, for display.
  */
-export function adjustFields(fields: Fields, factor: Series, adjust: Adjustment): Fields {
+export function adjustFields(fields: Fields, factor: Series, adjust: Adjustment, first = 0): Fields {
   if (adjust === 'none' || factor.length === 0) return fields;
-  const base = adjust === 'qfq' ? factor[factor.length - 1] : factor[0];
+  const base = adjust === 'qfq' ? factor[factor.length - 1] : factor[first];
   const scaled = PRICES.filter(name => fields[name]).map(name => [name, fields[name].map((price, index) => (price * factor[index]) / base)]);
   return {
     ...fields,

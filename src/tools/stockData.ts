@@ -40,7 +40,7 @@ export const stockData = {
       adjust: {
         type: "string",
         enum: [...ADJUSTMENTS],
-        description: "复权方式：qfq(前复权)、hfq(后复权)、none(不复权)，仅 cn(A股) 和 fund(场内基金) 有复权因子。默认 A股 qfq，其他 none"
+        description: "复权方式：qfq(前复权)、hfq(后复权)、none(不复权)，省略时以实际来源和因子覆盖为准"
       }
     },
     required: ["code", "market_type"]

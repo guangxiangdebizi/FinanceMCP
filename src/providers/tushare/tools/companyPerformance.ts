@@ -1,3 +1,4 @@
+import { readEnv } from '../../../env.js';
 import { isIsoDay } from '../../../financial/time.js';
 import { recordResult } from '../../../toolResult.js';
 import { formatAudit } from '../../../tools/companyPerformanceDetail/auditFormatters.js';
@@ -15,7 +16,7 @@ import { formatDailyBasic, formatNewShares, formatStockBasic } from '../../../to
 import { formatPledgeDetail, formatPledgeStat } from '../../../tools/companyPerformanceDetail/pledgeFormatters.js';
 import { formatRepurchase } from '../../../tools/companyPerformanceDetail/repurchaseFormatters.js';
 import { formatShareFloat } from '../../../tools/companyPerformanceDetail/shareFloatFormatters.js';
-import { allFields, basicFields } from '../../../tools/companyPerformanceDetail/statementTables.js';
+import { allFields, basicFields, hasStatementFigure } from '../../../tools/companyPerformanceDetail/statementTables.js';
 import { formatTop10FloatHolders, formatTop10Holders } from '../../../tools/companyPerformanceDetail/top10HoldersFormatters.js';
 import { failed, invalidInput } from '../../../utils/failure.js';
 import { normalizeOptionalDate } from '../../../utils/inputValidation.js';
@@ -266,21 +267,39 @@ function basis({ type, code, period, start_date, end_date, defaultMonths }: Quer
 
 /** Use raw pages: selecting currentVersions before the cutoff can erase a prior filing. */
 async function historicalStatement(query: Query, cutoff: FilingCutoff) {
-  const { data, truncated } = await request(query);
-  const selected = truncated ? { gap: '公告版本未取全，无法确认截止日版本。' } : statementAt(data, cutoff);
+  // Extra requests consume provider quota. Keep one query unless the operator opts in.
+  const expanded = readEnv('FINANCE_TUSHARE_STATEMENT_HISTORY') === '1';
+  const pages: TushareRow[] = [];
+  let gap: string | undefined;
+  for (const type of expanded ? ['1', '4', '5'] : ['']) {
+    const { data, truncated } = await request(query, type ? { report_type: type } : {});
+    if (truncated) gap = '公告版本未取全，无法确认截止日版本。';
+    if (type && data.some(row => String(row.report_type) !== type ||
+        row.ts_code !== cutoff.code || row.end_date !== cutoff.period)) {
+      gap = '返回的代码、报告期或报表类型与请求不符，无法确认版本。';
+    }
+    if (gap) break;
+    pages.push(...data);
+  }
+  const selected = gap ? { gap } : statementAt(pages, cutoff);
   const { code, period, asOf } = cutoff;
-  const header = `# ${code} ${query.type.title}\n\n> 报告期 ${period}；截至 ${asOf} 上海日终，按实际公告日期 f_ann_date 筛选正式合并报表。\n`;
-  const basis = { as_of: asOf, period, ts_code: code, report_type: '1', time_zone: 'Asia/Shanghai', precision: 'day' };
-  if ('gap' in selected) {
+  const header = `# ${code} ${query.type.title}\n\n> 报告期 ${period}；截至 ${asOf} 上海日终，按实际公告日期 f_ann_date 与公告日期的较晚者筛选合并报表。\n`;
+  const basis = { as_of: asOf, period, ts_code: code, time_zone: 'Asia/Shanghai', precision: 'day',
+    report_types_requested: expanded ? ['1', '4', '5'] : ['default'] };
+  if ('gap' in selected || !hasStatementFigure(query.type.fields, selected.row)) {
+    const reason = 'gap' in selected ? selected.gap : '截止日所选版本没有可用的请求科目数值，未回退到旧版。';
     return {
-      ...recordResult(`${header}> 未覆盖：${selected.gap}未改用最新版。\n`, false),
-      structuredContent: { history: { ...basis, coverage: 'uncovered', reason: selected.gap } },
+      ...recordResult(`${header}> 未覆盖：${reason}未改用最新版。\n`, false),
+      structuredContent: { history: { ...basis, coverage: 'uncovered', reason } },
     };
   }
-  const note = '> 仅取来源返回版本中截至当日可见的最近一版，不保证更正历史完整，不能推断盘中可见。\n\n';
+  const note = '> ' + (expanded ? '已请求 1、4、5 三类报表。' : '只请求来源默认报表。')
+    + '仅取来源返回版本中截至当日可见的最近一版，不保证更正历史完整，不能推断盘中可见。\n\n';
+  const label = selected.kind === 'comparative' ? '后续年度披露的同期比较数，不一定为会计差错更正' : '正式合并报表';
   return {
-    ...recordResult(header + note + query.type.format([selected.row]), true),
-    structuredContent: { history: { ...basis, filed: selected.filed, coverage: 'returned_versions_only' } },
+    ...recordResult(header + `> ${label}；可知日 ${selected.available}。\n` + note + query.type.format([selected.row]), true),
+    structuredContent: { history: { ...basis, filed: selected.filed, available_on: selected.available,
+      report_type: selected.kind === 'comparative' ? '4' : '1', filing_kind: selected.kind, coverage: 'returned_versions_only' } },
   };
 }
 

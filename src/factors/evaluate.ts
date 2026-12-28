@@ -32,10 +32,15 @@ export interface Constituent {
   readonly weight?: number;
 }
 
+export const TRADING_STATES = ['active', 'unlisted', 'suspended', 'delisted', 'unknown'] as const;
+export type TradingState = typeof TRADING_STATES[number];
+
 /** Members are aligned to security indices, not adjustment stretches. -1 denotes unknown coverage. */
 export interface Membership {
   readonly dates: readonly string[];
   readonly byDate: readonly number[];
+  /** Independent of index inclusion: even removed securities can have an exit. */
+  readonly trading?: readonly (readonly TradingState[])[];
   readonly snapshots: readonly {
     readonly effective: string;
     readonly published: string;
@@ -45,6 +50,14 @@ export interface Membership {
 
 export function memberAt(membership: Membership, which: number, date: number) {
   return membership.snapshots[membership.byDate[date]]?.members[which];
+}
+
+export function canTrade(membership: Membership | undefined, which: number, date: number): boolean {
+  return !membership?.trading || membership.trading[which]?.[date] === 'active';
+}
+
+export function eligibleAt(membership: Membership, which: number, date: number) {
+  return canTrade(membership, which, date) ? memberAt(membership, which, date) : undefined;
 }
 
 export function groupOf(member: Constituent, group: string) {
@@ -122,7 +135,7 @@ function* applyCross(operator: CrossOperator, input: readonly Series[], numbers:
       if (!Number.isFinite(series[index])) continue;
       const date = rows[which][index];
       if (membership) {
-        const member = memberAt(membership, owner[which], date);
+        const member = eligibleAt(membership, owner[which], date);
         if (!member || !Number.isFinite(closes?.[index]) || (group && !groupOf(member, group))) continue;
       }
       visit(owner[which], date, series[index]);

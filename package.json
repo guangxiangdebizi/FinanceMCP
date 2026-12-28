@@ -1,6 +1,6 @@
 {
   "name": "finance-mcp",
-  "version": "5.5.0",
+  "version": "5.6.0",
   "description": "Multi-source financial data MCP server: Tushare, Qveris, Gildata, Binance and keyless public data",
   "type": "module",
   "engines": {
@@ -20,6 +20,10 @@
     "docs/tool-availability.md",
     "docs/open-data-sources.md",
     "docs/historical-research.md",
+    "docs/archive.md",
+    "docs/statement-validation.md",
+    "docs/universe-validation.md",
+    "docs/quote-validation.md",
     "docs/calculation-methods.md"
   ],
   "scripts": {

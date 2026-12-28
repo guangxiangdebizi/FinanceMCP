@@ -55,7 +55,10 @@ test('forward adjustment uses ex-rights previous close when a factor is missing'
   assert.ok(Math.abs(Number(rows[2]['收盘']) - close.at(-3) / 2) < 1e-4);
 
   stub(t, { factor: index => (index === half ? 0 : 2) });
-  const text = await run(LAST_DAYS);
+  const legacy = await run(LAST_DAYS);
+  assert.match(legacy, /复权因子不全，价格未复权/);
+  assert.equal(Number(table(legacy)[2]['收盘']), close.at(-3));
+  const text = await run({ ...LAST_DAYS, adjust: 'qfq' });
   assert.match(text, /除权昨收价推算/);
   assert.ok(Math.abs(Number(table(text)[2]['收盘']) - close.at(-1)) < 1e-4);
 });

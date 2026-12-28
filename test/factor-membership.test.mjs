@@ -165,3 +165,69 @@ test('ordinary evaluations label caller-fixed, dated and survivor snapshots expl
     assert.match(result.notes.join(' '), asOf ? /as-of/ : /today-only/);
   }
 });
+
+const state = (code, status, start, end, publication = start) => ({
+  code, state: status, effective_on: sessions[start], published_on: sessions[publication],
+  ...(end !== undefined && { valid_through: sessions[end] }),
+});
+const normal = codes.map(code => state(code, 'active', 0, 4));
+const trading_status = [
+  ...normal.slice(2),
+  state('S0', 'active', 0, 1), state('S0', 'suspended', 2), state('S0', 'active', 3, 4),
+  state('S1', 'unlisted', 0), state('S1', 'active', 1, 4),
+  state('S2', 'suspended', 1), state('S2', 'active', 2, 4),
+  state('S3', 'delisted', 2), state('S4', 'unknown', 2), state('S4', 'active', 3, 4),
+];
+
+test('status masks stale prices before nested ranking, industry transforms and time windows', async t => {
+  const entries = new Map();
+  useStore({ read: async key => entries.get(key), write: async (key, value) => entries.set(key, { value }) });
+  t.after(() => useStore(undefined));
+  const formulas = ['rank(close)', 'indneutralize(close,industry)', 'delay(close,1)', 'delay(rank(close),1)'];
+  await evaluate({ ...query, trading_status: normal }, formulas);
+  const args = { ...query, trading_status };
+  const { panel, values: [rank, neutral, lag, lagRank] } = await evaluate(args, formulas);
+  assert.equal(entries.size, 2);
+  assert.equal(rank[0][0], 1 / 9);
+  assert.ok(Number.isNaN(neutral[0][0])); // only four eligible peers, below the operator minimum of five
+  assert.equal(neutral[5][0], -2);
+  assert.ok(Number.isNaN(rank[1][0])); // not listed, despite a price
+  assert.equal(lagRank[0][1], 1 / 9);
+  assert.equal(rank[1][1], 2 / 9);
+  assert.ok(Number.isNaN(rank[2][1]));
+  assert.equal(lag[2][2], 3); // last known traded bar before the short suspension
+  assert.ok(Number.isNaN(lag[4][3])); // do not bridge an unknown trading day
+  assert.ok(Number.isNaN(rank[3][4]));
+  assert.ok(Number.isNaN(adjustedPrices('open', panel)[0][2]));
+  assert.equal(adjustedPrices('open', panel)[0][3], 110); // resumed, but no longer in the index
+  assert.ok(Number.isNaN(rank[0][3]));
+  const withFuture = [...trading_status, { code: 'S1', state: 'delisted', effective_on: '2024-01-09', published_on: sessions[0] }];
+  assert.deepEqual((await evaluate({ ...query, trading_status: withFuture }, formulas)).values[0], rank);
+  assert.equal(entries.size, 2);
+});
+
+test('catalog reconciles blocked, unknown, deferred and terminal outcomes independently of member removal', async () => {
+  const result = await run({ ...query, trading_status });
+  const row = result.tables[0].rows[0];
+  assert.deepEqual([row.signals, row.pending, row.blocked, row.unknownEntry, row.missingEntry], [44, 18, 3, 1, 0]);
+  assert.deepEqual([row.entered, row.exited, row.unresolved, row.delayed], [22, 21, 1, 2]);
+  assert.match(result.notes.join(' '), /正常 44，未上市 1，停牌 1，退市 3，未知 1/);
+  const partial = await run({ ...query, trading_status: normal.slice(1) }, fixture({ missing: 'S5' }));
+  assert.match(partial.notes.join(' '), /正常 48，未上市 0，停牌 0，退市 0，未知 2/);
+  assert.equal(partial.tables[0].rows[0].signals, 43);
+});
+
+test('trading status uses disclosed intervals and never falls back to stale states or relisted codes', async () => {
+  const status = [...normal, state('S0', 'suspended', 1, 2, 2)];
+  assert.deepEqual(prepare({ ...query, trading_status: status }).membership.trading[0],
+    ['active', 'active', 'suspended', 'unknown', 'unknown']);
+  const late = { ...initial, published_on: sessions[2] };
+  assert.deepEqual(prepare({ ...query, membership: [initial, late, change] }).membership.byDate, [0, 0, 1, 1, 1]);
+  for (const invalid of [
+    [], [...normal, normal[0]], [...normal, state('S0', 'delisted', 1, 3)],
+    [...normal, state('S0', 'delisted', 1), state('S0', 'active', 2, 3)],
+    [...normal, { code: 'S0', state: 'delisted', effective_on: '2023-12-31', published_on: '2023-12-31' }],
+  ]) await assert.rejects(run({ ...query, trading_status: invalid }), error => error.kind === 'invalid_input');
+  await assert.rejects(run({ ...query, trading_status: [state('S1', 'suspended', 1)] },
+    { panel: async () => assert.fail('no active sessions should request no prices') }), /trading_status/);
+});

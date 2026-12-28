@@ -93,7 +93,7 @@ export function checkAttempt(task, row) {
 function operation(call) {
   if (['data_api_search', 'data_api_describe'].includes(call.tool)) return;
   if (call.tool !== 'data_api_call') return call.tool;
-  if (text(call.arguments.name)) return 'data_api_call:' + call.arguments.name;
+  if (text(call.arguments.name)) return 'data_api_call:' + call.arguments.name.trim();
 }
 
 function multipleTools(calls, answer, cutoff) {
@@ -132,6 +132,7 @@ function score(task, row) {
   // that the final answer was actually delivered after the last prompt.
   if (kind === 'multi_turn' || answer.turn !== undefined) checks.turn = answer.turn === task.turns.length;
   if (gold.status === 'data') {
+    checks.operation = Boolean(evidence && operation(evidence));
     checks.value = Number.isFinite(answer.value) && Math.abs(answer.value - gold.value) <= (gold.tolerance ?? 0);
     checks.unit = answer.unit === gold.unit;
     checks.basis = answer.basis === gold.basis;
@@ -139,6 +140,7 @@ function score(task, row) {
   if (kind === 'fallback') {
     checks.fallback = calls.slice(0, Math.max(0, cited)).some(call =>
       call.source === gold.primary && call.source !== answer.source && call.as_of === gold.as_of
+        && call.turn === evidence.turn && Boolean(operation(call)) && operation(call) === operation(evidence)
         && ['unsupported', 'uncovered', 'error'].includes(call.status));
   }
   const failed = Object.keys(checks).find(key => !checks[key]);
@@ -173,7 +175,7 @@ function evaluate(suite, raw) {
     positiveTasks: positives.length,
     correctOnPositives: Object.fromEntries(dimensions.map(d => [d, positives.filter(r => r.checks?.[d]).length])),
     usage: {
-      calls: measure(attempts.map(x => x.failure ? undefined : x.calls.length)),
+      calls: measure(attempts.map(x => x.failure && !x.calls.length ? undefined : x.calls.length)),
       total_tokens: measure(attempts.map(x => x.input_tokens != null && x.output_tokens != null ? x.input_tokens + x.output_tokens : null)),
       elapsed_ms: measure(attempts.map(x => x.elapsed_ms)), cost_usd: measure(attempts.map(x => x.cost_usd)),
     },
@@ -207,5 +209,5 @@ export function compare(suite, before, after) {
     const subset = suite.tasks.filter(task => task.kind === kind);
     if (subset.length) byKind[kind] = paired(subset, deltas.filter((_, i) => suite.tasks[i].kind === kind));
   }
-  return { ...suite.manifest, scorer: 'evidence-chain/v2', base: base.summary, candidate: candidate.summary, paired: paired(suite.tasks, deltas), byKind };
+  return { ...suite.manifest, scorer: 'evidence-chain/v3', base: base.summary, candidate: candidate.summary, paired: paired(suite.tasks, deltas), byKind };
 }

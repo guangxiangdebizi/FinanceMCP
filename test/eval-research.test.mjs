@@ -35,6 +35,9 @@ if (process.argv[2] === '--eval-attempt') {
       assert.equal(check(task, { ...row, answer: { ...row.answer, ...changed } }).successRate, 0);
     }
     assert.equal(check(task, { ...row, calls: [] }).successRate, 0);
+    for (const tool of ['data_api_search', 'data_api_describe']) {
+      assert.equal(check(task, { ...row, calls: [{ ...call, tool }] }).outcomes.wrong_operation, 1);
+    }
     assert.equal(check(task, { ...row, calls: [{ ...call, as_of: '2025-02-27' }] }).successRate, 0);
     assert.equal(check(task, { ...row, calls: [{ ...call, status: 'error' }] }).successRate, 0);
     assert.equal(check(task, { ...row, answer: { status: 'unsupported' } }).outcomes.missed_answer, 1);
@@ -85,6 +88,9 @@ if (process.argv[2] === '--eval-attempt') {
     assert.equal(check(fallback, { ...row, calls: [call, failed] }).outcomes.wrong_fallback, 1);
     assert.equal(check(fallback, { ...row, calls: [{ ...failed, source: 'sec' }, call] }).successRate, 0);
     assert.equal(check(fallback, { ...row, calls: [{ ...failed, source: 'unrelated' }, call] }).successRate, 0);
+    for (const edit of [{ tool: 'data_api_search' }, { tool: 'stock_data' }, { arguments: { name: 'secedgar.filings' } }]) {
+      assert.equal(check(fallback, { ...row, calls: [{ ...failed, ...edit }, call] }).outcomes.wrong_fallback, 1);
+    }
   });
 
   test('pair by id on the full suite; usage has its own denominators, and paired intervals respect clusters', () => {
@@ -94,7 +100,7 @@ if (process.argv[2] === '--eval-attempt') {
     const candidate = run(suite, { ...row, id: '3', elapsed_ms: 41, input_tokens: 55, output_tokens: 3, cost_usd: 0 },
       { ...row, id: '1' }, { ...row, id: '2' }, { ...row, id: '4', calls: [{ ...call, status: 'invalid_input' }], answer: null });
     const result = compare(suite, base, candidate);
-    assert.equal(result.scorer, 'evidence-chain/v2');
+    assert.equal(result.scorer, 'evidence-chain/v3');
     const { paired, candidate: after } = result;
     assert.deepEqual([paired.wins, paired.losses, paired.ties, paired.delta, paired.clusters], [2, 1, 97, 0.01, 25]);
     assert.ok(Math.abs(paired.hoeffding95[0] - (0.01 - Math.sqrt(2 * Math.log(40) / 25))) < 1e-12);

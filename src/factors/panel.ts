@@ -1,5 +1,5 @@
 /** Puts many securities on one calendar, each day with the prices that were quoted on that day. */
-import type { Instrument, Panel } from './evaluate.js';
+import type { Instrument, Panel, TradingState } from './evaluate.js';
 import type { Series } from './kernels.js';
 
 export interface PanelMember {
@@ -26,10 +26,12 @@ const PRICES = new Set(['open', 'high', 'low', 'close', 'vwap', 'up_limit', 'dow
 const LONGEST_HALT = 10;
 
 /** Positions where a new stretch starts: the factor changed, or trading resumed after a long halt. */
-function stretches({ times, factor }: PanelMember, row: Int32Array): { start: number; fresh: boolean }[] {
+function stretches({ times, factor }: PanelMember, row: Int32Array, trading?: readonly TradingState[]): { start: number; fresh: boolean }[] {
   return times.flatMap((_, index) => {
     if (index === 0) return [{ start: 0, fresh: true }];
-    const resumed = row[index] - row[index - 1] > LONGEST_HALT;
+    const gap = row[index] - row[index - 1];
+    // Don't bridge an unknown listing history. Only a known short suspension preserves warm-up.
+    const resumed = gap > LONGEST_HALT || (gap > 1 && !!trading && trading.slice(row[index - 1] + 1, row[index]).some(state => state !== 'suspended'));
     const rescaled = factor !== undefined && Math.abs(factor[index] / factor[index - 1] - 1) > 1e-9;
     return resumed || rescaled ? [{ start: index, fresh: resumed }] : [];
   });
@@ -48,7 +50,7 @@ export function buildPanel(
   const position = new Map(dates.map((date, index) => [date, index]));
   const entries = members.flatMap((member, owner) => {
     const row = Int32Array.from(member.times, time => position.get(time)!);
-    const starts = stretches(member, row);
+    const starts = stretches(member, row, membership?.trading?.[owner]);
     let floor = 0;
     return starts.map(({ start, fresh }, order) => {
       if (fresh) floor = start;

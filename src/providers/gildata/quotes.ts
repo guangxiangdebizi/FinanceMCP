@@ -77,14 +77,19 @@ export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDepe
   async function fetchPages(market: QuoteMarket, objects: readonly string[], start: string, end: string, ctx: ProviderContext): Promise<Fetched<QuoteRow & { readonly code?: unknown }>> {
     const { mapping, param } = market;
     const rows: QuoteRow[] = [];
+    let expected: number | undefined;
     for (let pageNo = 1; pageNo <= MAX_PAGES; pageNo += 1) {
       const [result] = await call(mapping.api, {
         [param]: objects, ...(mapping.api === 'StockDailyQuote' && { restorationStatus: '3' }), beginDate: dashed(start), endDate: dashed(end), pageNo, pageSize: PAGE_SIZE,
       }, ctx);
-      if (!result?.rows?.length) return { rows };
-      rows.push(...normalizeMapped(result, mapping).table.rows.map(row => ({ ...row, time: compact(row.trade_date) })));
-      const total = totalOf(result);
-      if (total === undefined ? result.rows.length < PAGE_SIZE : rows.length >= total) return { rows };
+      if (!result?.rows?.length) return { rows, truncated: expected !== undefined && rows.length < expected };
+      const page = normalizeMapped(result, mapping).table.rows;
+      if (market === MARKETS.cn && page.some(row => row.adjustment != null && !['3', '不复权'].includes(String(row.adjustment)))) {
+        throw new ProviderError('invalid_response', '聚源未返回请求的不复权日线', undefined, '上游复权口径与请求不符');
+      }
+      rows.push(...page.map(row => ({ ...row, time: compact(row.trade_date) })));
+      expected = totalOf(result) ?? expected;
+      if (expected === undefined ? result.rows.length < PAGE_SIZE : rows.length >= expected) return { rows };
     }
     return { rows, truncated: true };
   }
@@ -124,7 +129,9 @@ export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDepe
     const read = (key: string) => Float64Array.from(rows, row => (typeof row[key] === 'number' ? row[key] : NaN));
     const plain: Fields = Object.fromEntries(Object.entries(FIELDS).map(([name, key]) => [name, read(key)]).filter(([, values]) => (values as Float64Array).some(Number.isFinite)));
     const raw = market.level ? plain : withVwap(plain);
-    const adjust = request.adjust ?? market.adjust ?? 'none';
+    // Preserve unadjusted A-share daily stock_data when no basis is requested.
+    const adjust = request.adjust ?? (request.displayStart !== undefined ? 'none' : market.adjust ?? 'none');
+    const first = Math.max(0, times.findIndex(time => time >= (request.displayStart ?? request.start)));
     const withFactor = Boolean(request.fields?.has('factor'));
     const chain = market.exRights && (adjust !== 'none' || withFactor)
       ? factorChain(raw.close, undefined, read('pre_close'), adjust === 'none' ? 'panel' : 'complete') : undefined;
@@ -136,7 +143,8 @@ export function createGildataQuotes({ call, symbols, now = Date.now }: QuoteDepe
     const currency = currencyOf({ rows }) ?? market.mapping.fallbackCurrency;
     const bars: Bars = {
       code: request.code, times,
-      fields: { ...(chain ? adjustFields(raw, chain.factor, adjust) : raw), ...reference.fields, ...(withFactor && chain && { factor: chain.factor }) },
+      fields: { ...(chain ? adjustFields(raw, chain.factor, adjust, first) : raw), ...reference.fields, ...(withFactor && chain && { factor: chain.factor }) },
+      ...(adjust === 'hfq' && chain && { adjustmentBase: times[first] }),
       units: { volume: '股', amount: currency ?? '未标注币种' }, adjust: chain ? adjust : 'none', live: isOpenDay(request.market, times[times.length - 1], now()),
       notes: [
         ...adjustmentNotes(chain),

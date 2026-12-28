@@ -4,7 +4,7 @@
  */
 import { percentileRanks } from './operators.js';
 import type { Series } from './kernels.js';
-import { memberAt, type Membership } from './evaluate.js';
+import { canTrade, eligibleAt, type Membership } from './evaluate.js';
 
 export const EXECUTIONS = ['next_open', 'next_close', 'same_close'] as const;
 export type Execution = typeof EXECUTIONS[number];
@@ -16,7 +16,7 @@ export interface Market {
   readonly close: readonly Series[];
   /** 1 where the opening price was the upper limit, so nobody could buy. */
   readonly shut?: readonly Series[];
-  /** Changes signal eligibility, not prices for earlier targets that still need an exit. */
+  /** Removal affects new signals only. Trading status is independent and applies to fills. */
   readonly membership?: Membership;
 }
 
@@ -38,6 +38,8 @@ export interface Outcomes {
   signals: number;
   pending: number;
   blocked: number;
+  /** Only populated in status-aware mode. Missing evidence is not a confirmed halt. */
+  unknownEntry?: number;
   missingEntry: number;
   entered: number;
   unresolved: number;
@@ -75,7 +77,7 @@ export interface Performance {
   readonly turnoverDates: number;
   /** Mean half L1 distance of consecutive top-quantile target weights. */
   readonly turnover: number;
-  /** Buying orders dropped because the price opened at its limit. */
+  /** Entries blocked by a known non-trading session or the opening price limit. */
   readonly blocked: number;
   /** Return per distinct value, when the factor has too few of them for quantiles. */
   readonly levels?: readonly { readonly value: number; readonly count: number; readonly mean: number }[];
@@ -140,7 +142,7 @@ export function* signalCohorts(factor: readonly Series[], close: readonly Series
     let possible = 0;
     const members: number[] = [];
     factor.forEach((series, which) => {
-      if (!Number.isFinite(close[which][date]) || (membership && !memberAt(membership, which, date))) return;
+      if (!Number.isFinite(close[which][date]) || (membership && !eligibleAt(membership, which, date))) return;
       possible += 1;
       if (Number.isFinite(series[date])) members.push(which);
     });
@@ -175,7 +177,7 @@ type Levels = Map<number, { sum: number; count: number }>;
 
 function observe(
   stats: Accumulator, day: SignalDay, factor: readonly Series[], prices: readonly Series[],
-  shut: Market['shut'], execution: Execution, levels: Levels | undefined,
+  { membership, shut }: Market, execution: Execution, levels: Levels | undefined,
 ): void {
   const { horizon, outcomes, nextExit } = stats;
   const entry = day.date + (execution === 'same_close' ? 0 : 1);
@@ -191,6 +193,11 @@ function observe(
   const returns = new Map<number, number>();
   for (const which of day.members) {
     const series = prices[which];
+    if (!canTrade(membership, which, entry)) {
+      if (membership?.trading?.[which]?.[entry] === 'unknown') outcomes.unknownEntry = (outcomes.unknownEntry ?? 0) + 1;
+      else outcomes.blocked += 1;
+      continue;
+    }
     if (!Number.isFinite(series[entry]) || series[entry] === 0) {
       outcomes.missingEntry += 1;
       continue;
@@ -202,7 +209,7 @@ function observe(
     outcomes.entered += 1;
     // Planned exits advance monotonically; scan each stretch of missing prices just once.
     let exit = Math.max(due, nextExit[which]);
-    while (exit < series.length && !Number.isFinite(series[exit])) exit += 1;
+    while (exit < series.length && (!canTrade(membership, which, exit) || !Number.isFinite(series[exit]))) exit += 1;
     nextExit[which] = exit;
     const change = exit < series.length ? series[exit] / series[entry] - 1 : NaN;
     if (!Number.isFinite(change)) {
@@ -299,7 +306,7 @@ export function measure(factor: readonly Series[], market: Market, { horizons, e
         }
       }
     }
-    stats.forEach((item, index) => observe(item, day, factor, prices, market.shut, execution, index === 0 ? levels : undefined));
+    stats.forEach((item, index) => observe(item, day, factor, prices, market, execution, index === 0 ? levels : undefined));
   }
 
   return {
