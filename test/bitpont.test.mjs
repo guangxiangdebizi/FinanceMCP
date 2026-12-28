@@ -25,6 +25,7 @@ function response(change = {}) {
 test('reserve discovery requires matching scope, even for weak matches and single-source search', async () => {
   const supported = [
     'USDC 存款利率', 'USDC借款利率', 'Aave USDC', 'Aave V3 USDC', 'Aave USDC supply APY', 'Base USDC', 'Base USDC.',
+    'Aave native USDC on Base', 'Aave non-bridged USDC', '非桥接 USDC 存款利率',
     '以太坊USDC可用流动性', 'Aave USDC 浮动借款 APR', 'USDC APY', name, 'Bitpont', 'Aave V3', '稳定币借贷', 'DeFi lending APY',
   ];
   const unsupported = [
@@ -33,6 +34,7 @@ test('reserve discovery requires matching scope, even for weak matches and singl
     'Aave USDC 历史', 'Aave USDC history', 'Aave USDC 历史走势', 'Aave USDC historical APY', 'Aave USDC K线',
     'USDC 历史利率', 'Aave USDC 昨天的利率', 'Aave USDC 过去30天APY', 'USDC price', 'SOFR 利率', 'SHIBOR利率',
     'LPR利率', 'Aave USDC on Polygon',
+    'Bridged USDC (Base)', 'USDC (Bridged)', 'Base USDC (USDbC)', '桥接版USDC借款利率', 'USDC（桥接）',
     'Aave USDC.e APY', 'Base USDC.e', 'USDC.E 存款利率', 'Aave USDC．e', 'USDC.e借款利率',
   ];
   for (const scope of [{}, { source: 'bitpont' }]) {
