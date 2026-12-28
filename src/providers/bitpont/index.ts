@@ -15,6 +15,9 @@ const CLOCK_SKEW_MS = 30_000;
 const DISCOVERY = /^(?:Aave(?:\s*v3)?|DeFi|稳定币|Bitpont)\s*(?:借贷|存款|借款|lending|supply|borrow)?\s*(?:利率|rates?|AP[RY])?$/i;
 
 function appliesTo(query: string): boolean {
+  if (/\b(?:USDC\.e|USDbC)\b/i.test(query)) return false;
+  if (/(?:^|[\s(])bridged\s+USDC\b|(?<!非)桥接版?\s*USDC\b/i.test(query)) return false;
+  if (/\bUSDC\s*\(\s*(?:bridged|桥接版?)\s*\)/i.test(query)) return false;
   if (!/\bUSDC\b/i.test(query)) return DISCOVERY.test(query);
   const version = /\baave\s*v(\d+)/i.exec(query)?.[1];
   if (version && version !== '3') return false;
