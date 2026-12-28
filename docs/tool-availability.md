@@ -108,22 +108,25 @@ check the status rather than inferring a zero from it.
 
 Explicit `adjust` is a constraint, not a preference. Qveris cannot attest to its
 dynamic endpoint's adjustment, so only implicit requests can use it. If omitted,
-the legacy source defaults still apply. Inspect `structuredContent.basis`:
+v5.6 restores the v5.0.1 daily defaults: Tushare uses forward adjustment only
+with complete factors; Gildata returns raw prices. For explicit forward adjustment
+when migrating from v5.5, set `adjust: "qfq"`. Inspect `structuredContent.basis`:
 `adjust`, `baseDate`, `frequency`, `currency`, `volumeUnit` and `amountUnit`.
 Unavailable metadata is marked unknown. The unadjusted basis has no reference day.
 Forward adjustment uses the last observed trading day within the request, as in
 [Tushare's formula](https://tushare.pro/document/2?doc_id=146). FinanceMCP's
-`hfq` uses the first loaded day, which may include indicator warm-up, not an
-absolute inception factor. When an adjacent factor is missing, the engine can
+`hfq` uses the first visible trading day, excluding indicator warm-up, not an
+absolute inception factor. For explicit adjustment, when a factor is missing, the engine can
 derive the step from the previous closing price and the exchange's ex-rights
 reference. Rounded prices may differ between sources.
 
-For Tushare and Gildata, `_meta["finance-mcp/dailyQuote"]` contains the basis,
+For Tushare and Gildata, `_meta["finance-mcp/dailyQuote"]` contains `code`, `start`, `end`, the basis,
 `live`, `truncated` and the full fetched `series` within the requested date
 range, oldest first. Units refer to this series, not the scaled text headers.
 Volume is as traded in shares, amount in quote currency, missing numbers null.
 See [Tushare's daily fields](https://tushare.pro/document/2?doc_id=27) for the
-upstream units. A compact text view does not reduce the series.
+upstream units. A compact text view does not reduce the series. See the
+[cross-feed validation protocol](quote-validation.md).
 
 ## Catalog calls
 

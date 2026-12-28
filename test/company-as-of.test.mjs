@@ -144,3 +144,79 @@ test('late announcements, duplicate flags and unrelated filings do not change a 
   assert.doesNotMatch(onDay.content[0].text, /20240830|20221231/);
   assert.deepEqual(requests.map(body => body.params.offset), [undefined, 1, 2, 3, undefined, 1, 2, 3]);
 });
+
+test('a retained pre-adjustment row requires a dated replacement; no future labels or values leak', async t => {
+  let rows = [{ ...original, report_type: '5' }, revised];
+  upstream(t, () => rows);
+  const before = await call(native);
+  assert.equal(before.structuredContent.history.filing_kind, 'formal');
+  assert.match(before.content[0].text, /\| 123 \|/);
+  assert.doesNotMatch(JSON.stringify(before), /调整前|20240830|2024-08-30|\| 456 \|/);
+  rows = [original];
+  assert.deepEqual(await call(native), before);
+  rows = [{ ...original, report_type: 5 }];
+  assert.equal((await call(native)).structuredContent.status, 'uncovered');
+  rows.push({ ...revised, report_type: 4, f_ann_date: '20250430', ann_date: '20250501' });
+  const after = await call(native, { as_of: '2025-05-01' });
+  assert.equal(after.structuredContent.history.filing_kind, 'comparative');
+  assert.equal(after.structuredContent.history.available_on, '2025-05-01');
+  assert.match(after.content[0].text, /\| 456 \|/);
+  assert.match(after.content[0].text, /不一定为会计差错更正/);
+  rows = [original, { ...revised, report_type: 4, f_ann_date: '20231101' }];
+  assert.equal((await call(native)).structuredContent.status, 'uncovered');
+});
+
+test('expanded historical queries are operator opt-in, filter each type and fail closed on incomplete evidence', async t => {
+  const key = 'FINANCE_TUSHARE_STATEMENT_HISTORY';
+  const saved = process.env[key];
+  t.after(() => { if (saved === undefined) delete process.env[key]; else process.env[key] = saved; });
+  process.env[key] = '1';
+  const pages = { 1: [revised], 4: [], 5: [{ ...original, report_type: '5' }] };
+  const requests = upstream(t, params => pages[params.report_type ?? '1']);
+  const result = await call(mixed);
+  assert.equal(result.structuredContent.history.available_on, '2024-04-30');
+  assert.deepEqual(requests.map(r => r.params.report_type), ['1', '4', '5']);
+  assert.match(result.content[0].text, /\| 123 \|/);
+  const latest = await call(native, { as_of: undefined });
+  assert.equal(requests.length, 4);
+  assert.equal(requests.at(-1).params.report_type, undefined);
+  assert.match(latest.content[0].text, /\| 456 \|/);
+  pages[4] = [original];
+  assert.equal((await call(mixed)).structuredContent.status, 'uncovered');
+  pages[4] = refused;
+  assert.equal((await call(mixed)).structuredContent.status, 'failed');
+  assert.ok(requests.every(r => r.api_name === 'income'));
+});
+
+test('a later comparative cannot be available before the corresponding period ends next year', async t => {
+  let published = '20240105';
+  const period = '20230930';
+  upstream(t, () => [{ ...original, end_date: period, report_type: '4', ann_date: published, f_ann_date: published }]);
+  const early = await call(native, { period, as_of: '2024-01-06' });
+  assert.equal(early.structuredContent.status, 'uncovered');
+  published = '20240929';
+  assert.equal((await call(native, { period, as_of: '2024-09-30' })).structuredContent.status, 'uncovered');
+  published = '20240930';
+  const onDay = await call(native, { period, as_of: '2024-09-30' });
+  assert.equal(onDay.structuredContent.status, 'data');
+  assert.equal(onDay.structuredContent.history.filing_kind, 'comparative');
+});
+
+test('metadata and unusable figures do not produce data or fall back to older figures; zero counts', async t => {
+  let revenue = null;
+  upstream(t, () => [original, { ...revised, revenue }]);
+  for (const data_type of ['income_basic', 'income_all']) {
+    const args = { as_of: '2024-08-30', data_type };
+    for (revenue of [null, ' ', 'N/A', false]) {
+      const result = await call(mixed, args);
+      assert.equal(result.structuredContent.status, 'uncovered');
+      assert.equal(result.structuredContent.history.coverage, 'uncovered');
+      assert.doesNotMatch(result.content[0].text, /\| 123 \|/);
+    }
+    for (revenue of [0, '0.00']) {
+      const zero = await call(mixed, args);
+      assert.equal(zero.structuredContent.status, 'data');
+      assert.equal(zero.structuredContent.history.filed, '2024-08-30');
+    }
+  }
+});

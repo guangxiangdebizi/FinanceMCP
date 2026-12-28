@@ -55,8 +55,10 @@ export function factorChain(
   return { factor: chain, derived };
 }
 
+export const CHAIN_GAP_NOTE = '复权链中断：保留此前已核实的区间，自缺口起该标的的复权价格和跨期收益不可用。';
+
 export function adjustmentNotes(chain: ReturnType<typeof factorChain>): string[] {
-  return chain?.gap === undefined ? [] : ['复权链中断：保留此前已核实的区间，自缺口起该标的的复权价格和跨期收益不可用。'];
+  return chain?.gap === undefined ? [] : [CHAIN_GAP_NOTE];
 }
 
 /**
@@ -64,9 +66,9 @@ export function adjustmentNotes(chain: ReturnType<typeof factorChain>): string[]
  * neither as a crash nor as a surge in volume. Turnover needs no adjustment. `raw_volume` keeps what was
  * traded, for display.
  */
-export function adjustFields(fields: Fields, factor: Series, adjust: Adjustment): Fields {
+export function adjustFields(fields: Fields, factor: Series, adjust: Adjustment, first = 0): Fields {
   if (adjust === 'none' || factor.length === 0) return fields;
-  const base = adjust === 'qfq' ? factor[factor.length - 1] : factor[0];
+  const base = adjust === 'qfq' ? factor[factor.length - 1] : factor[first];
   const scaled = PRICES.filter(name => fields[name]).map(name => [name, fields[name].map((price, index) => (price * factor[index]) / base)]);
   return {
     ...fields,
@@ -113,6 +115,7 @@ export function resample(bars: Bars, timeframe: Timeframe): Bars {
   const newest = times[times.length - 1];
   return {
     ...bars,
+    adjustmentInputs: undefined,
     times: starts.map((_, index) => times[(starts[index + 1] ?? times.length) - 1]),
     fields: periodVwap(Object.fromEntries(merged), fields, starts),
     live: bars.live || newest < lastWeekday(periodEnd(periodOf(newest, timeframe), timeframe)),
@@ -162,6 +165,10 @@ export function until(bars: Bars, end: string): Bars {
   return {
     ...bars,
     live: false,
+    ...(bars.adjustmentInputs && { adjustmentInputs: {
+      factor: bars.adjustmentInputs.factor?.subarray(0, count),
+      exRights: bars.adjustmentInputs.exRights?.subarray(0, count),
+    } }),
     times: bars.times.slice(0, count),
     fields: Object.fromEntries(Object.entries(bars.fields).map(([name, values]) => [name, values.subarray(0, count)])),
   };

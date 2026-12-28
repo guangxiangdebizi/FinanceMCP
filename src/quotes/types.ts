@@ -18,6 +18,8 @@ export interface BarRequest {
   readonly start: string;
   readonly end: string;
   readonly adjust?: Adjustment;
+  /** First visible session boundary, excluding hidden indicator warm-up bars. */
+  readonly displayStart?: string;
   /**
    * Base fields the caller will read, so that extra data is fetched only when it is used. `factor` asks for
    * prices as traded together with their cumulative adjustment factor.
@@ -34,6 +36,9 @@ export interface Bars {
   readonly units: { readonly volume: string; readonly amount: string };
   /** What the prices are, which can differ from what was asked. */
   readonly adjust: Adjustment;
+  readonly adjustmentBase?: string;
+  /** Raw inputs for re-linking active panel sessions after stale bars are removed. */
+  readonly adjustmentInputs?: { readonly factor?: Series; readonly exRights?: Series };
   /** The newest bar is not finished. */
   readonly live: boolean;
   readonly notes: readonly string[];

@@ -1,4 +1,64 @@
-# Offline checks for 5.3.0
+# FinanceMCP evaluation
+
+## v5.0.1 baseline and 5.6 comparison
+
+Build each checkout with its lockfile. From the new checkout run
+`node scripts/eval-catalog.mjs --build PATH_TO_BUILD` once per build.
+Only load trusted local builds. The harness uses identical questions and
+market examples for both arms; each build supplies its own schema and router.
+The original historical v5.3 tables below use a different baseline.
+
+| L0, 32 configurations per profile | v5.0.1 (21a6717) | 5.6 candidate (980b1ab) |
+| --- | ---: | ---: |
+| Unsupported / advertised, each of auto, core and full | 187/1993 | 0/1925 |
+| Lean | not available | 0/1933 |
+| Largest catalog definitions, JSON characters | 1458 | 1479 |
+
+In core-mode byte snapshots 126 of 154 configurations changed only the
+`stock_data.adjust` description. It no longer promises forward adjustment
+for every implicit A-share request. The other 28 lists were unchanged.
+
+| L1 development replay | v5.0.1 first / top 5 | 5.6 first / top 5 |
+| --- | ---: | ---: |
+| Public (22) | 20 / 22 | 22 / 22 |
+| Fixture catalog (36) | 30 / 36 | 31 / 36 |
+| Fixture plus public (36) | 21 / 36 | 31 / 36 |
+| Private, 608 read-only entries (55) | 45 / 52 | 46 / 55 |
+| Private plus public (55) | 41 / 52 | 46 / 55 |
+
+The 55 distinct private queries combine two previously seen sets. All labels
+were present in the snapshot; seven queries have multiple accepted targets.
+The private snapshot and labels are not distributed. Pass them after the
+build directory as two JSON file paths. Legacy pairs `[query, "name1|name2"]`
+and object labels below are supported. For a combined private input
+`{"tools":[...],"labels":[...]}`, supply `- -` and pipe JSON on stdin.
+
+### L2 paired pilot
+
+Two fresh Codex sessions (inherited model, exact serving revision and token
+usage not exposed) answered the same four newly frozen prompts without
+answer labels. The harness called each build's real dispatch functions and
+captured responses, model answers and ordered attempts. Three questions
+used shortened public recordings dated 2026-12-23. The fourth used a
+synthetic daily-price fallback with a forced provider failure. No live
+feeds, paid queries or production latency measurements were involved.
+
+| Metric | 21a6717 | 980b1ab |
+| --- | ---: | ---: |
+| Correct, including value, basis, unit, cutoff and source | 4/4 | 4/4 |
+| First trace entry returned a business status | 3/4 | 3/4 |
+| Model tool invocations / trace entries including internal fallback | 12 / 13 | 9 / 10 |
+| Total elapsed, including orchestration and local process starts | 124728 ms | 83683 ms |
+
+One task each covered a single operation, two operations, two turns and
+fallback. The forced failure is not evidence of a parameter error. The
+paired success difference is 0; the 95% Hoeffding interval is [-1, 1].
+No claim of accuracy, speed or cost improvement follows. No negative tasks
+were sampled. This pilot is now spent; freeze new unseen tasks before the
+next comparison. Scorer `evidence-chain/v3`, suite SHA-256:
+`389f2437b02d2403939c096778d48d22742c0fb20a9a72b7b644980e9d712a70`.
+
+## Historical offline checks for 5.3.0
 
 Run `npm ci`, then `npm run eval:offline`. After installation the checks use only
 local fixtures and loopback servers. They do not require data-provider keys.
@@ -60,7 +120,7 @@ on that negative case. Only aggregate counts are printed.
 For paired research task evaluation use the [L2 runner and trace format](research-evaluation.md)
 from a source checkout. A passing scorer test is not a model result.
 
-These checks do not establish real-model task success, token cost or latency.
+The offline checks alone do not establish real-model task success, token cost or latency.
 The adapter replay in `test/quote-contract.test.mjs` checks both source orders
 on controlled inputs. It is not independent price reconciliation against two
 live feeds.

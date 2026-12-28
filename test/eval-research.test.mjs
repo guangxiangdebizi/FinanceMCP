@@ -23,9 +23,11 @@ const check = (item, attempt) => {
 if (process.argv[2] === '--eval-attempt') {
   // Local contract probe: no model, network, credentials or grading information.
   const request = JSON.parse(readFileSync(0, 'utf8'));
-  assert.deepEqual(request, { ...identity, id: task.id, turns: task.turns });
+  assert.deepEqual(request, { ...identity, id: request.id, turns: task.turns });
   assert.equal(process.env.EVAL_TEST_MARKER, undefined);
-  console.log(JSON.stringify({ calls: [], answer: null }));
+  console.log(JSON.stringify(request.id === 'partial'
+    ? { calls: [call], answer: row.answer, input_tokens: 7, output_tokens: 3, failure: 'interrupted' }
+    : { calls: [], answer: null }));
 } else {
   test('only evidence-backed answers on the right scale, date, basis and source pass', () => {
     assert.equal(check(task, row).successRate, 1);
@@ -35,6 +37,9 @@ if (process.argv[2] === '--eval-attempt') {
       assert.equal(check(task, { ...row, answer: { ...row.answer, ...changed } }).successRate, 0);
     }
     assert.equal(check(task, { ...row, calls: [] }).successRate, 0);
+    for (const tool of ['data_api_search', 'data_api_describe']) {
+      assert.equal(check(task, { ...row, calls: [{ ...call, tool }] }).outcomes.wrong_operation, 1);
+    }
     assert.equal(check(task, { ...row, calls: [{ ...call, as_of: '2025-02-27' }] }).successRate, 0);
     assert.equal(check(task, { ...row, calls: [{ ...call, status: 'error' }] }).successRate, 0);
     assert.equal(check(task, { ...row, answer: { status: 'unsupported' } }).outcomes.missed_answer, 1);
@@ -85,6 +90,9 @@ if (process.argv[2] === '--eval-attempt') {
     assert.equal(check(fallback, { ...row, calls: [call, failed] }).outcomes.wrong_fallback, 1);
     assert.equal(check(fallback, { ...row, calls: [{ ...failed, source: 'sec' }, call] }).successRate, 0);
     assert.equal(check(fallback, { ...row, calls: [{ ...failed, source: 'unrelated' }, call] }).successRate, 0);
+    for (const edit of [{ tool: 'data_api_search' }, { tool: 'stock_data' }, { arguments: { name: 'secedgar.filings' } }]) {
+      assert.equal(check(fallback, { ...row, calls: [{ ...failed, ...edit }, call] }).outcomes.wrong_fallback, 1);
+    }
   });
 
   test('pair by id on the full suite; usage has its own denominators, and paired intervals respect clusters', () => {
@@ -94,7 +102,7 @@ if (process.argv[2] === '--eval-attempt') {
     const candidate = run(suite, { ...row, id: '3', elapsed_ms: 41, input_tokens: 55, output_tokens: 3, cost_usd: 0 },
       { ...row, id: '1' }, { ...row, id: '2' }, { ...row, id: '4', calls: [{ ...call, status: 'invalid_input' }], answer: null });
     const result = compare(suite, base, candidate);
-    assert.equal(result.scorer, 'evidence-chain/v2');
+    assert.equal(result.scorer, 'evidence-chain/v3');
     const { paired, candidate: after } = result;
     assert.deepEqual([paired.wins, paired.losses, paired.ties, paired.delta, paired.clusters], [2, 1, 97, 0.01, 25]);
     assert.ok(Math.abs(paired.hoeffding95[0] - (0.01 - Math.sqrt(2 * Math.log(40) / 25))) < 1e-12);
@@ -135,5 +143,14 @@ if (process.argv[2] === '--eval-attempt') {
     assert.equal(result.answer, null);
     assert.deepEqual(result.calls, []);
     assert.equal(check(task, result).successRate, 0);
+    const partial = { ...task, id: 'partial' };
+    const interrupted = attempt(partial, identity, fileURLToPath(import.meta.url), 15_000);
+    assert.equal(interrupted.answer, null);
+    assert.equal(interrupted.failure, 'runner_failure');
+    assert.deepEqual(interrupted.calls, [call]);
+    const stats = check(partial, interrupted);
+    assert.equal(stats.successRate, 0);
+    assert.equal(stats.usage.calls.total, 1);
+    assert.equal(stats.usage.total_tokens.total, 10);
   });
 }

@@ -124,7 +124,7 @@ export async function routeToolCall(
         explanation ??= { provider, result: rendered };
         continue;
       }
-      const answer = status === 'data' ? applyQuoteContract(request, result.quote, rendered) : rendered;
+      const answer = status === 'data' ? applyQuoteContract(request, result.quote, rendered, attempts.length > 0) : rendered;
       attempts.push({ provider, status });
       return withRoute(annotateResult(answer, provider, attempts), attempts, status, provider.id);
     } catch (error) {

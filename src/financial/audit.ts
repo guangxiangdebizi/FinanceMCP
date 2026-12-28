@@ -1,16 +1,12 @@
 import { statementDecimal } from '../utils/units.js';
-import { compareFacts, difference, normalizeFact, sum, type StatementFact } from './facts.js';
-import { isIsoDay } from './time.js';
+import { compareFacts, difference, normalizeFact, sum } from './facts.js';
+import { ADDITIVE_FLOWS, editionAt, periodMismatch, previousPeriod, type Cutoff, type Feed, type Line, type Period } from './statementEditions.js';
+import { isIsoDay, visibleOn } from './time.js';
 
-type Line = StatementFact & { rounding_step?: string };
-interface Feed {
-  source: string;
-  records: Line[];
-  partial_page?: boolean;
-}
-interface Audit extends Pick<StatementFact, 'issuer' | 'period' | 'start' | 'end'> {
+interface Audit extends Period, Cutoff {
   concepts: string[];
   balance_sheet?: boolean;
+  calendar_quarter?: boolean;
   left: Feed;
   right: Feed;
 }
@@ -21,7 +17,7 @@ const magnitude = (value: string) => value.replace(/^-/, '');
 // A declared round-to-nearest step is expressed in the original unit. Do
 // not infer precision from trailing zeros introduced by the source adapter.
 function normalizeLine(line: Line) {
-  const { rounding_step: step, ...fact } = line;
+  const { rounding_step: step, filing_kind, ...fact } = line;
   const row = normalizeFact(fact);
   let radius = '0';
   if (step !== undefined) {
@@ -34,7 +30,7 @@ function normalizeLine(line: Line) {
     }
     radius = places ? '0.' + '0'.repeat(places) + '5' : quantum === '1' ? '0.5' : '5' + '0'.repeat(quantum.length - 2);
   }
-  return { ...row, rounding_step: step, radius };
+  return { ...row, rounding_step: step, filing_kind, radius };
 }
 type Row = ReturnType<typeof normalizeLine>;
 
@@ -59,14 +55,14 @@ function balance(lines: Map<string, Row[]>) {
   return { ...consistency(delta, inputs), currency: assets.fact.currency, base: '元', records: inputs.map(row => row.recordId) };
 }
 
-function inspect(feed: Feed, request: Audit, expected: Set<string>) {
+function inspect(feed: Feed, request: Audit, expected: Set<string>, target: Period = request) {
+  const { records, edition } = editionAt(feed, target, request);
   const lines = new Map<string, Row[]>();
   const excluded: { concept: string; ref: string; reason: string }[] = [];
-  for (const record of feed.records) {
+  for (const record of records) {
     const row = normalizeLine(record);
-    const { source, concept, ref } = record;
-    if (source !== feed.source) throw new RangeError('明细来源与所属来源不一致');
-    const mismatch = (['issuer', 'start', 'end', 'period'] as const).filter(field => record[field] !== request[field]);
+    const { concept, ref } = record;
+    const mismatch = periodMismatch(record, target);
     if (mismatch.length || !expected.has(concept)) {
       excluded.push({ concept, ref, reason: mismatch.join(', ') || 'not_requested' });
       continue;
@@ -78,9 +74,12 @@ function inspect(feed: Feed, request: Audit, expected: Set<string>) {
   const duplicates = [...lines].filter(([, rows]) => rows.length > 1).map(([id]) => id);
   const absent = [...expected].filter(id => !lines.has(id));
   const missing = [...lines].filter(([, rows]) => rows.length === 1 && rows[0].normalized === undefined).map(([id]) => id);
+  const received = request.as_of === undefined ? feed.records.length
+    : feed.records.filter(record => visibleOn(record.filed, request.as_of!)).length;
   const summary = {
-    source: feed.source, received: feed.records.length, empty: !feed.records.length, partial_page: !!feed.partial_page,
-    fields: [...lines.keys()], absent, missing, duplicates, excluded,
+    source: feed.source, received, empty: received === 0, selected: records.length, partial_page: !!feed.partial_page,
+    latest_only: !!feed.latest_only, edition, expected: expected.size,
+    reported: lines.size - duplicates.length - missing.length, fields: [...lines.keys()], absent, missing, duplicates, excluded,
     ...(request.balance_sheet && { balance: balance(lines) }),
   };
   return { lines, summary };
@@ -89,6 +88,7 @@ function inspect(feed: Feed, request: Audit, expected: Set<string>) {
 function compare(left: Row[], right: Row[]) {
   if (left.length > 1 || right.length > 1) return { status: 'duplicate', reason: '同一科目存在多行，未选择或累加' };
   if (!left.length || !right.length) return { status: 'insufficient', reason: '缺列或记录已被排除' };
+  if (left[0].filing_kind !== right[0].filing_kind) return { status: 'incomparable', reason: '披露类型不同' };
   const result = compareFacts(left[0], right[0]);
   if (result.delta === undefined) return result;
   const a = left[0].fact, b = right[0].fact;
@@ -96,6 +96,31 @@ function compare(left: Row[], right: Row[]) {
     ...result, ...consistency(result.delta, [left[0], right[0]]),
     distinct_origins_declared: !!a.origin && !!b.origin && a.origin !== b.origin && a.source !== b.source,
   };
+}
+
+function quarterValue(concept: string, rows: Row[], prior?: Row[]) {
+  if (!ADDITIVE_FLOWS.includes(concept)) return { status: 'incomparable', reason: 'non_additive_or_unknown' };
+  if (rows.length !== 1 || rows[0].normalized === undefined) return { status: 'insufficient', reason: 'current_missing_or_duplicate' };
+  const current = rows[0];
+  const { fact } = current;
+  if (current.dimensions.base !== '元' || fact.security !== undefined) return { status: 'incomparable', reason: 'not_amount' };
+  const basis = { currency: fact.currency, base: current.dimensions.base, end: fact.end, current: current.recordId };
+  if (!prior) return { ...basis, status: 'reported', value: current.normalized, radius: current.radius, start: fact.start, available_on: fact.filed };
+  if (prior.length !== 1 || prior[0].normalized === undefined) return { status: 'insufficient', reason: 'prior_missing_or_duplicate', prior };
+  const before = prior[0];
+  if ((before.filing_kind === 'comparative') !== (current.filing_kind === 'comparative')) {
+    return { status: 'incomparable', reason: 'comparative_basis_changed', prior };
+  }
+  const fields = ['scope', 'standard', 'attribution', 'currency', 'origin', 'security'] as const;
+  if (before.dimensions.base !== current.dimensions.base || fields.some(key => before.fact[key] !== fact[key])) {
+    return { status: 'incomparable', reason: 'basis_changed', prior };
+  }
+  if (before.fact.filed! > fact.filed!) return { status: 'incomparable', reason: 'prior_revised_after_current', prior };
+  const next = new Date(before.fact.end);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const start = next.toISOString().slice(0, 10);
+  return { ...basis, status: 'derived', prior, start, available_on: fact.filed,
+    value: difference(current.normalized!, before.normalized!), radius: sum([current.radius, before.radius]) };
 }
 
 export function audit(request: Audit) {
@@ -108,9 +133,16 @@ export function audit(request: Audit) {
   if (concepts.some(c => !c.trim()) || expected.size !== concepts.length) throw new RangeError('预期科目不能为空或重复');
   if (balance_sheet) equation.forEach(c => expected.add(c));
   const left = inspect(request.left, request, expected), right = inspect(request.right, request, expected);
+  const previous = request.calendar_quarter ? previousPeriod(request) : undefined;
+  const priorLeft = previous && inspect(request.left, request, expected, previous);
+  const priorRight = previous && inspect(request.right, request, expected, previous);
   const rows = [...expected].map(concept => {
     const a = left.lines.get(concept) ?? [], b = right.lines.get(concept) ?? [];
-    return { concept, ...compare(a, b), left: a, right: b };
+    const quarter = request.calendar_quarter ? {
+      left: quarterValue(concept, a, priorLeft && (priorLeft.lines.get(concept) ?? [])),
+      right: quarterValue(concept, b, priorRight && (priorRight.lines.get(concept) ?? [])),
+    } : undefined;
+    return { concept, ...compare(a, b), left: a, right: b, quarter };
   });
   const count = (status: string) => rows.filter(row => row.status === status).length;
   const comparable = rows.filter(row => row.delta !== undefined);
@@ -120,6 +152,7 @@ export function audit(request: Audit) {
     equal: count('equal'), rounding_overlap: count('rounding_overlap'), different: count('different'),
     insufficient: count('insufficient'), incomparable: count('incomparable'), unverified: count('unverified'), duplicate: count('duplicate'),
     left: left.summary, right: right.summary,
+    ...(previous && { previous: { end: previous.end, left: priorLeft!.summary, right: priorRight!.summary } }),
   };
   return rows.map(row => ({ ...row, coverage }));
 }

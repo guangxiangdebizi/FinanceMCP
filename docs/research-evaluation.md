@@ -82,7 +82,13 @@ distinct operations are required, counting catalog endpoints by name, not
 retries, search or describe. Missing proof fails the task; do not backfill
 old traces from the question. This checks trace structure, not whether the
 model reasoned from the inputs. The trace container remains research-eval/v1;
-the comparison output identifies the scorer as `evidence-chain/v2`.
+the comparison output now identifies the scorer as `evidence-chain/v3`.
+Discovery cannot substantiate a numeric answer. For fallback, log the
+ordered provider attempts for the same operation on the same turn and
+cutoff. A search failure or unrelated API error cannot prove a fallback.
+Where feasible, report model tool invocations separately from route attempts.
+Valid partial traces from interrupted adapters retain usage and calls but
+score as failures. Unknown usage stays unknown.
 
 Store `answer: null` for no response. Set `failure` for an interrupted attempt.
 Input and output tokens cover the full task across turns; cost is in USD and

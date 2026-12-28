@@ -18,6 +18,8 @@ export interface Instrument {
  */
 export interface Calendar {
   readonly dates: number;
+  /** A security can have execution prices but no usable signal bars. */
+  readonly securities?: number;
   /** For every entry the date of each of its bars. */
   readonly rows: readonly Int32Array[];
   readonly owner: Int32Array;
@@ -32,10 +34,15 @@ export interface Constituent {
   readonly weight?: number;
 }
 
+export const TRADING_STATES = ['active', 'unlisted', 'suspended', 'delisted', 'unknown'] as const;
+export type TradingState = typeof TRADING_STATES[number];
+
 /** Members are aligned to security indices, not adjustment stretches. -1 denotes unknown coverage. */
 export interface Membership {
   readonly dates: readonly string[];
   readonly byDate: readonly number[];
+  /** Independent of index inclusion: even removed securities can have an exit. */
+  readonly trading?: readonly (readonly TradingState[])[];
   readonly snapshots: readonly {
     readonly effective: string;
     readonly published: string;
@@ -45,6 +52,14 @@ export interface Membership {
 
 export function memberAt(membership: Membership, which: number, date: number) {
   return membership.snapshots[membership.byDate[date]]?.members[which];
+}
+
+export function canTrade(membership: Membership | undefined, which: number, date: number): boolean {
+  return !membership?.trading || membership.trading[which]?.[date] === 'active';
+}
+
+export function eligibleAt(membership: Membership, which: number, date: number) {
+  return canTrade(membership, which, date) ? memberAt(membership, which, date) : undefined;
 }
 
 export function groupOf(member: Constituent, group: string) {
@@ -122,7 +137,7 @@ function* applyCross(operator: CrossOperator, input: readonly Series[], numbers:
       if (!Number.isFinite(series[index])) continue;
       const date = rows[which][index];
       if (membership) {
-        const member = memberAt(membership, owner[which], date);
+        const member = eligibleAt(membership, owner[which], date);
         if (!member || !Number.isFinite(closes?.[index]) || (group && !groupOf(member, group))) continue;
       }
       visit(owner[which], date, series[index]);
@@ -157,9 +172,9 @@ function* applyCross(operator: CrossOperator, input: readonly Series[], numbers:
 }
 
 /** One row of dates per security, put together from the stretches its entries are responsible for. */
-export function byDate(results: readonly Series[], { dates, rows, owner, from }: Calendar): Series[] {
-  const securities = owner.reduce((count, which) => Math.max(count, which + 1), 0);
-  const table = Array.from({ length: securities }, () => empty(dates));
+export function byDate(results: readonly Series[], { dates, rows, owner, from, securities }: Calendar): Series[] {
+  const count = securities ?? owner.reduce((total, which) => Math.max(total, which + 1), 0);
+  const table = Array.from({ length: count }, () => empty(dates));
   results.forEach((series, which) => {
     for (let index = from[which]; index < series.length; index += 1) table[owner[which]][rows[which][index]] = series[index];
   });

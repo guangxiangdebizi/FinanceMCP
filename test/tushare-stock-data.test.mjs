@@ -19,10 +19,10 @@ function stub(t, { factor = () => 1, extra = {} } = {}) {
     asked.push({ api, params });
     const answer = (fields, items) => new Response(JSON.stringify({ code: 0, data: { fields, items } }));
     const inRange = close.map((_, index) => index).filter(index => day(index) >= params.start_date && day(index) <= params.end_date);
-    if (api === 'adj_factor') return answer(['trade_date', 'adj_factor'], inRange.map(index => [day(index), factor(index)]).filter(([, value]) => value));
+    if (api === 'adj_factor') return answer(['trade_date', 'adj_factor', 'ts_code'], inRange.map(index => [day(index), factor(index), params.ts_code]).filter(([, value]) => value));
     if (extra[api]) return answer(...extra[api]);
     if (['daily', 'weekly'].includes(api)) {
-      return answer(FIELDS, inRange.map(index => ['X', day(index), close[index], high[index], low[index], close[index], close[index], 0, 0, 100, 5000]));
+      return answer(FIELDS, inRange.map(index => [params.ts_code, day(index), close[index], high[index], low[index], close[index], close[index], 0, 0, 100, 5000]));
     }
     return answer(['ts_code', 'name'], []);
   };
@@ -55,7 +55,10 @@ test('forward adjustment uses ex-rights previous close when a factor is missing'
   assert.ok(Math.abs(Number(rows[2]['收盘']) - close.at(-3) / 2) < 1e-4);
 
   stub(t, { factor: index => (index === half ? 0 : 2) });
-  const text = await run(LAST_DAYS);
+  const legacy = await run(LAST_DAYS);
+  assert.match(legacy, /复权因子不全，价格未复权/);
+  assert.equal(Number(table(legacy)[2]['收盘']), close.at(-3));
+  const text = await run({ ...LAST_DAYS, adjust: 'qfq' });
   assert.match(text, /除权昨收价推算/);
   assert.ok(Math.abs(Number(table(text)[2]['收盘']) - close.at(-1)) < 1e-4);
 });

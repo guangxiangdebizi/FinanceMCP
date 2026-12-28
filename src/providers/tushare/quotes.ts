@@ -110,17 +110,26 @@ interface RowQuery {
 }
 
 /** Rows of one interface for one code, oldest first, from the local store where possible. */
-function readRows({ api, fields, code, start, end, market, params, timeColumn = 'trade_date', moments = day => [day, day], rolling }: RowQuery): Promise<Rows> {
-  return readHistory<DatedRow>(rolling ? undefined : currentStore(), {
+async function readRows({ api, fields, code, start, end, market, params, timeColumn = 'trade_date', moments = day => [day, day], rolling }: RowQuery): Promise<Rows> {
+  const checkIdentity = (rows: readonly TushareRow[]) => {
+    if (market !== 'cn' || (api !== MARKETS.cn.api && api !== MARKETS.cn.factor?.api)) return;
+    if (rows.some(row => String(row.ts_code).toUpperCase() !== code.toUpperCase())) {
+      throw new ProviderError('invalid_response', 'Tushare 返回的证券代码缺失或不匹配', undefined, '返回的证券代码缺失或不匹配');
+    }
+  };
+  const answer = await readHistory<DatedRow>(rolling ? undefined : currentStore(), {
     key: ['tushare', accessScope(TUSHARE_CONFIG.API_TOKEN), api, code, fields, JSON.stringify(params ?? {})].join('|'),
     start,
     end,
     finalUntil: addDays(marketToday(market), -1),
     async fetch(from, to) {
       const { data, truncated } = await callTushare(api, { ts_code: code, start_date: moments(from)[0], end_date: moments(to)[1], ...params }, fields);
+      checkIdentity(data);
       return { rows: data.map(row => ({ ...row, time: String(row[timeColumn]).replace(/\D/g, '') })), truncated };
     },
   });
+  checkIdentity(answer.rows);
+  return answer;
 }
 
 const column = (rows: readonly TushareRow[], read: (row: TushareRow) => number | undefined) => Float64Array.from(rows, row => read(row) ?? NaN);
@@ -169,15 +178,15 @@ export interface Quotes {
 const day = (time: string) => `${time.slice(0, 4)}-${time.slice(4, 6)}-${time.slice(6, 8)}`;
 
 /** Adjusted fields, or the unadjusted ones with the reason. */
-function adjusted(raw: Fields, times: readonly string[], adjust: Adjustment, market: Market, chain: ReturnType<typeof factorChain>, answered: boolean) {
+function adjusted(raw: Fields, times: readonly string[], adjust: Adjustment, market: Market, chain: ReturnType<typeof factorChain>, answered: boolean, first: number) {
   if (adjust === 'none') {
     const split = market.multiplied || chain ? -1 : likelySplit(raw);
     const note = `${day(times[split] ?? '')} 价格突变而成交额没有，多半是拆股或送股；不复权时跨过这一天的指标会失真${market.factor ? '，可以加 adjust=qfq' : ''}`;
     return { fields: raw, adjust, notes: split > 0 ? [note] : [] };
   }
-  if (!chain) return { fields: raw, adjust: 'none' as const, notes: [answered ? '有的交易日缺少复权因子，价格未复权' : '复权因子没有取到，价格未复权'] };
   const cause = answered ? '复权因子不全' : '复权因子请求失败';
-  return { fields: adjustFields(raw, chain.factor, adjust), adjust, notes: chain.derived ? [cause + '，缺的日子用交易所公布的除权昨收价推算'] : [] };
+  if (!chain) return { fields: raw, adjust: 'none' as const, notes: [cause + '，价格未复权'] };
+  return { fields: adjustFields(raw, chain.factor, adjust, first), adjust, notes: chain.derived ? [cause + '，缺的日子用交易所公布的除权昨收价推算'] : [] };
 }
 
 /** Undefined when the source has nothing for this code and range. */
@@ -197,13 +206,21 @@ export async function readQuotes(request: BarRequest): Promise<Quotes | undefine
 
   const times = rows.map(row => row.time);
   const raw = baseFields(rows, market);
-  const chain = factorOf && factorChain(
-    raw.close,
-    factors && alignTo(times, { times: factors.rows.map(row => row.time), values: column(factors.rows, row => parseNumber(row[factorOf.column])) }),
-    market.exRights && column(rows, row => parseNumber(row.pre_close)),
+  const aligned = factorOf && factors && alignTo(times, {
+    times: factors.rows.map(row => row.time), values: column(factors.rows, row => parseNumber(row[factorOf.column])),
+  });
+  // v5.0.1 stock_data used raw prices if even one daily factor was absent.
+  // Explicit adjustments may still reconstruct missing links from ex-rights closes.
+  const implicitDaily = request.displayStart !== undefined && request.adjust === undefined;
+  const missing = implicitDaily && !aligned?.every(x => x > 0 && Number.isFinite(x));
+  const exRights = market.exRights ? column(rows, row => parseNumber(row.pre_close)) : undefined;
+  const chain = !missing && factorOf ? factorChain(
+    raw.close, aligned,
+    exRights,
     withFactor && adjust === 'none' ? 'panel' : 'complete',
-  );
-  const prices = adjusted(raw, times, adjust, market, chain, Boolean(factors));
+  ) : undefined;
+  const first = Math.max(0, times.findIndex(time => time >= (request.displayStart ?? request.start)));
+  const prices = adjusted(raw, times, adjust, market, chain, Boolean(factors), first);
   if (request.adjust && request.adjust !== prices.adjust) {
     const reason = factors ? '复权因子不全' : '复权因子请求失败';
     throw new ProviderError(factors ? 'unsupported' : 'unavailable', reason, undefined, reason + '，无法按指定口径复权');
@@ -215,6 +232,8 @@ export async function readQuotes(request: BarRequest): Promise<Quotes | undefine
     fields: { ...prices.fields, ...extra, ...reference.fields, ...(withFactor && chain && { factor: chain.factor }) },
     units: { volume: market.volume?.name ?? '', amount: market.currency },
     adjust: prices.adjust,
+    ...(prices.adjust === 'hfq' && { adjustmentBase: times[first] }),
+    ...(withFactor && adjust === 'none' && { adjustmentInputs: { factor: aligned, exRights } }),
     live: isOpenDay(request.market, times[times.length - 1]),
     notes: [...prices.notes, ...adjustmentNotes(chain), ...reference.notes],
   };

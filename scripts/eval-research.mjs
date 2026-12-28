@@ -21,8 +21,8 @@ export function attempt(task, identity, runner, timeout) {
   if (child.error || child.status !== 0) return failed(child.error?.code ?? 'runner_exit');
   try {
     const { answer, calls, input_tokens, output_tokens, cost_usd, failure } = JSON.parse(child.stdout);
-    if (failure) return failed('runner_failure');
-    const row = { id, elapsed_ms, answer: answer ?? null, calls, input_tokens, output_tokens, cost_usd };
+    const row = { id, elapsed_ms, answer: failure ? null : answer ?? null, calls: calls ?? (failure ? [] : undefined),
+      input_tokens, output_tokens, cost_usd, ...(failure && { failure: 'runner_failure' }) };
     checkAttempt(task, row);
     return row;
   } catch {

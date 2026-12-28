@@ -82,7 +82,8 @@ export function prepareStockDataRequest(input: StockDataArgs): PreparedQuotes {
   const adjust: Adjustment | undefined = normalizeOptionalEnumInput(input.adjust, ADJUSTMENTS, 'adjust');
   const { start, end } = dateRange(input, market, timeframe);
   const plan = planIndicators(input.indicators);
-  return { plan, start, request: withHistory({ code, market, timeframe, start, end, adjust }, plan) };
+  const request = withHistory({ code, market, timeframe, start, end, adjust }, plan);
+  return { plan, start, request: market === 'cn' && timeframe === 'daily' ? { ...request, displayStart: start } : request };
 }
 
 export function stockDataFailure(error: unknown) {
