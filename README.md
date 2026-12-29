@@ -159,7 +159,7 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 
 工具列表、数据源路由和搜索范围会立即跟着变。服务端和请求两边的设置会合并，请求只能多关，不能打开服务端关掉的。想把免 Key 目录和三个目录工具整体关掉，设置 `FINANCE_TOOL_PROFILE=core`。
 
-数据源 ID：`tushare`、`twingly`、`qveris`、`gildata`、`binance`、`web`、`local`、`factors`、`fundamentals`、`polymarket`、`alternativeme`、`bitpont`、`secedgar`、`ustreasury`、`nyfed`、`cftc`、`worldbank`、`frankfurter`。
+数据源 ID：`tushare`、`twingly`、`qveris`、`gildata`、`binance`、`web`、`local`、`factors`、`fundamentals`、`polymarket`、`alternativeme`、`assetfeed`、`bitpont`、`secedgar`、`ustreasury`、`nyfed`、`cftc`、`worldbank`、`frankfurter`。
 
 ### 按数据形状自适应展示
 
@@ -179,6 +179,7 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 | **Qveris** | 需要 API Key | [Dashboard / API Keys](https://qveris.ai/account?page=api-keys) · [官方文档](https://qveris.ai/docs) | stdio：`QVERIS_API_KEY`；HTTP：`X-Qveris-Api-Key` |
 | **Twingly News Search** | 需要 API Key | [Dashboard / API Key](https://app.twingly.com/) · [News API](https://www.twingly.com/news-api/) | stdio：`TWINGLY_API_KEY`；HTTP：`X-Twingly-Api-Key` |
 | **恒生聚源** | 需要 Token | [注册 / 获取密钥](https://ufe.gildata.com/allInDataTest/gildata-personal-center/#/login) · [官网](https://www.gildata.com/) | stdio：`GILDATA_TOKEN`；HTTP：`X-Gildata-Token` |
+| **AssetFeed** | 需要 API Key | [API 说明](https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=FinanceMCP) | stdio：`ASSETFEED_API_KEY`；HTTP：`X-Assetfeed-Api-Key` |
 | **Binance Public API** | **不需要** | [Spot REST API 文档](https://developers.binance.com/docs/binance-spot-api-docs/rest-api) | 无需配置；加密资产行情自动使用公开接口 |
 | **其他公开数据** | **不需要** | [清单与条款](docs/open-data-sources.md) | 无需配置；可选 `SEC_USER_AGENT` |
 | **百度新闻** | **不需要** | 无需申请 API | 无需配置；`finance_news` 使用公开新闻检索 |
@@ -192,6 +193,14 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 
 > [!TIP]
 > 🎓 **Tushare 高校学生认证可免费获得 2000 积分。** 当前官方流程要求完善学校和个人资料、加入高校用户群，并向管理员提交学生证或学信网截图及 Tushare ID。入口与最新步骤见 [学生免费积分获取](https://tushare.pro/document/1?doc_id=360)。Tushare 服务协议同时说明，高校学生和教师完成身份确认后分别可获得 **2000 / 5000 积分**权限。不同接口的积分门槛与频次不同，请以对应接口文档和[积分权限页面](https://tushare.pro/weborder/#/permission)为准。
+
+### AssetFeed API Key
+
+可选。配置后，`data_api_search` 能找到 `assetfeed.crowd_attention`：股票、ETF、加密货币、外汇或商品每天的提及次数和 0–100 情绪指数。默认取 7 天。数据有延迟，不含价格，不是交易信号。
+
+```json
+{"name": "assetfeed.crowd_attention", "arguments": {"symbol": "NVDA"}}
+```
 
 ### Qveris API Key
 

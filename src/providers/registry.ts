@@ -1,4 +1,5 @@
 import { alternativemeProvider } from './alternativeme/index.js';
+import { assetfeedProvider } from './assetfeed/index.js';
 import { binanceProvider } from './binance/index.js';
 import { bitpontProvider } from './bitpont/index.js';
 import { cftcProvider } from './cftc/index.js';
@@ -87,6 +88,7 @@ export function isFallback(provider: SourceProvider): boolean {
   factorsProvider,
   polymarketProvider,
   alternativemeProvider,
+  assetfeedProvider,
   bitpontProvider,
   secedgarProvider,
   ustreasuryProvider,

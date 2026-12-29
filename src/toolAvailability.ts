@@ -4,13 +4,16 @@ import type { SourceProvider } from './providers/extension.js';
 
 /**
  * With no credentials, only public/local capabilities are advertised. Once a
- * credential scope exists, the visible set is limited to that scope.
+ * credential scope exists, the visible set is limited to that scope. A keyed
+ * source that backs no tool of its own only adds catalog entries, so its key
+ * alone does not create a scope and hide the public tools.
  */
 export function getActiveProviders(): readonly SourceProvider[] {
   const configured = new Set(getConfiguredCredentialSources());
-  return configured.size > 0
-    ? getEnabledProviders().filter(provider => configured.has(provider.id))
-    : getEnabledProviders().filter(provider => provider.credentials.length === 0);
+  const enabled = getEnabledProviders();
+  return enabled.some(provider => configured.has(provider.id) && provider.tools.length > 0)
+    ? enabled.filter(provider => configured.has(provider.id))
+    : enabled.filter(provider => provider.credentials.length === 0 || configured.has(provider.id));
 }
 
 /**
