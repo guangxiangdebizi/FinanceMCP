@@ -243,7 +243,7 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 
 常用工具的路由结果在 `structuredContent` 中提供 `source`、`route` 和 `status`。例如，大宗交易或龙虎榜查完没有记录是 `no_records`，不再换源；`uncovered` 表示数据源不能确认覆盖，会尝试后备源；`failed` 表示查询失败。参数错误需修改后重试。
 
-对 A 股日线，`stock_data` 可指定 `adjust` 为 `qfq`、`hfq` 或 `none`。省略时，Tushare 因子齐全才前复权，聚源返回原价，Qveris 口径未知。要保留 v5.5 的前复权需求，请传 `adjust: "qfq"`。`structuredContent.basis` 标明口径、基准日、频率和单位。Tushare 和聚源的 `_meta["finance-mcp/dailyQuote"]` 提供请求代码、区间和日期升序的行情序列，不受表格展示行数限制。详见[口径与迁移](docs/tool-availability.md)和[双源核验](docs/quote-validation.md)。
+对 A 股日线，`stock_data` 可指定 `adjust` 为 `qfq`、`hfq` 或 `none`。省略时，Tushare 因子齐全才前复权，聚源返回原价，Qveris 口径未知。要保留 v5.5 的前复权需求，请传 `adjust: "qfq"`。`structuredContent.basis` 标明口径、基准日、频率和单位。Tushare 和聚源的 `_meta["finance-mcp/dailyQuote"]` 提供请求代码、区间和日期升序的行情序列，不受表格展示行数限制。详见[口径与迁移](docs/tool-availability.md)和[双源核验](test/docs/quote-validation.md)。
 
 ### 无 Key 数据源
 

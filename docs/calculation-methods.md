@@ -28,7 +28,7 @@
 - **预热**：从公式的窗口与递推算子推导所需历史，在查询起点前额外取数。历史不足时可能出现空值或起点差异。
 - **没有波动**：RSI 和 KDJ 的 RSV 没有定义，取中性值 50。
 - **复权**：`stock_data` 的 A 股日线未指定口径时，Tushare 仅在因子齐全时前复权，聚源不复权。显式要求复权时，支持除权昨收的行情可用上日收盘价与当日除权昨收之比补齐；无法可靠换算则不返回其他口径。横截面按当时可见的复权基准切分，避免用未来分红修正历史价格排名。
-- **验证**：`test/indicators.test.mjs` 用真实 BTC 日线对照 pandas 独立算出的结果，RSI 另对照 StockCharts 公开算例。
+- **验证**：`test/factors/indicators.test.mjs` 用真实 BTC 日线对照 pandas 独立算出的结果，RSI 另对照 StockCharts 公开算例。
 
 多标的面板中若复权因子和除权昨收都无法确定某日的衔接比例，保留缺口之前的复权结果，自缺口起该标的的连续复权价格不可用，不将整条历史退回原价。单独指定复权口径的行情查询仍要求完整复权链。
 
@@ -38,7 +38,7 @@
 - “手”没有收录，因为每手数量随合约变化。
 - 不做币种换算。港股、美股金额保持原币种。
 - 上游缺失的数值显示为空或 N/A，不当作 0。
-- `test/architecture.test.mjs` 禁止新文件直接写 `/ 10000` 这类换算；已有文件列在清单里，清单只能变短。
+- `test/architecture/architecture.test.mjs` 禁止新文件直接写 `/ 10000` 这类换算；已有文件列在清单里，清单只能变短。
 
 ## 链上储备
 
@@ -67,15 +67,15 @@
 | 基金持仓 | 同一报告期的几次公告合并，同一只股票取最近一次公告，再排名 | 季报只披露前十大，半年报、年报补上其余 |
 | 同名基金经理 | 同一只基金、同一份简历、相同出生年份或共同的任职机构才归为一人，学历或性别相同不算 | 公开名单里 121 个姓名对应 274 人 |
 
-以上都有离线测试：`test/company-performance.test.mjs`、`test/item-statements.test.mjs`、`test/fund-data.test.mjs`、`test/fund-managers.test.mjs`。
+以上都有离线测试：`test/financial/company-performance.test.mjs`、`test/financial/item-statements.test.mjs`、`test/financial/fund-data.test.mjs`、`test/financial/fund-managers.test.mjs`。
 
 ## Tushare 口径
 
-2026-12-23 逐个接口对照官方文档核对过单位，修正处都有测试（`test/tushare-units.test.mjs`）。接口名、参数名和字段名由 `test/helpers/tushare.mjs` 对照 `test/fixtures/tushare-contract.json` 检查，后者取自官方文档的输入表和输出表。使用新接口时，先把它的两张表补进去。
+2026-12-23 逐个接口对照官方文档核对过单位，修正处都有测试（`test/providers/tushare-units.test.mjs`）。接口名、参数名和字段名由 `test/helpers/tushare.mjs` 对照 `test/fixtures/tushare-contract.json` 检查，后者取自官方文档的输入表和输出表。使用新接口时，先把它的两张表补进去。
 
 - **A 股周线、月线**：官方没有写单位，历史上出现过“手/千元”和“股/元”两种。程序逐行判断：成交额 ÷ 成交量必须落在当期最低价和最高价之间；两种都不成立时显示 N/A。
 - **区间涨跌幅**：指数以首日昨收为基准；成分股用每日涨跌幅连乘，不受除权影响。
-- **取全与不完整**：每个接口单次返回的条数有上限。请求统一由 `src/providers/tushare/client.ts` 发出，按官方说明用 `has_more` 和 `offset` 取完所有页；还没有迁移的文件列在 `test/tushare-macro-bonds-csi.test.mjs` 里，清单只能变短。取不完时，结果开头写明“数据不完整”和已有的日期范围，合计也标明只含已取得的部分。
+- **取全与不完整**：每个接口单次返回的条数有上限。请求统一由 `src/providers/tushare/client.ts` 发出，按官方说明用 `has_more` 和 `offset` 取完所有页；还没有迁移的文件列在 `test/providers/tushare-macro-bonds-csi.test.mjs` 里，清单只能变短。取不完时，结果开头写明“数据不完整”和已有的日期范围，合计也标明只含已取得的部分。
 - **没有指定日期**：默认区间从结束日往前算，并写在结果里。不带代码的列表只给最近一个交易日。
 - **北向资金**：2024-08-19 起，交易所只公布北向成交总额，不再公布买入、卖出和净买入。`moneyflow_hsgt` 的 `hgt`、`sgt`、`north_money` 字段名没变，含义变成了成交额（2026-09-15 至 17 日的数值等于港交所每日统计里的成交总额），所以单独列为成交额，净买入显示 N/A。沪深股通（A 股）持股自 2024-08-20 起按季度公布。
 - **融资融券**：先按日合并各交易所，再求日均。余额类只取首末两天，不跨日相加。之前有数据的交易所当天没有数据时，这一天不进入最新概览和日均。标的数量按最近一个交易日统计。

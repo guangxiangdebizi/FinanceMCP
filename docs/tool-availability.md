@@ -131,7 +131,7 @@ range, oldest first. Units refer to this series, not the scaled text headers.
 Volume is as traded in shares, amount in quote currency, missing numbers null.
 See [Tushare's daily fields](https://tushare.pro/document/2?doc_id=27) for the
 upstream units. A compact text view does not reduce the series. See the
-[cross-feed validation protocol](quote-validation.md).
+[cross-feed validation protocol](../test/docs/quote-validation.md) (source checkout only).
 
 ## Catalog calls
 
@@ -181,6 +181,6 @@ source with a `defaultPriority` of 1000 or more is a fixed fallback that callers
 cannot reorder. `src/providers/extension.ts` lists optional extras, such as
 additional header names for a credential.
 
-`test/architecture.test.mjs` enforces the layering: providers do not import each
+`test/architecture/architecture.test.mjs` enforces the layering: providers do not import each
 other or read `process.env`, and no other layer names a concrete source.
-`test/provider-registration.test.mjs` shows a complete source registered once.
+`test/architecture/provider-registration.test.mjs` shows a complete source registered once.
