@@ -1,6 +1,5 @@
 export const codes = { cn: '600570.SH', us: 'AAPL', hk: '00700.HK', crypto: 'BTCUSDT', fx: 'USDCNH.FXCM',
   repo: '204001.SH', futures: 'CU2501.SHF', fund: '159919.SZ', convertible_bond: '113008.SH', options: '10001313.SH' };
-const fields = ['tushareToken', 'gildataToken', 'qverisApiKey', 'twinglyApiKey'];
 export const profiles = ['auto', 'core', 'lean', 'full'];
 
 function examples(tool, key, value) {
@@ -15,12 +14,15 @@ function examples(tool, key, value) {
 }
 
 export async function measureEnums({ getEnabledProviders, runWithRequestContext, getAvailableToolList, toolList, hasCredentials }, toolProfile) {
+  const fields = getEnabledProviders().flatMap(provider => provider.credentials.map(spec => spec.field));
+  let configurations = 0;
   let catalogMax = 0;
   const failures = [];
   let advertised = 0;
   for (let mask = 0; mask < 2 ** fields.length; mask++) {
     const credentials = Object.fromEntries(fields.filter((_, i) => mask & (1 << i)).map(field => [field, 'offline']));
     for (const disabled of ['', 'binance']) {
+      configurations++;
       await runWithRequestContext({ ...credentials, disabled, toolProfile }, async () => {
         const providers = getEnabledProviders().filter(hasCredentials);
         const list = getAvailableToolList();
@@ -41,5 +43,5 @@ export async function measureEnums({ getEnabledProviders, runWithRequestContext,
       });
     }
   }
-  return { failures, advertised, catalogMax };
+  return { failures, advertised, catalogMax, configurations };
 }

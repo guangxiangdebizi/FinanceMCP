@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import { listProviders } from '../../build/providers/registry.js';
+import { blankCredentials } from './credentials.mjs';
 
 async function reservePort() {
   const server = http.createServer();
@@ -23,10 +25,7 @@ export async function startServer({ env = {}, preload = [] } = {}) {
         PORT: String(port),
         MCP_HTTP_HOST: '127.0.0.1',
         MCP_ALLOWED_HOSTS: '',
-        TUSHARE_TOKEN: '',
-        QVERIS_API_KEY: '',
-        TWINGLY_API_KEY: '',
-        GILDATA_TOKEN: '',
+        ...blankCredentials(listProviders()),
         FINANCE_DISABLED: '',
         FINANCE_TOOL_PROFILE: '',
         FINANCE_VIEW: '',

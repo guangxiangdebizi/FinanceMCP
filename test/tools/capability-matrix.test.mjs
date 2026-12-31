@@ -3,16 +3,18 @@ import test from 'node:test';
 import { getEnabledProviders, runWithRequestContext } from '../../build/config.js';
 import { getAvailableToolList, dispatchTool, toolList } from '../../build/dispatch.js';
 import { hasCredentials } from '../../build/providers/credentials.js';
+import { blankCredentials } from '../helpers/credentials.mjs';
 
 import { codes, profiles, measureEnums } from '../helpers/enum-matrix.mjs';
 
 test('L0: all exposed common-tool enums have a route in every credential subset, profile and public fallback state', async t => {
-  for (const name of ['TUSHARE_TOKEN', 'QVERIS_API_KEY', 'GILDATA_TOKEN', 'TWINGLY_API_KEY', 'FINANCE_DISABLED']) delete process.env[name];
+  delete process.env.FINANCE_DISABLED;
+  Object.assign(process.env, blankCredentials(getEnabledProviders()));
   for (const profile of profiles) {
-    const { failures, advertised, catalogMax } = await measureEnums({
+    const { failures, advertised, catalogMax, configurations } = await measureEnums({
       getEnabledProviders, runWithRequestContext, getAvailableToolList, toolList, hasCredentials,
     }, profile);
-    t.diagnostic(`${profile}: ${failures.length}/${advertised} unsupported enum occurrences in 32 configurations; catalog max ${catalogMax} characters`);
+    t.diagnostic(`${profile}: ${failures.length}/${advertised} unsupported enum occurrences in ${configurations} configurations; catalog max ${catalogMax} characters`);
     assert.ok(catalogMax <= 4000);
     assert.deepEqual(failures, []);
   }

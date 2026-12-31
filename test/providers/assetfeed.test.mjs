@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runWithRequestContext } from '../../build/config.js';
 import { dispatchTool, getAvailableToolList } from '../../build/dispatch.js';
+import { listProviders } from '../../build/providers/registry.js';
+import { blankCredentials } from '../helpers/credentials.mjs';
 
+Object.assign(process.env, blankCredentials(listProviders()));
 const name = 'assetfeed.crowd_attention';
 const KEY = 'test-assetfeed-key';
 const scope = { assetfeedApiKey: KEY };
@@ -89,6 +92,66 @@ test('without a key the entry is neither searchable nor callable, and the tool l
 });
 
 // The cases below follow https://assetfeed.com/docs/market-data as read on 2026-12-31.
+test('catalog discovery distinguishes credentials from public data without spending credits', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => assert.fail('unexpected network access'));
+  const description = credentials => runWithRequestContext(credentials, async () =>
+    getAvailableToolList().find(tool => tool.name === 'data_api_search').description);
+  const enabled = await description(scope);
+  assert.match(enabled, /已配置凭证：[^；]*AssetFeed/);
+  assert.doesNotMatch(enabled, /免费公开数据：[^；]*舆情情绪/);
+  for (const disabled of ['assetfeed', name]) {
+    const credentials = { ...scope, disabled };
+    assert.doesNotMatch(await description(credentials), /AssetFeed|舆情情绪/);
+    assert.equal((await invoke('data_api_describe', { name }, credentials)).isError, true);
+    assert.equal((await invoke('data_api_call', { name, arguments: { symbol: 'NVDA' } }, credentials)).isError, true);
+  }
+  for (const result of [
+    await invoke('data_api_search', { query: name, detail: 'schema' }),
+    await invoke('data_api_describe', { name }),
+  ]) assert.match(result.content[0].text, /两次请求.*额度/);
+  assert.equal(fetch.mock.calls.length, 0);
+});
+
+test('invalid dates, duplicates, crossed series and impossible values do not become daily observations', async t => {
+  const date = '2024-02-29';
+  const point = { date, value: 7 };
+  for (const [badKind, badData] of [
+    ['mentions', { series: [{ value: 1 }] }],
+    ['mentions', { series: [{ date: '2026-02-29', value: 1 }] }],
+    ['mentions', { series: [{ date, value: null }, point] }],
+    ['mentions', { series: [{ date, value: -1 }] }],
+    ['mentions', { series: [{ date, value: 1.5 }] }],
+    ['mentions', { series: [point], kind: 'index' }],
+    ['index', { series: [point], asset: { class: 'stock', identifier: 'AMD' } }],
+    ['index', { series: [{ date, value: 101 }] }],
+    ['index', { series: [{ date, value: -0.5 }] }],
+    ['index', { series: [{ date, value: '55' }] }],
+  ]) {
+    const mock = t.mock.method(globalThis, 'fetch', async url => {
+      const kind = new URL(url).searchParams.get('kind');
+      return Response.json({ success: true, data: kind === badKind ? badData : { series: [point] } });
+    });
+    const result = await call();
+    assert.equal(result.isError, true, JSON.stringify(badData));
+    assert.equal(mock.mock.calls.length, badKind === 'mentions' ? 1 : 2);
+    mock.mock.restore();
+  }
+});
+
+test('zeroes survive independently of missing values on either UTC day', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    const kind = new URL(url).searchParams.get('kind');
+    const values = kind === 'mentions' ? [0, null, 2] : [null, 0, 100];
+    const series = ['2024-02-29', '2024-03-01', '2024-03-02'].map((date, i) => ({ date, value: values[i] }));
+    return Response.json({ success: true, data: { asset: { class: 'stock', identifier: 'NVDA' }, kind, series } });
+  });
+  const result = await call();
+  const rows = result.structuredContent.tables[0].rows;
+  assert.deepEqual(rows.map(r => [r.date, r.mentions ?? null, r.sentiment ?? null]), [
+    ['2024-03-02', 2, 100], ['2024-03-01', null, 0], ['2024-02-29', 0, null],
+  ]);
+});
+
 test('identifiers are sent the way each asset class documents them', async t => {
   const mock = t.mock.method(globalThis, 'fetch', async url => answer(url));
   for (const [asset_class, symbol, sent] of [

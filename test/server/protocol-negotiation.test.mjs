@@ -3,6 +3,8 @@ import { spawn } from 'node:child_process';
 import test from 'node:test';
 
 import { startServer } from '../helpers/http-server.mjs';
+import { listProviders } from '../../build/providers/registry.js';
+import { blankCredentials } from '../helpers/credentials.mjs';
 
 const initialize = protocolVersion => ({
   method: 'initialize',
@@ -11,7 +13,7 @@ const initialize = protocolVersion => ({
 
 async function overStdio(request, env = {}) {
   const child = spawn(process.execPath, ['build/index.js'], {
-    env: { ...process.env, TUSHARE_TOKEN: '', QVERIS_API_KEY: '', TWINGLY_API_KEY: '', GILDATA_TOKEN: '', ...env },
+    env: { ...process.env, ...blankCredentials(listProviders()), ...env },
     stdio: ['pipe', 'pipe', 'ignore'],
   });
   let stdout = '';

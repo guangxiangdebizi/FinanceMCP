@@ -1,3 +1,4 @@
+import { isIsoDay } from '../../financial/time.js';
 import { describeFailure } from '../../utils/failure.js';
 import { columns, createOpenCatalog, matching, type OpenEndpoint, query } from '../openCatalog.js';
 import type { SourceProvider } from '../extension.js';
@@ -35,16 +36,46 @@ function identifierOf(symbol: unknown, assetClass: string): string {
   return (assetClass === 'forex' ? text.replace('/', '-') : text).toUpperCase();
 }
 
+type ChartRequest = { class: string; identifier: string; kind: 'mentions' | 'index'; days: number };
+type ChartData = {
+  kind?: unknown;
+  asset?: { class?: unknown; identifier?: unknown };
+  series?: { date?: unknown; value?: unknown }[];
+};
+
+function readSeries(data: ChartData | undefined, request: ChartRequest): Map<string, number> {
+  if (!Array.isArray(data?.series) || (data.kind !== undefined && data.kind !== request.kind)
+    || (data.asset !== undefined && (data.asset?.class !== request.class || data.asset?.identifier !== request.identifier))) {
+    throw new ProviderError('invalid_response', 'AssetFeed 返回的序列与请求不符');
+  }
+  const seen = new Set<string>();
+  const values = new Map<string, number>();
+  for (const point of data.series) {
+    const { date, value } = point ?? {};
+    if (!isIsoDay(date) || seen.has(date)) {
+      throw new ProviderError('invalid_response', 'AssetFeed 返回了无效或重复的日期');
+    }
+    seen.add(date);
+    if (value === null) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0
+      || (request.kind === 'mentions' ? !Number.isSafeInteger(value) : value > 100)) {
+      throw new ProviderError('invalid_response', 'AssetFeed 返回了无效的提及次数或情绪指数');
+    }
+    values.set(date, value);
+  }
+  return values;
+}
+
 /**
  * One keyed GET. It does not use openHttp: that cache is shared by all callers and is
  * meant for credential-free data, and a redirect must never resend the key.
  */
-async function series(key: string, params: string, signal?: AbortSignal): Promise<Map<string, number>> {
+async function series(key: string, params: ChartRequest, signal?: AbortSignal): Promise<Map<string, number>> {
   let response: Response;
-  let body: any;
+  let body: { success?: unknown; data?: ChartData };
   try {
     const timeout = AbortSignal.timeout(20_000);
-    response = await fetch(`${API_URL}?${params}`, {
+    response = await fetch(`${API_URL}?${query(params)}`, {
       headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
       redirect: 'error',
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -56,23 +87,17 @@ async function series(key: string, params: string, signal?: AbortSignal): Promis
     const kind = describeFailure(error)?.kind ?? 'unavailable';
     throw new ProviderError(kind, 'AssetFeed 请求失败');
   }
-  if (body?.success !== true || !Array.isArray(body.data?.series)) {
+  if (body?.success !== true) {
     throw new ProviderError('invalid_response', 'AssetFeed 返回的内容无法识别');
   }
-  const values = new Map<string, number>();
-  for (const point of body.data.series) {
-    if (typeof point?.value === 'number' && Number.isFinite(point.value)) {
-      values.set(String(point.date).slice(0, 10), point.value);
-    }
-  }
-  return values;
+  return readSeries(body.data, params);
 }
 
 const ENDPOINTS: readonly OpenEndpoint[] = [
   {
     name: 'crowd_attention',
     title: '标的每日提及量与情绪指数',
-    summary: '某只股票、ETF、加密货币、外汇或商品每天被提及的次数，以及 0（极度看空）到 100（极度看多）的情绪指数。数据有延迟，不含价格，不是交易信号',
+    summary: '每次查询最多发出两次请求，消耗 AssetFeed 额度。股票、ETF、加密货币、外汇或商品的每日提及次数与情绪指数（0 极度看空，100 极度看多）。数据有延迟，不含价格，不是交易信号',
     category: '舆情情绪',
     aliases: '提及量 热度 讨论度 舆情 情绪 社交 散户 mentions buzz social sentiment crowd attention',
     properties: {
@@ -86,9 +111,9 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
       if (!key) throw new ProviderError('not_configured', '未配置 AssetFeed API key');
       const assetClass = args.asset_class ?? 'stock';
       const symbol = identifierOf(args.symbol, assetClass);
-      const request = (kind: 'mentions' | 'index') => series(
+      const request = (kind: ChartRequest['kind']) => series(
         key,
-        query({ class: assetClass, identifier: symbol, kind, days: args.days ?? 7 }),
+        { class: assetClass, identifier: symbol, kind, days: args.days ?? 7 },
         ctx.signal,
       );
       const mentions = await request('mentions');
