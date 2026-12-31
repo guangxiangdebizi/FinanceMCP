@@ -90,6 +90,8 @@ test('over HTTP, no way of sending a credential lets a server credential through
       macro_econ: { indicator: 'gdp' },
       company_performance: { ts_code: '000001.SZ', data_type: 'income_basic' },
     };
+    // Sources without a tool of their own are reached through the catalog.
+    const catalogArgs = { assetfeed: { name: 'assetfeed.crowd_attention', arguments: { symbol: 'NVDA' } } };
     const secret = 'TENANT-SECRET';
     const tushare = credentialed.find(provider => provider.id === 'tushare');
     const carriers = [
@@ -105,11 +107,12 @@ test('over HTTP, no way of sending a credential lets a server credential through
     ];
     let upstreamCalls = 0;
     for (const { owner, ...carrier } of carriers) {
-      const tool = Object.keys(sampleArgs).find(name => owner.tools.includes(name));
+      const tool = Object.keys(sampleArgs).find(name => owner.tools.includes(name))
+        ?? (catalogArgs[owner.id] && 'data_api_call');
       assert.ok(tool, `add sample arguments for one tool of ${owner.id}`);
       for (const priority of credentialed.map(provider => provider.id)) {
         const start = server.logs().length;
-        const response = await server.call(tool, sampleArgs[tool], {
+        const response = await server.call(tool, sampleArgs[tool] ?? catalogArgs[owner.id], {
           ...carrier,
           headers: { ...carrier.headers, 'X-Finance-Source-Priority': priority },
         });
