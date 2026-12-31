@@ -1,4 +1,4 @@
-/** The invented prices of scripts/reference/factors.py, built from operations that give the same bits in Python. */
+/** The invented prices of test/reference/factors.py, built from operations that give the same bits in Python. */
 
 function* generator(seed) {
   let state = seed;

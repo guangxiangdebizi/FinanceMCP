@@ -23,7 +23,6 @@
     "docs/archive.md",
     "docs/statement-validation.md",
     "docs/universe-validation.md",
-    "docs/quote-validation.md",
     "docs/calculation-methods.md"
   ],
   "scripts": {
@@ -38,10 +37,11 @@
     "start:stdio": "node build/index.js",
     "start:cache": "node build/cacheGateway.js",
     "start:sse": "npx supergateway --stdio \"node build/index.js\" --port 3100",
-    "test": "npm run build && node --test test/*.test.mjs",
-    "eval:offline": "npm run build && node --test test/capability-matrix.test.mjs test/lean-schema.test.mjs test/catalog-markets.test.mjs test/gildata-catalog-search.test.mjs test/open-sources.test.mjs && node scripts/eval-catalog.mjs",
-    "eval:research": "node scripts/eval-research.mjs",
-    "test:cache": "npm run build && node --test test/cache-gateway.test.mjs"
+    "test": "npm run build && node --test test/*/*.test.mjs",
+    "eval:offline": "npm run build && node --test test/tools/capability-matrix.test.mjs test/tools/lean-schema.test.mjs test/catalog/catalog-markets.test.mjs test/providers/gildata-catalog-search.test.mjs test/catalog/open-sources.test.mjs && node test/eval/eval-catalog.mjs",
+    "eval:research": "node test/eval/eval-research.mjs",
+    "check:sources": "npm run build && node test/eval/check-open-sources.mjs",
+    "test:cache": "npm run build && node --test test/gateway/cache-gateway.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",

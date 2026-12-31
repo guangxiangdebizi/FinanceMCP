@@ -14,6 +14,8 @@ bypass discovery by submitting a hidden tool name directly.
 - `polymarket`, `alternativeme`, `bitpont`, `secedgar`, `ustreasury`, `nyfed`, `cftc`,
   `worldbank`, `frankfurter`: credential-free catalog interfaces only; see
   [open-data-sources.md](open-data-sources.md).
+- `assetfeed`: daily mention counts and a sentiment index, as one catalog interface
+  behind its own key.
 - `gildata`: daily quotes (A share, Hong Kong, US, mainland indices), company
   profile and statements, macro series, news, and the full interface catalog.
 - `web`: public finance news.
@@ -30,6 +32,9 @@ When a request carries one or more API credentials, only tools backed by those
 credential sources are advertised. Explicit request credentials take priority
 over server environment fallbacks, so a shared server-side token does not
 expand another tenant's visible tool set.
+
+A keyed source that backs no tool of its own (`assetfeed`) only adds catalog
+interfaces. Its key alone does not narrow the list, so the public tools stay.
 
 When no credential is configured, only public and local tools are advertised.
 For example:
@@ -126,7 +131,7 @@ range, oldest first. Units refer to this series, not the scaled text headers.
 Volume is as traded in shares, amount in quote currency, missing numbers null.
 See [Tushare's daily fields](https://tushare.pro/document/2?doc_id=27) for the
 upstream units. A compact text view does not reduce the series. See the
-[cross-feed validation protocol](quote-validation.md).
+[cross-feed validation protocol](../test/docs/quote-validation.md) (source checkout only).
 
 ## Catalog calls
 
@@ -176,6 +181,6 @@ source with a `defaultPriority` of 1000 or more is a fixed fallback that callers
 cannot reorder. `src/providers/extension.ts` lists optional extras, such as
 additional header names for a credential.
 
-`test/architecture.test.mjs` enforces the layering: providers do not import each
+`test/architecture/architecture.test.mjs` enforces the layering: providers do not import each
 other or read `process.env`, and no other layer names a concrete source.
-`test/provider-registration.test.mjs` shows a complete source registered once.
+`test/architecture/provider-registration.test.mjs` shows a complete source registered once.

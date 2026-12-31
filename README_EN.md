@@ -165,6 +165,7 @@ enforces the same scope.
 | **Twingly News Search** | API key required | [Dashboard / API Key](https://app.twingly.com/) · [News API](https://www.twingly.com/news-api/) | stdio: `TWINGLY_API_KEY`; HTTP: `X-Twingly-Api-Key` |
 | **Gildata (恒生聚源)** | Token required | [Sign up / get a key](https://ufe.gildata.com/allInDataTest/gildata-personal-center/#/login) · [Website](https://www.gildata.com/) | stdio: `GILDATA_TOKEN`; HTTP: `X-Gildata-Token` |
 | **Other public data** | **Not required** | [Sources and terms](docs/open-data-sources.md) (Chinese) | No configuration; prediction markets, SEC filings, US Treasury and policy rates, CFTC positions, World Bank indicators, and FX through the three catalog tools; optional `SEC_USER_AGENT` |
+| **AssetFeed** | API key | [API reference](https://assetfeed.com/market-data/api) | stdio: `ASSETFEED_API_KEY`; HTTP: `X-Assetfeed-Api-Key` |
 | **Binance Public API** | **Not required** | [Spot REST API documentation](https://developers.binance.com/docs/binance-spot-api-docs/rest-api) | No configuration; crypto market data uses public endpoints automatically |
 | **Baidu News** | **Not required** | No developer API application required | No configuration; used by `finance_news` |
 | **Local system clock** | **Not required** | None | No configuration; used only by `current_timestamp` |
@@ -177,6 +178,14 @@ enforces the same scope.
 
 > [!TIP]
 > 🎓 **Verified university students can receive 2,000 Tushare points for free.** The current official process asks students to complete their school/profile information, join the university user group, and submit a student ID or CHSI verification screenshot together with their Tushare ID. Follow the latest instructions on the [student-points page](https://tushare.pro/document/1?doc_id=360). Tushare's service terms state that verified university students and teaching staff can receive **2,000 / 5,000 points**, respectively. Point thresholds and request limits vary by endpoint; check the relevant API documentation and the [permissions page](https://tushare.pro/weborder/#/permission).
+
+### AssetFeed API Key
+
+Optional. With a key set, `data_api_search` finds `assetfeed.crowd_attention`: daily mention counts and a 0–100 sentiment index for a stock, ETF, coin, currency pair or commodity. Coins and commodities take a slug such as `bitcoin` together with `asset_class`. It loads 7 days by default, the most the free plan allows, and each query makes two requests that count against your AssetFeed credits. The data is delayed, has no prices and is not a trading signal. It follows the [public API reference](https://assetfeed.com/docs/market-data) and has not been checked with a live key yet.
+
+```json
+{"name": "assetfeed.crowd_attention", "arguments": {"symbol": "NVDA"}}
+```
 
 ### Qveris API key
 
