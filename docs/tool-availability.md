@@ -14,8 +14,12 @@ bypass discovery by submitting a hidden tool name directly.
 - `polymarket`, `alternativeme`, `bitpont`, `secedgar`, `ustreasury`, `nyfed`, `cftc`,
   `worldbank`, `frankfurter`: credential-free catalog interfaces only; see
   [open-data-sources.md](open-data-sources.md).
-- `assetfeed`: daily mention counts and a sentiment index, as one catalog interface
-  behind its own key.
+- `assetfeed`: `assetfeed.crowd_attention` reports daily mention counts and a
+  sentiment index. Set `ASSETFEED_API_KEY` or send `X-Assetfeed-Api-Key`.
+  Search and description are local for this source. A call makes up to two
+  requests against your credits. Missing observations are not zeroes.
+  The adapter follows the [API reference](https://assetfeed.com/docs/market-data);
+  live-key verification is pending.
 - `gildata`: daily quotes (A share, Hong Kong, US, mainland indices), company
   profile and statements, macro series, news, and the full interface catalog.
 - `web`: public finance news.

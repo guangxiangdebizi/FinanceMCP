@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { measureEnums } from '../helpers/enum-matrix.mjs';
+import { blankCredentials } from '../helpers/credentials.mjs';
 import { catalogTools, context, searchCases } from '../helpers/gildata.mjs';
 
 const read = path => {
@@ -15,15 +16,13 @@ if (![0, 2].includes(args.length) || (process.argv[2] === '--build' && !target))
   throw Error('Expected [--build BUILT_CHECKOUT] [SNAPSHOT LABELS]');
 }
 const [snapshotPath, casesPath] = args;
-for (const name of ['TUSHARE_TOKEN', 'QVERIS_API_KEY', 'GILDATA_TOKEN', 'TWINGLY_API_KEY', 'FINANCE_DISABLED', 'FINANCE_SOURCE_PRIORITY']) {
-  delete process.env[name];
-}
 globalThis.fetch = async () => { throw Error('No network in offline evaluation'); };
 const root = target ? pathToFileURL(resolve(target) + '/') : new URL('../../build/', import.meta.url);
 const load = name => import(new URL(name + '.js', root));
 const { executeCatalogTool, TOOL_PROFILES } = await load('providers/catalogTools');
 const { GildataCatalog } = await load('providers/gildata/catalog');
 const { listProviders } = await load('providers/registry');
+Object.assign(process.env, blankCredentials(listProviders()), { FINANCE_DISABLED: '', FINANCE_SOURCE_PRIORITY: '' });
 if (target) {
   const api = { ...await load('config'), ...await load('dispatch'), ...await load('providers/credentials') };
   for (const profile of TOOL_PROFILES) {

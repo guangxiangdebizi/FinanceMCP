@@ -82,7 +82,8 @@ export type ContextOf = (provider: DataProvider) => ProviderContext;
 function catalogSources(providers: readonly DataProvider[], contextOf: ContextOf, profile: ToolProfile): CatalogSource[] {
   if (profile === 'core') return [];
   return providers.filter((provider): provider is CatalogSource => provider.catalog !== undefined
-    && provider.credentials.every(spec => Boolean(contextOf(provider).credential(spec.field)?.trim())));
+    && provider.credentials.every(spec => Boolean(contextOf(provider).credential(spec.field)?.trim())))
+    .filter(source => localCatalog(source)?.documents.length !== 0);
 }
 
 function localCatalog(source: CatalogSource): LocalCatalog | undefined {
@@ -91,7 +92,8 @@ function localCatalog(source: CatalogSource): LocalCatalog | undefined {
 
 /** Tells the model what can be searched right now. Derived from the sources, so it is never out of date. */
 function coverage(sources: readonly CatalogSource[]): string {
-  const open = sources.flatMap(source => localCatalog(source)?.documents ?? []);
+  const open = sources.filter(source => source.credentials.length === 0)
+    .flatMap(source => localCatalog(source)?.documents ?? []);
   const topics = [...new Set(open.map(({ entry }) => entry.category))].join('、');
   const keyed = sources.filter(source => source.credentials.length > 0).map(source => source.label).join('、');
   return [...(topics ? [`免费公开数据：${topics}`] : []), ...(keyed ? [`已配置凭证：${keyed}`] : [])].join('；');

@@ -44,6 +44,7 @@
 > **v5.4.0** [Point-in-time research](docs/historical-research.md): filing-day cutoffs, exact statement comparisons and signal-date factor cohorts. Group returns use a new methodology; rerun older studies before comparing.
 > **v5.5.0** [Replay and audit](docs/historical-research.md#replay): freeze selected facts locally, verify the exact snapshot, check statement coverage and reconcile net income to operating cash flow. Rolling lists can now expire without backfilling gaps.
 > **v5.6.0** [Scoped statement history](docs/archive.md), [dated editions and quarterly flows](docs/statement-validation.md), and [trading states in rolling universes](docs/universe-validation.md). Daily A-share calls without `adjust` restore v5.0.1 defaults. Specify the basis for cross-source comparisons.
+> **v5.7.0** Optional [AssetFeed](#assetfeed-api-key) catalog entry for daily mentions and sentiment by asset. Discovery shows the credit cost before a call. Adding this key alone leaves public tools available.
 
 > [!NOTE]
 > To share model prompt/KV-cache routing and conversation lineage across Trae, Cursor, Claude Code, and Codex, optionally run the standalone [`finance-cache-gateway`](./docs/cache-gateway.md). It uses a separate process, port, and configuration; existing MCP tools, stdio, and `/mcp` behavior remain unchanged when it is not enabled.
@@ -90,6 +91,7 @@ flowchart LR
     R -->|Global news| G[Twingly]
     R -->|Optional extension| Q[Qveris]
     R -->|Optional extension| H[Gildata]
+    R -->|Catalog: mentions and sentiment| A[AssetFeed] --> O
     R -->|Crypto| B[Binance]
     R -->|Quotes and catalog| F[Local factors and cache]
     R -->|Caller-supplied facts| D[Local vintage selection and reconciliation] --> O
@@ -107,6 +109,7 @@ X-Tushare-Token: YOUR_TUSHARE_TOKEN
 X-Qveris-Api-Key: YOUR_QVERIS_API_KEY
 X-Twingly-Api-Key: YOUR_TWINGLY_API_KEY
 X-Gildata-Token: YOUR_GILDATA_TOKEN
+X-Assetfeed-Api-Key: YOUR_ASSETFEED_API_KEY
 X-Finance-Source-Priority: twingly,qveris,tushare,binance,gildata
 ```
 
@@ -140,11 +143,11 @@ Existing tool output...
 > Twingly is an optional global-news source and is never called without `X-Twingly-Api-Key` / `TWINGLY_API_KEY`. FinanceMCP returns only titles, attribution, timestamps, URLs, language/region, and deduplication metadata; it does not return or persist article bodies.
 
 > [!NOTE]
-> Gildata is optional and is never called without `X-Gildata-Token` / `GILDATA_TOKEN`. With a token, three catalog tools appear next to the regular ones: `data_api_search`, `data_api_describe`, and `data_api_call` find and call its read-only interfaces. See [Gildata token](#gildata) for coverage and sign-up.
+> Gildata is optional and is never called without `X-Gildata-Token` / `GILDATA_TOKEN`. With a token, the existing `data_api_search`, `data_api_describe`, and `data_api_call` tools can find and call its read-only interfaces. See [Gildata token](#gildata) for coverage and sign-up.
 
 ### Adaptive tables
 
-Sources that return tables (currently Gildata and the keyless public sources) share one layout layer. One row becomes a list of fields, repeated values are shown once above the table, less important columns are dropped first, and every omission is stated. Choose `auto` (default), `compact` (narrow screens), or `full` (nothing omitted) with the `view` argument, `X-Finance-View`, or `FINANCE_VIEW`. See [docs/tool-availability.md](docs/tool-availability.md).
+Sources that return tables share one layout layer. One row becomes a list of fields, repeated values are shown once above the table, less important columns are dropped first, and every omission is stated. Choose `auto` (default), `compact` (narrow screens), or `full` (nothing omitted) with the `view` argument, `X-Finance-View`, or `FINANCE_VIEW`. See [docs/tool-availability.md](docs/tool-availability.md).
 
 ### Credential-scoped tool discovery
 
@@ -181,7 +184,7 @@ enforces the same scope.
 
 ### AssetFeed API Key
 
-Optional. With a key set, `data_api_search` finds `assetfeed.crowd_attention`: daily mention counts and a 0–100 sentiment index for a stock, ETF, coin, currency pair or commodity. Coins and commodities take a slug such as `bitcoin` together with `asset_class`. It loads 7 days by default, the most the free plan allows, and each query makes two requests that count against your AssetFeed credits. The data is delayed, has no prices and is not a trading signal. It follows the [public API reference](https://assetfeed.com/docs/market-data) and has not been checked with a live key yet.
+Optional. With a key set, `data_api_search` finds `assetfeed.crowd_attention`: daily mention counts and a 0–100 sentiment index for a stock, ETF, coin, currency pair or commodity. Coins and commodities take a slug such as `bitcoin` together with `asset_class`. It loads 7 days by default, the most the free plan allows. Search and description use no AssetFeed credits. Fetching data makes up to two requests against your credits. The data is delayed, has no prices and is not a trading signal. It follows the [public API reference](https://assetfeed.com/docs/market-data) and has not been checked with a live key yet.
 
 ```json
 {"name": "assetfeed.crowd_attention", "arguments": {"symbol": "NVDA"}}
@@ -259,6 +262,7 @@ Local MCP configuration for Claude Desktop, Cursor, and similar clients:
         "QVERIS_API_KEY": "YOUR_QVERIS_API_KEY",
         "TWINGLY_API_KEY": "YOUR_TWINGLY_API_KEY",
         "GILDATA_TOKEN": "YOUR_GILDATA_TOKEN",
+        "ASSETFEED_API_KEY": "YOUR_ASSETFEED_API_KEY",
         "FINANCE_SOURCE_PRIORITY": "tushare,twingly,qveris,binance,gildata"
       }
     }
@@ -282,6 +286,7 @@ The public hosted endpoint is currently unavailable. Until a replacement domain 
         "X-Qveris-Api-Key": "YOUR_QVERIS_API_KEY",
         "X-Twingly-Api-Key": "YOUR_TWINGLY_API_KEY",
         "X-Gildata-Token": "YOUR_GILDATA_TOKEN",
+        "X-Assetfeed-Api-Key": "YOUR_ASSETFEED_API_KEY",
         "X-Finance-Source-Priority": "twingly,qveris,tushare,binance,gildata"
       }
     }
@@ -289,7 +294,7 @@ The public hosted endpoint is currently unavailable. Until a replacement domain 
 }
 ```
 
-All four credentials are optional and may be supplied independently. `Authorization: Bearer ...` and `X-Api-Key` remain compatible Tushare token forms; Qveris, Twingly, and Gildata use dedicated headers.
+All credentials are optional. Remove unused placeholders. `Authorization: Bearer ...` and `X-Api-Key` remain compatible Tushare token forms; Qveris, Twingly, Gildata and AssetFeed use dedicated headers.
 
 <details>
 <summary><strong>Environment variables</strong></summary>
@@ -302,6 +307,7 @@ All four credentials are optional and may be supplied independently. `Authorizat
 | `TWINGLY_API_KEY` | empty | Twingly News Search credential |
 | `TWINGLY_BASE_URL` | `https://data.twingly.net/news/b/search/v1/search` | Twingly News Search API URL |
 | `GILDATA_TOKEN` | empty | Gildata credential |
+| `ASSETFEED_API_KEY` | empty | AssetFeed catalog key; calls use credits |
 | `FINANCE_SOURCE_PRIORITY` | `tushare,twingly,qveris,binance,gildata` | Default stdio/server priority |
 | `FINANCE_DISABLED` | empty | Sources or tools to switch off, comma-separated, e.g. `polymarket,fund_data`; also `X-Finance-Disabled` per request |
 | `FINANCE_TOOL_PROFILE` | `auto` | Tool descriptions and catalog – `auto` / `lean` / `core` / `full` |
