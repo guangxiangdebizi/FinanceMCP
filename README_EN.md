@@ -165,7 +165,7 @@ enforces the same scope.
 | **Twingly News Search** | API key required | [Dashboard / API Key](https://app.twingly.com/) · [News API](https://www.twingly.com/news-api/) | stdio: `TWINGLY_API_KEY`; HTTP: `X-Twingly-Api-Key` |
 | **Gildata (恒生聚源)** | Token required | [Sign up / get a key](https://ufe.gildata.com/allInDataTest/gildata-personal-center/#/login) · [Website](https://www.gildata.com/) | stdio: `GILDATA_TOKEN`; HTTP: `X-Gildata-Token` |
 | **Other public data** | **Not required** | [Sources and terms](docs/open-data-sources.md) (Chinese) | No configuration; prediction markets, SEC filings, US Treasury and policy rates, CFTC positions, World Bank indicators, and FX through the three catalog tools; optional `SEC_USER_AGENT` |
-| **AssetFeed** | API key | [API reference](https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=FinanceMCP) | stdio: `ASSETFEED_API_KEY`; HTTP: `X-Assetfeed-Api-Key` |
+| **AssetFeed** | API key | [API reference](https://assetfeed.com/market-data/api) | stdio: `ASSETFEED_API_KEY`; HTTP: `X-Assetfeed-Api-Key` |
 | **Binance Public API** | **Not required** | [Spot REST API documentation](https://developers.binance.com/docs/binance-spot-api-docs/rest-api) | No configuration; crypto market data uses public endpoints automatically |
 | **Baidu News** | **Not required** | No developer API application required | No configuration; used by `finance_news` |
 | **Local system clock** | **Not required** | None | No configuration; used only by `current_timestamp` |
@@ -181,7 +181,7 @@ enforces the same scope.
 
 ### AssetFeed API Key
 
-Optional. With a key set, `data_api_search` finds `assetfeed.crowd_attention`: daily mention counts and a 0–100 sentiment index for a stock, ETF, coin, currency pair or commodity. It loads 7 days by default. The data is delayed, has no prices and is not a trading signal.
+Optional. With a key set, `data_api_search` finds `assetfeed.crowd_attention`: daily mention counts and a 0–100 sentiment index for a stock, ETF, coin, currency pair or commodity. Coins and commodities take a slug such as `bitcoin` together with `asset_class`. It loads 7 days by default, the most the free plan allows, and each query makes two requests that count against your AssetFeed credits. The data is delayed, has no prices and is not a trading signal. It follows the [public API reference](https://assetfeed.com/docs/market-data) and has not been checked with a live key yet.
 
 ```json
 {"name": "assetfeed.crowd_attention", "arguments": {"symbol": "NVDA"}}

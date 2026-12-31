@@ -14,6 +14,8 @@ bypass discovery by submitting a hidden tool name directly.
 - `polymarket`, `alternativeme`, `bitpont`, `secedgar`, `ustreasury`, `nyfed`, `cftc`,
   `worldbank`, `frankfurter`: credential-free catalog interfaces only; see
   [open-data-sources.md](open-data-sources.md).
+- `assetfeed`: daily mention counts and a sentiment index, as one catalog interface
+  behind its own key.
 - `gildata`: daily quotes (A share, Hong Kong, US, mainland indices), company
   profile and statements, macro series, news, and the full interface catalog.
 - `web`: public finance news.
@@ -30,6 +32,9 @@ When a request carries one or more API credentials, only tools backed by those
 credential sources are advertised. Explicit request credentials take priority
 over server environment fallbacks, so a shared server-side token does not
 expand another tenant's visible tool set.
+
+A keyed source that backs no tool of its own (`assetfeed`) only adds catalog
+interfaces. Its key alone does not narrow the list, so the public tools stay.
 
 When no credential is configured, only public and local tools are advertised.
 For example:

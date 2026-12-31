@@ -87,3 +87,45 @@ test('without a key the entry is neither searchable nor callable, and the tool l
   // A source with its own tools still narrows the list, with or without the AssetFeed key.
   assert.deepEqual(await names({ ...scope, twinglyApiKey: 't' }), await names({ twinglyApiKey: 't' }));
 });
+
+// The cases below follow https://assetfeed.com/docs/market-data as read on 2026-12-31.
+test('identifiers are sent the way each asset class documents them', async t => {
+  const mock = t.mock.method(globalThis, 'fetch', async url => answer(url));
+  for (const [asset_class, symbol, sent] of [
+    ['crypto', 'Bitcoin', 'bitcoin'],
+    ['crypto', 'basic-attention-token', 'basic-attention-token'],
+    ['commodity', 'gold', 'gold'],
+    ['forex', 'eur/usd', 'EUR-USD'],
+    ['etf', 'spy', 'SPY'],
+    ['stock', 'brk.b', 'BRK.B'],
+  ]) {
+    const start = mock.mock.calls.length;
+    assert.ok(!(await call({ symbol, asset_class })).isError, symbol);
+    assert.equal(new URL(mock.mock.calls[start].arguments[0]).searchParams.get('identifier'), sent);
+  }
+});
+
+test('spent credits are told apart from too many requests', async t => {
+  const refuse = error => t.mock.method(globalThis, 'fetch', async () => Response.json({ success: false, error }, { status: 429 }));
+  let mock = refuse({ code: 'credits_exhausted', message: `spent ${KEY}`, resets_at: '2027-01-01T00:00:00Z' });
+  const spent = (await call()).content[0].text;
+  assert.match(spent, /额度已用完.*2027-01-01/);
+  assert.ok(!spent.includes(KEY));
+  mock.mock.restore();
+  mock = refuse({ code: 'rate_limited', resets_at: 'soon' });
+  const busy = (await call()).content[0].text;
+  assert.match(busy, /过于频繁/);
+  assert.doesNotMatch(busy, /额度|soon/);
+});
+
+test('an asset without an index keeps its mention counts', async t => {
+  t.mock.method(globalThis, 'fetch', async url => (new URL(url).searchParams.get('kind') === 'index'
+    ? Response.json({ success: false, error: { code: 'no_data' } }, { status: 422 })
+    : answer(url)));
+  const result = await call();
+  assert.ok(!result.isError);
+  const { rows } = result.structuredContent.tables[0];
+  assert.equal(rows.length, 6);
+  assert.ok(rows.every(row => row.sentiment == null));
+  assert.match(result.content[0].text, /没有这个标的的情绪指数/);
+});

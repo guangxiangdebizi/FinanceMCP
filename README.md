@@ -179,7 +179,7 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 | **Qveris** | 需要 API Key | [Dashboard / API Keys](https://qveris.ai/account?page=api-keys) · [官方文档](https://qveris.ai/docs) | stdio：`QVERIS_API_KEY`；HTTP：`X-Qveris-Api-Key` |
 | **Twingly News Search** | 需要 API Key | [Dashboard / API Key](https://app.twingly.com/) · [News API](https://www.twingly.com/news-api/) | stdio：`TWINGLY_API_KEY`；HTTP：`X-Twingly-Api-Key` |
 | **恒生聚源** | 需要 Token | [注册 / 获取密钥](https://ufe.gildata.com/allInDataTest/gildata-personal-center/#/login) · [官网](https://www.gildata.com/) | stdio：`GILDATA_TOKEN`；HTTP：`X-Gildata-Token` |
-| **AssetFeed** | 需要 API Key | [API 说明](https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=FinanceMCP) | stdio：`ASSETFEED_API_KEY`；HTTP：`X-Assetfeed-Api-Key` |
+| **AssetFeed** | 需要 API Key | [API 说明](https://assetfeed.com/market-data/api) | stdio：`ASSETFEED_API_KEY`；HTTP：`X-Assetfeed-Api-Key` |
 | **Binance Public API** | **不需要** | [Spot REST API 文档](https://developers.binance.com/docs/binance-spot-api-docs/rest-api) | 无需配置；加密资产行情自动使用公开接口 |
 | **其他公开数据** | **不需要** | [清单与条款](docs/open-data-sources.md) | 无需配置；可选 `SEC_USER_AGENT` |
 | **百度新闻** | **不需要** | 无需申请 API | 无需配置；`finance_news` 使用公开新闻检索 |
@@ -196,7 +196,7 @@ FINANCE_DISABLED=polymarket,alternativeme,fund_data
 
 ### AssetFeed API Key
 
-可选。配置后，`data_api_search` 能找到 `assetfeed.crowd_attention`：股票、ETF、加密货币、外汇或商品每天的提及次数和 0–100 情绪指数。默认取 7 天。数据有延迟，不含价格，不是交易信号。
+可选。配置后，`data_api_search` 能找到 `assetfeed.crowd_attention`：股票、ETF、加密货币、外汇或商品每天的提及次数和 0–100 情绪指数。加密货币和大宗商品要传英文 slug（如 `bitcoin`），并写明 `asset_class`。默认取 7 天，免费版最多 7 天，每次查询发出两次请求，都计入 AssetFeed 额度。数据有延迟，不含价格，不是交易信号。接口按其[公开文档](https://assetfeed.com/docs/market-data)对接，尚未用真实 Key 验收。
 
 ```json
 {"name": "assetfeed.crowd_attention", "arguments": {"symbol": "NVDA"}}

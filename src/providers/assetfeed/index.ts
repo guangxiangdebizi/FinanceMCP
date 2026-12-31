@@ -1,5 +1,5 @@
 import { describeFailure } from '../../utils/failure.js';
-import { columns, createOpenCatalog, type OpenEndpoint, query } from '../openCatalog.js';
+import { columns, createOpenCatalog, matching, type OpenEndpoint, query } from '../openCatalog.js';
 import type { SourceProvider } from '../extension.js';
 import { ProviderError, type ProviderErrorKind } from '../types.js';
 import { ASSETFEED_CREDENTIAL } from './config.js';
@@ -12,9 +12,28 @@ const FAILURES: Readonly<Record<number, readonly [ProviderErrorKind, string]>> =
   401: ['auth', 'AssetFeed 拒绝了 API key'],
   402: ['quota', 'AssetFeed 请求额度已用完'],
   403: ['auth', '这个 AssetFeed key 不支持这么长的历史，请减小 days'],
-  422: ['invalid_input', 'AssetFeed 没有这个标的，请核对 symbol 和 asset_class'],
+  422: ['invalid_input', 'AssetFeed 没有这个标的的数据，请核对 symbol 和 asset_class；加密货币和大宗商品要用 slug，如 bitcoin'],
   429: ['rate_limit', 'AssetFeed 请求过于频繁，请稍后再试'],
 };
+
+/** Credits run out with the same 429 as the hourly limit; only the error code tells them apart. */
+async function refusal(response: Response): Promise<ProviderError> {
+  const error = await response.json().then(body => body?.error, () => undefined);
+  if (response.status === 429 && error?.code === 'credits_exhausted') {
+    const reset = /^\d{4}-\d{2}-\d{2}/.exec(String(error.resets_at))?.[0];
+    const message = `AssetFeed 请求额度已用完${reset ? `，${reset}（UTC）恢复` : ''}`;
+    return new ProviderError('quota', message, undefined, message);
+  }
+  const [kind, message] = FAILURES[response.status] ?? ['unavailable', `AssetFeed 返回 HTTP ${response.status}`];
+  return new ProviderError(kind, message, undefined, message);
+}
+
+/** Coins and commodities go by lower-case slug, everything else by upper-case ticker or pair. */
+function identifierOf(symbol: unknown, assetClass: string): string {
+  const text = matching(symbol, /^[A-Za-z0-9][A-Za-z0-9./-]{0,63}$/, 'symbol 格式不对');
+  if (assetClass === 'crypto' || assetClass === 'commodity') return text.toLowerCase();
+  return (assetClass === 'forex' ? text.replace('/', '-') : text).toUpperCase();
+}
 
 /**
  * One keyed GET. It does not use openHttp: that cache is shared by all callers and is
@@ -30,11 +49,7 @@ async function series(key: string, params: string, signal?: AbortSignal): Promis
       redirect: 'error',
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
-    if (!response.ok) {
-      await response.body?.cancel();
-      const [kind, message] = FAILURES[response.status] ?? ['unavailable', `AssetFeed 返回 HTTP ${response.status}`];
-      throw new ProviderError(kind, message, undefined, message);
-    }
+    if (!response.ok) throw await refusal(response);
     body = await response.json();
   } catch (error) {
     if (error instanceof ProviderError) throw error;
@@ -61,23 +76,29 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
     category: '舆情情绪',
     aliases: '提及量 热度 讨论度 舆情 情绪 社交 散户 mentions buzz social sentiment crowd attention',
     properties: {
-      symbol: { type: 'string', description: '代码，如 NVDA、SPY、BTC' },
+      symbol: { type: 'string', description: '股票和 ETF 用代码，如 NVDA、SPY；加密货币和大宗商品用英文 slug，如 bitcoin；外汇用货币对，如 EUR-USD' },
       asset_class: { type: 'string', enum: ASSET_CLASSES, description: '资产类别，默认 stock' },
-      days: { type: 'integer', enum: DAYS, description: '回看天数，默认 7' },
+      days: { type: 'integer', enum: DAYS, description: '回看天数，默认 7；能查多长取决于 AssetFeed 套餐，免费版 7 天' },
     },
     required: ['symbol'],
     async run(args, _client, ctx) {
       const key = ctx.credential(ASSETFEED_CREDENTIAL.field)?.trim();
       if (!key) throw new ProviderError('not_configured', '未配置 AssetFeed API key');
-      const symbol = String(args.symbol).trim().toUpperCase();
-      if (!/^[A-Z0-9][A-Z0-9.\-]{0,14}$/.test(symbol)) throw new ProviderError('invalid_input', 'symbol 格式不对');
+      const assetClass = args.asset_class ?? 'stock';
+      const symbol = identifierOf(args.symbol, assetClass);
       const request = (kind: 'mentions' | 'index') => series(
         key,
-        query({ class: args.asset_class ?? 'stock', identifier: symbol, kind, days: args.days ?? 7 }),
+        query({ class: assetClass, identifier: symbol, kind, days: args.days ?? 7 }),
         ctx.signal,
       );
       const mentions = await request('mentions');
-      const sentiment = await request('index');
+      // Posts can be too few for an index. The counts already paid for are still an answer.
+      let indexMissing = false;
+      const sentiment = await request('index').catch(error => {
+        if (!(error instanceof ProviderError) || error.kind !== 'invalid_input') throw error;
+        indexMissing = true;
+        return new Map<string, number>();
+      });
       const dates = [...new Set([...mentions.keys(), ...sentiment.keys()])].sort().reverse();
       return {
         table: {
@@ -87,7 +108,9 @@ const ENDPOINTS: readonly OpenEndpoint[] = [
         },
         notes: [
           '数据来自 AssetFeed，有延迟，最新日期通常不是今天；缺失的日期不代表零',
+          '情绪指数是当天和前两天的移动平均，当天结束（UTC）后才可知；与价格对照时只能解释之后的涨跌',
           '不含价格，不是交易信号',
+          ...(indexMissing ? ['AssetFeed 没有这个标的的情绪指数，只列提及次数'] : []),
         ],
       };
     },
